@@ -18,7 +18,6 @@ import {
   renderSiteFooterHtml,
   renderStickyHeaderHtml,
   safeJsonForScript,
-  SEARCH_ICON_SVG,
   SHARED_THEME_CSS,
   sliceSparkline24h,
   VERIFIED_CHECK_SVG,
@@ -366,10 +365,12 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const activeListIds = new Set<string>();
 
   for (const token of tokens) {
-    if (token.status === "verified") verifiedCount += 1;
+    if (token.status === "verified") {
+      verifiedCount += 1;
+      if (token.program === "token-2022") token2022Count += 1;
+      else splCount += 1;
+    }
     if (token.advisory === "flagged") flaggedCount += 1;
-    if (token.program === "token-2022") token2022Count += 1;
-    else splCount += 1;
     if (token.market.priceUsd !== null) pricedCount += 1;
     if (token.market.liquidityUsd !== null && token.market.liquidityUsd > 0) {
       liquidCount += 1;
@@ -502,40 +503,6 @@ ${SHARED_THEME_CSS}
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-
-    /* Compact Inline Table Filter */
-    .inline-filter {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 30px;
-      width: 196px;
-      padding: 0 10px;
-      border-radius: 9999px;
-      border: 1px solid var(--border-light);
-      background: #ffffff;
-      transition: border-color 120ms ease;
-    }
-
-    .inline-filter:focus-within {
-      border-color: var(--border-medium);
-    }
-
-    .inline-filter-input {
-      flex: 1 1 auto;
-      min-width: 0;
-      height: 100%;
-      border: none;
-      outline: none;
-      background: transparent;
-      color: var(--text-extra-high);
-      font-family: inherit;
-      font-size: 12.5px;
-    }
-
-    .inline-filter-input::placeholder {
-      color: var(--text-extra-low);
     }
 
     /* 3 Double-Framed Highlight Cards */
@@ -980,7 +947,6 @@ ${SHARED_THEME_CSS}
 
     @media (max-width: 680px) {
       .col-liqmcap { display: none; }
-      .inline-filter { width: 150px; }
       thead th, td { padding: 0 12px; }
       thead th { padding-top: 12px; padding-bottom: 12px; }
       .hero-stats { margin: 18px 0 16px; }
@@ -1028,17 +994,6 @@ ${SHARED_THEME_CSS}
         ${tabsHtml}
       </div>
       <div class="filter-right">
-        <label class="inline-filter" aria-label="Filter directory table">
-          ${SEARCH_ICON_SVG}
-          <input
-            id="token-search"
-            class="inline-filter-input"
-            type="search"
-            placeholder="Filter table..."
-            autocomplete="off"
-            spellcheck="false"
-          />
-        </label>
         <button type="button" class="verified-toggle" id="verified-toggle" aria-pressed="false">
           <span class="verified-dot" aria-hidden="true"></span>
           <span>Verified only</span>

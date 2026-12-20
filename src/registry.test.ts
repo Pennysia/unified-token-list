@@ -1257,7 +1257,6 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Tracked Liquidity");
     expect(html).toContain("Live Priced Assets");
     expect(html).toContain("Trusted Sources");
-    expect(html).toContain("Filter table...");
     expect(html).toContain('id="cmd-palette"');
     expect(html).toContain("Featured Asset");
     expect(html).toContain("Highest Volume (24H)");
