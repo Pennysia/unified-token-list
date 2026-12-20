@@ -26,6 +26,7 @@ import {
   formatPriceUsd,
   formatSourceLabel,
   formatUpdatedDate,
+  PENNYSIA_BRAND_HEAD_LINKS,
   renderCommandPaletteHtml,
   renderSiteFooterHtml,
   renderStickyHeaderHtml,
@@ -848,6 +849,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${safeName} ($${safeSymbol}) — Pennysia Tokens</title>
+  ${PENNYSIA_BRAND_HEAD_LINKS}
   <meta name="description" content="${safeName} ($${safeSymbol}) Solana mint metrics, live chart, security signals, and 4-source attestations on Pennysia Tokens." />
   <meta name="color-scheme" content="light" />
   <style nonce="${safeNonce}">
@@ -1852,12 +1854,20 @@ ${SHARED_THEME_CSS}
       flex: 0 0 auto;
     }
 
+    .venue-brand-ico {
+      display: block;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      flex: 0 0 24px;
+    }
+
     .side-primary-cta {
       margin-top: 14px;
       width: 100%;
       height: 42px;
       border-radius: 9999px;
-      background: var(--text-extra-high);
+      background: var(--brand-ink);
       color: #ffffff;
       font-size: 13.5px;
       font-weight: 600;
@@ -1866,10 +1876,10 @@ ${SHARED_THEME_CSS}
       align-items: center;
       justify-content: center;
       gap: 6px;
-      transition: opacity 140ms ease;
+      transition: background-color 140ms ease;
     }
 
-    .side-primary-cta:hover { opacity: 0.86; }
+    .side-primary-cta:hover { background: var(--brand-ink-hover); }
 
     .inspect-list {
       display: flex;
@@ -2195,7 +2205,7 @@ ${SHARED_THEME_CSS}
             <div class="venue-list">
               <a class="venue-item" href="${tradeHref}" target="_blank" rel="noopener noreferrer">
                 <span class="venue-left">
-                  <span class="venue-num">1</span>
+                  <img class="venue-brand-ico" src="/favicon.svg" alt="" width="24" height="24" decoding="async" aria-hidden="true" />
                   <span>
                     <div class="venue-name">Pennysia Prime Broker</div>
                     <div class="venue-sub">Trade $${safeSymbol}</div>
@@ -2637,6 +2647,7 @@ export function renderTokenNotFoundHtml(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Token Not Found — Pennysia Tokens</title>
+  ${PENNYSIA_BRAND_HEAD_LINKS}
   <meta name="color-scheme" content="light" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
@@ -2675,13 +2686,14 @@ ${SHARED_THEME_CSS}
       height: 38px;
       padding: 0 18px;
       border-radius: 9999px;
-      background: var(--text-extra-high);
+      background: var(--brand-ink);
       color: #ffffff;
       font-size: 13.5px;
       font-weight: 500;
       text-decoration: none;
+      transition: background-color 140ms ease;
     }
-    .back-pill:hover { opacity: 0.86; }
+    .back-pill:hover { background: var(--brand-ink-hover); }
   </style>
 </head>
 <body>

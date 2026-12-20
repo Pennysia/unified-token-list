@@ -13,6 +13,7 @@ import {
   formatCompactUsd,
   formatPriceUsd,
   formatSourceLabel,
+  PENNYSIA_BRAND_HEAD_LINKS,
   renderCommandPaletteHtml,
   renderMiniSparklineSvg,
   renderSiteFooterHtml,
@@ -444,7 +445,8 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Pennysia Tokens — Tokens on Solana</title>
+  <title>Pennysia Tokens — Curated Solana Token Directory</title>
+  ${PENNYSIA_BRAND_HEAD_LINKS}
   <meta name="description" content="Curated Solana mainnet token directory aggregating Pennysia Curated, Solana Foundation tokens.xyz, Jupiter Verified, and live CoinGecko market intelligence." />
   <meta name="color-scheme" content="light" />
   <style nonce="${safeNonce}">

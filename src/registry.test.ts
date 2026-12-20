@@ -1294,6 +1294,26 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Managed by");
     expect(html).toContain("PENNYSIA");
 
+    // Pennysia brand SVG assets served cleanly
+    const logoRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/brand/logo-on-light.svg"),
+      env,
+    );
+    expect(logoRes.status).toBe(200);
+    expect(logoRes.headers.get("content-type")).toBe(
+      "image/svg+xml; charset=utf-8",
+    );
+    expect(await logoRes.text()).toContain("<title>Pennysia</title>");
+
+    const favRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/favicon.svg"),
+      env,
+    );
+    expect(favRes.status).toBe(200);
+    expect(favRes.headers.get("content-type")).toBe(
+      "image/svg+xml; charset=utf-8",
+    );
+
     // Zero leaked secrets or private routes
     expect(html).not.toContain(TEST_API_KEY);
     expect(html).not.toContain(TEST_ADMIN_TOKEN);

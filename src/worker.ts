@@ -4,6 +4,7 @@ import {
   opaqueNotFound,
   verifyBearerSecret,
 } from "./auth.js";
+import { PENNYSIA_FAVICON_SVG, PENNYSIA_LOGO_LIGHT_SVG } from "./brand.js";
 import {
   deleteKvOverride,
   type GetPrivateRegistryOptions,
@@ -111,6 +112,35 @@ export async function handleRequest(
   const url = new URL(request.url);
   const { pathname } = url;
   const method = request.method.toUpperCase();
+
+  // 0. Static Pennysia brand SVG assets (/favicon.svg, /icon.svg, /brand/logo-on-light.svg)
+  if (
+    (pathname === "/favicon.svg" || pathname === "/icon.svg") &&
+    (method === "GET" || method === "HEAD")
+  ) {
+    return new Response(method === "HEAD" ? null : PENNYSIA_FAVICON_SVG, {
+      status: 200,
+      headers: {
+        "content-type": "image/svg+xml; charset=utf-8",
+        "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+
+  if (
+    pathname === "/brand/logo-on-light.svg" &&
+    (method === "GET" || method === "HEAD")
+  ) {
+    return new Response(method === "HEAD" ? null : PENNYSIA_LOGO_LIGHT_SVG, {
+      status: 200,
+      headers: {
+        "content-type": "image/svg+xml; charset=utf-8",
+        "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
 
   // 1. Public Asset Directory: GET / (and HEAD /)
   if (pathname === "/" && (method === "GET" || method === "HEAD")) {

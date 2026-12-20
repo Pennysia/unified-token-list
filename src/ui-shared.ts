@@ -211,12 +211,8 @@ export function renderMiniSparklineSvg(
   return `<svg class="${svgClass}" viewBox="0 0 300 100" width="${width}" height="${height}" preserveAspectRatio="none" fill="none" aria-hidden="true">${pathsMarkup}</svg>`;
 }
 
-export const PENNYSIA_EMBLEM_SVG = `<svg class="brand-emblem" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
-  <circle cx="7.5" cy="7.5" r="3.1" fill="currentColor"/>
-  <circle cx="16.5" cy="7.5" r="3.1" fill="currentColor" fill-opacity="0.35"/>
-  <circle cx="7.5" cy="16.5" r="3.1" fill="currentColor" fill-opacity="0.35"/>
-  <circle cx="16.5" cy="16.5" r="3.1" fill="currentColor"/>
-</svg>`;
+export const PENNYSIA_BRAND_HEAD_LINKS = `<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <meta name="theme-color" content="#ffffff" />`;
 
 export const SEARCH_ICON_SVG = `<svg class="search-icon" viewBox="0 0 18 18" width="15" height="15" fill="none" aria-hidden="true">
   <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.6"/>
@@ -249,9 +245,10 @@ export function renderStickyHeaderHtml(
   return `<header class="site-header">
     <div class="header-inner">
       <div class="header-left">
-        <a class="brand" href="/">
-          ${PENNYSIA_EMBLEM_SVG}
-          <span class="brand-wordmark">Pennysia Tokens</span>
+        <a class="brand" href="/" aria-label="Pennysia Tokens home">
+          <img class="brand-logo" src="/brand/logo-on-light.svg" alt="Pennysia" width="117" height="28" decoding="async" />
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span class="brand-product">Tokens</span>
         </a>
       </div>
       <div class="header-center">${centerMarkup}</div>
@@ -294,14 +291,17 @@ export function renderSiteFooterHtml(tradeBaseUrl: string): string {
   return `<footer class="site-footer">
     <div class="footer-inner">
       <div class="footer-left">
+        <img class="footer-icon" src="/favicon.svg" alt="" width="20" height="20" decoding="async" aria-hidden="true" />
         <span class="footer-managed">Managed by <strong class="footer-brand">PENNYSIA</strong></span>
         <span class="footer-dot" aria-hidden="true">&middot;</span>
-        <span class="footer-attrib">Market data &amp; artwork by CoinGecko where available.</span>
+        <a class="footer-attrib" href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer">Powered by CoinGecko API</a>
       </div>
       <nav class="footer-links" aria-label="Footer links">
-        <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Trade on Pennysia</a>
+        <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Prime Broker</a>
         <a href="/">Explore</a>
-        <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Perps</a>
+        <a href="${safeTradeBaseUrl}/faq" target="_blank" rel="noopener noreferrer">FAQ</a>
+        <a href="${safeTradeBaseUrl}/terms" target="_blank" rel="noopener noreferrer">Terms</a>
+        <a href="${safeTradeBaseUrl}/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
       </nav>
     </div>
   </footer>`;
@@ -578,6 +578,8 @@ export const SHARED_THEME_CSS = `
       --border-light: rgba(31, 31, 33, 0.09);
       --border-medium: rgba(31, 31, 33, 0.16);
       --text-extra-high: #0e0e0f;
+      --brand-ink: #18182b;
+      --brand-ink-hover: #292b42;
       --text-high: rgba(14, 14, 15, 0.88);
       --text-medium: rgba(14, 14, 15, 0.70);
       --text-low: rgba(14, 14, 15, 0.52);
@@ -651,21 +653,30 @@ export const SHARED_THEME_CSS = `
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 9px;
+      gap: 10px;
       text-decoration: none;
-      color: var(--text-extra-high);
+      color: var(--brand-ink);
     }
 
-    .brand-emblem {
+    .brand-logo {
       display: block;
+      height: 26px;
+      width: auto;
       flex: 0 0 auto;
-      color: var(--text-extra-high);
     }
 
-    .brand-wordmark {
-      font-size: 15px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
+    .brand-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border-medium);
+      flex: 0 0 auto;
+    }
+
+    .brand-product {
+      font-size: 13.5px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      color: var(--text-medium);
       white-space: nowrap;
     }
 
@@ -746,17 +757,17 @@ export const SHARED_THEME_CSS = `
       height: 36px;
       padding: 0 16px;
       border-radius: 9999px;
-      background: var(--text-extra-high);
+      background: var(--brand-ink);
       color: #ffffff;
       font-size: 13.5px;
       font-weight: 500;
       letter-spacing: -0.01em;
       text-decoration: none;
       white-space: nowrap;
-      transition: opacity 140ms ease;
+      transition: background-color 140ms ease;
     }
 
-    .header-cta:hover { opacity: 0.86; }
+    .header-cta:hover { background: var(--brand-ink-hover); }
 
     /* Shared Page Container */
     .page-shell {
@@ -1109,15 +1120,29 @@ export const SHARED_THEME_CSS = `
       gap: 8px;
     }
 
+    .footer-icon {
+      display: block;
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      flex: 0 0 20px;
+    }
+
     .footer-brand {
-      color: var(--text-extra-high);
+      color: var(--brand-ink);
       font-weight: 700;
       letter-spacing: 0.05em;
       font-size: 12px;
     }
 
     .footer-dot { color: var(--text-extra-low); }
-    .footer-attrib { font-size: 12px; color: var(--text-extra-low); }
+    .footer-attrib {
+      font-size: 12px;
+      color: var(--text-low);
+      text-decoration: none;
+      transition: color 120ms ease;
+    }
+    .footer-attrib:hover { color: var(--text-extra-high); text-decoration: underline; }
 
     .footer-links {
       display: flex;
