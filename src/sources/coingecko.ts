@@ -25,6 +25,8 @@ export const COINGECKO_PUBLIC_BASE_URL = "https://api.coingecko.com/api/v3";
 export const COINGECKO_CACHE_TTL_MS = 5 * 60 * 1000;
 export const MAX_COINGECKO_CACHE_TTL_MS = 15 * 60 * 1000;
 
+export const COINGECKO_SPARKLINE_POINTS = 36;
+
 export interface CoinGeckoMarketRecord {
   coingeckoId: string;
   mint: string | null;
@@ -42,6 +44,7 @@ export interface CoinGeckoMarketRecord {
   circulatingSupply: number | null;
   totalSupply: number | null;
   maxSupply: number | null;
+  sparkline7d: readonly number[] | null;
 }
 
 export interface CoinGeckoSourceData {
@@ -111,6 +114,48 @@ function emptyCoinGeckoData(): CoinGeckoSourceData {
   };
 }
 
+/**
+ * Downsamples a CoinGecko `sparkline_in_7d.price` series into at most 36 real
+ * price points while preserving the first and last observations.
+ * Fails closed to null when missing, empty, or fewer than 2 valid positive points.
+ * NEVER synthesizes sparkline data.
+ */
+export function compactSparkline7d(
+  rawSparkline: unknown,
+  maxPoints: number = COINGECKO_SPARKLINE_POINTS,
+): readonly number[] | null {
+  if (!isRecord(rawSparkline) || !Array.isArray(rawSparkline.price)) {
+    return null;
+  }
+
+  const valid: number[] = [];
+  for (const pt of rawSparkline.price) {
+    if (typeof pt === "number" && Number.isFinite(pt) && pt > 0) {
+      valid.push(pt);
+    }
+  }
+
+  if (valid.length < 2) {
+    return null;
+  }
+
+  if (valid.length <= maxPoints) {
+    return valid;
+  }
+
+  const targetCount = Math.max(2, Math.trunc(maxPoints));
+  const sampled: number[] = [];
+  const lastIdx = valid.length - 1;
+  for (let i = 0; i < targetCount; i += 1) {
+    const idx = Math.round((i * lastIdx) / (targetCount - 1));
+    const val = valid[idx];
+    if (val !== undefined) {
+      sampled.push(val);
+    }
+  }
+  return sampled.length >= 2 ? sampled : null;
+}
+
 async function fetchCoinGeckoUncached(
   options: FetchCoinGeckoOptions,
 ): Promise<CoinGeckoSourceData> {
@@ -122,8 +167,8 @@ async function fetchCoinGeckoUncached(
   const fetchImpl = options.fetchImpl;
 
   const listUrl = `${baseUrl}/coins/list?include_platform=true`;
-  const marketPage1Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=1&price_change_percentage=1h,24h,7d`;
-  const marketPage2Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=2&price_change_percentage=1h,24h,7d`;
+  const marketPage1Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h,7d`;
+  const marketPage2Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=2&sparkline=true&price_change_percentage=1h,24h,7d`;
 
   const [listPayload, page1Payload, page2Payload] = await Promise.all([
     fetchJsonWithTimeout(listUrl, { headers, timeoutMs, fetchImpl }),
@@ -191,6 +236,7 @@ async function fetchCoinGeckoUncached(
       circulatingSupply: positiveNumberOrNull(item.circulating_supply),
       totalSupply: positiveNumberOrNull(item.total_supply),
       maxSupply: positiveNumberOrNull(item.max_supply),
+      sparkline7d: compactSparkline7d(item.sparkline_in_7d),
     };
 
     if (!byId.has(record.coingeckoId)) {

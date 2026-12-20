@@ -1,22 +1,26 @@
 import {
-  CURATED_LIST_SPECS,
   isSafeHttpsUrl,
   type PennysiaPrivateRegistryPayload,
   type RegistryToken,
   resolveUpbAppUrl,
+  SOL_NATIVE_MINT,
 } from "./types.js";
 import {
   buildStrictCsp,
+  COMMAND_PALETTE_CLIENT_JS,
   escapeHtml,
   formatChangePct,
   formatCompactUsd,
-  formatListLabel,
   formatPriceUsd,
-  formatSourceLabel,
-  formatUpdatedDate,
+  renderCommandPaletteHtml,
+  renderMiniSparklineSvg,
+  renderSiteFooterHtml,
+  renderStickyHeaderHtml,
   safeJsonForScript,
+  SEARCH_ICON_SVG,
   SHARED_THEME_CSS,
-  shortenMint,
+  sliceSparkline24h,
+  VERIFIED_CHECK_SVG,
 } from "./ui-shared.js";
 
 const PAGE_SIZE = 50;
@@ -36,41 +40,56 @@ export function buildShowcaseCsp(nonce: string): string {
   return buildStrictCsp(nonce);
 }
 
+interface DirectoryTabSpec {
+  id: string;
+  label: string;
+}
+
+const DIRECTORY_TABS: readonly DirectoryTabSpec[] = [
+  { id: "all", label: "All" },
+  { id: "crypto", label: "Crypto" },
+  { id: "currencies", label: "Currencies" },
+  { id: "lsts", label: "LSTs" },
+  { id: "rwas", label: "RWAs" },
+  { id: "stocks", label: "ETFs & Stocks" },
+  { id: "defi", label: "DeFi" },
+  { id: "memes", label: "Memes" },
+  { id: "ai-depin", label: "AI & DePIN" },
+  { id: "trending", label: "Trending" },
+];
+
 interface CompactClientToken {
   m: string; // mint
   s: string; // symbol
   n: string; // name
-  d: number | null; // decimals
-  p: string; // program
   st: string; // status
   l: string[]; // lists
-  sr: string[]; // sources
   lg: string | null; // logoUrl
   a: string; // advisory
   pr: number | null; // priceUsd
   c24: number | null; // change24hPct
   mc: number | null; // marketCapUsd
+  lq: number | null; // liquidityUsd
   v24: number | null; // volume24hUsd
-  rk: number | null; // marketCapRank
+  sp: readonly number[] | null; // compact real 24h sparkline points (null if unavailable)
 }
 
 function toCompactClientToken(token: RegistryToken): CompactClientToken {
+  const spark24 = sliceSparkline24h(token.market.sparkline7d);
   return {
     m: token.mint,
     s: token.symbol,
     n: token.name,
-    d: token.decimals,
-    p: token.program,
     st: token.status,
     l: token.lists,
-    sr: token.sources,
     lg: token.logoUrl && isSafeHttpsUrl(token.logoUrl) ? token.logoUrl : null,
     a: token.advisory,
     pr: token.market.priceUsd,
     c24: token.market.change24hPct,
     mc: token.market.marketCapUsd,
+    lq: token.market.liquidityUsd,
     v24: token.market.volume24hUsd,
-    rk: token.market.marketCapRank,
+    sp: spark24,
   };
 }
 
@@ -79,151 +98,256 @@ function buildLogoMarkup(token: RegistryToken): string {
   if (token.logoUrl && isSafeHttpsUrl(token.logoUrl)) {
     const safeSrc = escapeHtml(token.logoUrl);
     const safeAlt = escapeHtml(`${token.symbol} icon`);
-    return `<span class="token-avatar" data-avatar><img class="token-logo" src="${safeSrc}" alt="${safeAlt}" width="32" height="32" loading="lazy" decoding="async" referrerpolicy="no-referrer" /><span class="token-monogram" hidden>${monogram}</span></span>`;
+    return `<span class="tok-avatar" data-avatar><img class="tok-img" src="${safeSrc}" alt="${safeAlt}" width="28" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer" /><span class="tok-mono" hidden>${monogram}</span></span>`;
   }
-  return `<span class="token-avatar"><span class="token-monogram">${monogram}</span></span>`;
+  return `<span class="tok-avatar"><span class="tok-mono">${monogram}</span></span>`;
 }
 
-function buildTokenRow(token: RegistryToken, tradeBaseUrl: string): string {
+function pickHighlightCards(tokens: readonly RegistryToken[]): {
+  featured: RegistryToken | null;
+  highestVolume: RegistryToken | null;
+  biggestGainer: RegistryToken | null;
+} {
+  if (tokens.length === 0) {
+    return { featured: null, highestVolume: null, biggestGainer: null };
+  }
+
+  // 1. Featured Asset: prefer canonical SOL, else top verified asset with a live price
+  const featured =
+    tokens.find((t) => t.mint === SOL_NATIVE_MINT) ??
+    tokens.find((t) => t.status === "verified" && t.market.priceUsd !== null) ??
+    tokens[0] ??
+    null;
+
+  // 2. Highest Volume (24H): strictly highest real volume24hUsd
+  let highestVolume: RegistryToken | null = null;
+  for (const t of tokens) {
+    if (t.market.volume24hUsd === null) continue;
+    if (
+      highestVolume === null ||
+      t.market.volume24hUsd > (highestVolume.market.volume24hUsd ?? -1)
+    ) {
+      highestVolume = t;
+    }
+  }
+  if (!highestVolume) {
+    highestVolume = tokens.find((t) => t.mint !== featured?.mint) ?? featured;
+  }
+
+  // 3. Biggest Gainer (24H): highest positive change24hPct (preferring liquid/active tokens >= $100K vol)
+  const liquidGainers = tokens.filter(
+    (t) =>
+      t.market.change24hPct !== null &&
+      t.market.change24hPct > 0 &&
+      (t.market.volume24hUsd ?? 0) >= 100_000,
+  );
+  const gainerPool =
+    liquidGainers.length > 0
+      ? liquidGainers
+      : tokens.filter(
+          (t) => t.market.change24hPct !== null && t.market.change24hPct > 0,
+        );
+
+  let biggestGainer: RegistryToken | null = null;
+  for (const t of gainerPool) {
+    if (
+      biggestGainer === null ||
+      (t.market.change24hPct ?? -Infinity) >
+        (biggestGainer.market.change24hPct ?? -Infinity)
+    ) {
+      biggestGainer = t;
+    }
+  }
+  if (!biggestGainer) {
+    biggestGainer =
+      tokens.find(
+        (t) => t.mint !== featured?.mint && t.mint !== highestVolume?.mint,
+      ) ?? featured;
+  }
+
+  return { featured, highestVolume, biggestGainer };
+}
+
+function buildHighlightCardHtml(options: {
+  label: string;
+  token: RegistryToken | null;
+  metricText: string;
+  metricTone?: "pos" | "neg" | "flat";
+  sparkTone?: "pos" | "neg" | "flat";
+  gradId: string;
+}): string {
+  const { label, token, metricText, metricTone, sparkTone, gradId } = options;
+  if (!token) {
+    return `<div class="hl-shell">
+      <div class="hl-header">${escapeHtml(label)}</div>
+      <div class="hl-card hl-card-empty">
+        <div class="hl-empty-note">Unavailable</div>
+      </div>
+    </div>`;
+  }
+
+  const href = `/token/${encodeURIComponent(token.mint)}`;
+  const safeName = escapeHtml(token.name);
+  const safeSymbol = escapeHtml(token.symbol);
+  const sparkPoints = token.market.sparkline7d ?? null;
+  const resolvedSparkTone: "pos" | "neg" | "flat" =
+    sparkTone ??
+    (token.market.change24hPct !== null
+      ? token.market.change24hPct > 0
+        ? "pos"
+        : token.market.change24hPct < 0
+          ? "neg"
+          : "flat"
+      : "flat");
+
+  const sparkMarkup =
+    sparkPoints && sparkPoints.length >= 2
+      ? renderMiniSparklineSvg(sparkPoints, {
+          width: 280,
+          height: 46,
+          tone: resolvedSparkTone,
+          className: "hl-spark-svg",
+          showArea: true,
+          gradId,
+        })
+      : `<div class="hl-spark-empty">Live 7d history unavailable</div>`;
+
+  const metricClass =
+    metricTone === "pos"
+      ? "hl-metric tnum tone-pos"
+      : metricTone === "neg"
+        ? "hl-metric tnum tone-neg"
+        : "hl-metric tnum";
+
+  return `<div class="hl-shell">
+    <div class="hl-header">${escapeHtml(label)}</div>
+    <a class="hl-card" href="${href}">
+      <div class="hl-spark">${sparkMarkup}</div>
+      <div class="hl-bottom">
+        <div class="hl-token">
+          ${buildLogoMarkup(token)}
+          <div class="hl-names">
+            <div class="hl-name">${safeName}</div>
+            <div class="hl-sym">$${safeSymbol}</div>
+          </div>
+        </div>
+        <div class="${metricClass}">${escapeHtml(metricText)}</div>
+      </div>
+    </a>
+  </div>`;
+}
+
+function buildTokenRow(token: RegistryToken): string {
   const safeSymbol = escapeHtml(token.symbol);
   const safeName = escapeHtml(token.name);
-  const safeMint = escapeHtml(token.mint);
-  const shortMint = escapeHtml(shortenMint(token.mint));
   const detailHref = `/token/${encodeURIComponent(token.mint)}`;
-  const tradeHref = escapeHtml(
-    `${tradeBaseUrl}/t/${encodeURIComponent(token.symbol)}`,
-  );
 
-  const statusBadge =
+  const verifiedMark =
     token.status === "verified"
-      ? `<span class="badge badge-verified" title="Verified token"><svg class="icon-check" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M6.5 11.4 3.2 8.1l1.1-1.1 2.2 2.2 5.2-5.2 1.1 1.1-6.3 6.3Z"/></svg>Verified</span>`
-      : `<span class="badge badge-listed">Listed</span>`;
-
-  const programBadge =
-    token.program === "token-2022"
-      ? `<span class="pill pill-program" title="SPL Token-2022 Program">Token-2022</span>`
+      ? `<span class="v-mark" title="Verified token">${VERIFIED_CHECK_SVG}</span>`
       : "";
 
-  const advisoryBadge =
+  const flaggedMark =
     token.advisory === "flagged"
-      ? `<span class="badge badge-warn" title="Operator advisory flagged">Flagged</span>`
+      ? `<span class="flag-pill" title="Operator advisory flagged">Caution</span>`
       : "";
 
   const priceText = escapeHtml(formatPriceUsd(token.market.priceUsd));
   const change24 = formatChangePct(token.market.change24hPct);
-  const mcapText = escapeHtml(formatCompactUsd(token.market.marketCapUsd));
   const volText = escapeHtml(formatCompactUsd(token.market.volume24hUsd));
-  const decText = token.decimals !== null ? `${token.decimals} dec` : "—";
 
-  const listPills =
-    token.lists.length > 0
-      ? token.lists
-          .map(
-            (listId) =>
-              `<span class="pill pill-list">${escapeHtml(formatListLabel(listId))}</span>`,
-          )
-          .join("")
-      : `<span class="muted-dash">&mdash;</span>`;
+  const sparkPoints = sliceSparkline24h(token.market.sparkline7d);
+  const sparkHtml = renderMiniSparklineSvg(sparkPoints, {
+    width: 108,
+    height: 30,
+    tone: change24.tone,
+    className: "row-spark-svg",
+  });
 
-  const sourcePills = token.sources
-    .map(
-      (source) =>
-        `<span class="pill pill-source">${escapeHtml(formatSourceLabel(source))}</span>`,
-    )
-    .join("");
+  let liqMcapHtml: string;
+  if (token.market.liquidityUsd !== null) {
+    liqMcapHtml = `<span class="tnum">${escapeHtml(formatCompactUsd(token.market.liquidityUsd))}</span>`;
+  } else if (token.market.marketCapUsd !== null) {
+    liqMcapHtml = `<span class="tnum">${escapeHtml(formatCompactUsd(token.market.marketCapUsd))}</span><span class="mcap-tag">MCap</span>`;
+  } else {
+    liqMcapHtml = `<span class="tnum tone-flat">&mdash;</span>`;
+  }
 
-  return `<tr class="token-row">
-  <td class="col-asset">
-    <div class="asset-cell">
-      <a class="asset-link-avatar" href="${detailHref}" tabindex="-1" aria-hidden="true">${buildLogoMarkup(token)}</a>
-      <div class="asset-meta">
-        <div class="asset-top">
-          <a class="asset-link" href="${detailHref}"><span class="asset-symbol">${safeSymbol}</span></a>
-          ${statusBadge}
-          ${programBadge}
-          ${advisoryBadge}
-        </div>
-        <a class="asset-name-link" href="${detailHref}">${safeName}</a>
-      </div>
-    </div>
+  return `<tr class="dir-row" data-href="${detailHref}">
+  <td class="col-name">
+    <a class="row-token-link" href="${detailHref}">
+      ${buildLogoMarkup(token)}
+      <span class="row-token-text">
+        <span class="row-name">${safeName}</span>
+        <span class="row-sym">$${safeSymbol}</span>
+        ${verifiedMark}
+        ${flaggedMark}
+      </span>
+    </a>
   </td>
-  <td class="col-num">${priceText}</td>
-  <td class="col-num tone-${change24.tone}">${escapeHtml(change24.text)}</td>
-  <td class="col-num">${mcapText}</td>
-  <td class="col-num col-vol">${volText}</td>
-  <td class="col-lists"><div class="pill-group">${listPills}</div></td>
-  <td class="col-sources"><div class="pill-group">${sourcePills}</div></td>
-  <td class="col-mint">
-    <button type="button" class="mint-copy" data-copy-mint="${safeMint}" title="Copy mint address: ${safeMint}" aria-label="Copy ${safeSymbol} mint address">
-      <code class="mint-code">${shortMint}</code>
-      <span class="copy-label">Copy</span>
-    </button>
-    <div class="mint-decimals">${decText}</div>
-  </td>
-  <td class="col-action">
-    <a class="trade-link" href="${tradeHref}" target="_blank" rel="noopener noreferrer">Trade <span aria-hidden="true">&rarr;</span></a>
-  </td>
+  <td class="col-num col-price tnum">${priceText}</td>
+  <td class="col-num col-change tnum tone-${change24.tone}">${escapeHtml(change24.text)}</td>
+  <td class="col-spark">${sparkHtml}</td>
+  <td class="col-num col-vol tnum">${volText}</td>
+  <td class="col-num col-liqmcap">${liqMcapHtml}</td>
 </tr>`;
 }
 
 export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const tokens = input.tokens;
-  const updatedAt = input.updatedAt;
   const nonce = input.nonce;
   const tradeBaseUrl = resolveUpbAppUrl(input.upbAppUrl);
-  const safeTradeBaseUrl = escapeHtml(tradeBaseUrl);
   const safeNonce = escapeHtml(nonce);
 
-  const listCounts = new Map<string, number>();
-  for (const spec of CURATED_LIST_SPECS) {
-    listCounts.set(spec.id, 0);
-  }
-
-  let verifiedCount = 0;
   const activeSourceSet = new Set<string>(input.sourcesActive ?? []);
-
-  for (const token of tokens) {
-    if (token.status === "verified") verifiedCount += 1;
-    for (const listId of token.lists) {
-      listCounts.set(listId, (listCounts.get(listId) ?? 0) + 1);
-    }
-    if (!input.sourcesActive) {
+  if (!input.sourcesActive) {
+    for (const token of tokens) {
       for (const src of token.sources) activeSourceSet.add(src);
     }
   }
+  const sourceCount = Math.max(1, activeSourceSet.size);
 
-  const activeSourcesList = Array.from(activeSourceSet);
-  const activeSourcesSummary =
-    activeSourcesList.length > 0
-      ? activeSourcesList.map(formatSourceLabel).join(", ")
-      : "Pennysia";
+  const { featured, highestVolume, biggestGainer } = pickHighlightCards(tokens);
+  const gainerDelta = formatChangePct(biggestGainer?.market.change24hPct ?? null);
 
-  const populatedListsCount = CURATED_LIST_SPECS.filter(
-    (spec) => (listCounts.get(spec.id) ?? 0) > 0,
-  ).length;
-
-  const tabsHtml = [
-    `<button type="button" class="tab is-active" data-tab="all" aria-pressed="true">All <span class="tab-count">${tokens.length.toLocaleString("en-US")}</span></button>`,
-    ...CURATED_LIST_SPECS.map((spec) => {
-      const count = listCounts.get(spec.id) ?? 0;
-      return `<button type="button" class="tab" data-tab="${escapeHtml(spec.id)}" aria-pressed="false" title="${escapeHtml(spec.description)}">${escapeHtml(spec.label)} <span class="tab-count">${count.toLocaleString("en-US")}</span></button>`;
+  const highlightsHtml = [
+    buildHighlightCardHtml({
+      label: "Featured Asset",
+      token: featured,
+      metricText: formatPriceUsd(featured?.market.priceUsd ?? null),
+      gradId: "hl-grad-featured",
+    }),
+    buildHighlightCardHtml({
+      label: "Highest Volume (24H)",
+      token: highestVolume,
+      metricText: formatCompactUsd(highestVolume?.market.volume24hUsd ?? null),
+      gradId: "hl-grad-volume",
+    }),
+    buildHighlightCardHtml({
+      label: "Biggest Gainer (24H)",
+      token: biggestGainer,
+      metricText: gainerDelta.text,
+      metricTone: gainerDelta.tone,
+      sparkTone: gainerDelta.tone === "neg" ? "neg" : "pos",
+      gradId: "hl-grad-gainer",
     }),
   ].join("\n        ");
 
-  const initialTokens = tokens.slice(0, PAGE_SIZE);
-  const rowsHtml = initialTokens
-    .map((token) => buildTokenRow(token, tradeBaseUrl))
-    .join("\n");
+  const tabsHtml = DIRECTORY_TABS.map(
+    (tab, idx) =>
+      `<button type="button" class="${idx === 0 ? "cat-tab is-active" : "cat-tab"}" data-tab="${escapeHtml(tab.id)}" aria-pressed="${idx === 0 ? "true" : "false"}">${escapeHtml(tab.label)}</button>`,
+  ).join("\n          ");
 
+  const initialTokens = tokens.slice(0, PAGE_SIZE);
+  const rowsHtml = initialTokens.map((token) => buildTokenRow(token)).join("\n");
   const remainingInitial = Math.max(0, tokens.length - initialTokens.length);
-  const updatedDate = escapeHtml(formatUpdatedDate(updatedAt));
+  const nextBatch = Math.min(PAGE_SIZE, remainingInitial);
+
+  const countCaption = `${tokens.length.toLocaleString("en-US")} ${tokens.length === 1 ? "token" : "tokens"} · ${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`;
 
   const clientDataPayload = safeJsonForScript({
-    tradeBaseUrl,
     pageSize: PAGE_SIZE,
-    listLabels: Object.fromEntries(
-      CURATED_LIST_SPECS.map((s) => [s.id, s.label]),
-    ),
+    sourceCount,
     tokens: tokens.map(toCompactClientToken),
   });
 
@@ -232,197 +356,267 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Pennysia Token Directory — Solana Mainnet Asset Registry</title>
-  <meta name="description" content="Multi-source Solana mainnet token directory aggregating Pennysia Curated, Solana Foundation tokens.xyz, Jupiter Verified, and CoinGecko market intelligence." />
-  <meta name="color-scheme" content="dark light" />
+  <title>Pennysia Tokens — Tokens on Solana</title>
+  <meta name="description" content="Curated Solana mainnet token directory aggregating Pennysia Curated, Solana Foundation tokens.xyz, Jupiter Verified, and live CoinGecko market intelligence." />
+  <meta name="color-scheme" content="light" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
+    /* Centered Hero */
     .hero {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 20px;
-      padding: 26px 0 22px;
-    }
-
-    .hero-eyebrow {
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--verified-text);
-      margin-bottom: 6px;
+      padding: 52px 0 28px;
+      text-align: center;
     }
 
     .hero h1 {
-      margin: 0 0 6px;
-      font-size: clamp(24px, 3vw, 32px);
-      font-weight: 650;
-      letter-spacing: -0.03em;
-      line-height: 1.15;
-    }
-
-    .hero p {
       margin: 0;
-      color: var(--text-secondary);
-      max-width: 620px;
-      font-size: 14px;
+      font-size: clamp(32px, 4.5vw, 44px);
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      color: var(--text-extra-high);
     }
 
-    .kpis {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(112px, 1fr));
+    .hero-search-pill {
+      margin: 22px auto 0;
+      max-width: 540px;
+      width: 100%;
+      height: 52px;
+      padding: 0 12px 0 18px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-medium);
+      background: #ffffff;
+      box-shadow: 0 2px 10px rgba(14, 14, 15, 0.04);
+      display: flex;
+      align-items: center;
       gap: 10px;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
     }
 
-    .kpi {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 11px 14px;
+    .hero-search-pill:focus-within {
+      border-color: var(--text-extra-high);
+      box-shadow: 0 4px 16px rgba(14, 14, 15, 0.07);
     }
 
-    .kpi-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--text-muted);
+    .hero-search-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text-extra-high);
+      font-family: inherit;
+      font-size: 15px;
     }
 
-    .kpi-value {
-      font-size: 18px;
-      font-weight: 650;
-      font-variant-numeric: tabular-nums;
-      margin-top: 2px;
-      letter-spacing: -0.02em;
+    .hero-search-input::placeholder {
+      color: var(--text-extra-low);
     }
 
-    .kpi-sub {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-top: 1px;
+    .hero-kbd-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 4px 6px;
+      border: none;
+      border-radius: 9999px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .hero-kbd-btn:hover .kbd-cap {
+      border-color: var(--border-medium);
+      color: var(--text-extra-high);
+    }
+
+    /* 3 Double-Framed Highlight Cards */
+    .highlights {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin: 18px 0 34px;
+    }
+
+    .hl-shell {
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 12px 6px 6px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .hl-header {
+      padding: 0 10px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-low);
+      letter-spacing: -0.01em;
+    }
+
+    .hl-card {
+      flex: 1 1 auto;
+      background: var(--card);
+      border-radius: 12px;
+      border: 1px solid rgba(31, 31, 33, 0.08);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      text-decoration: none;
+      color: var(--text-extra-high);
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .hl-card:hover {
+      border-color: var(--border-medium);
+      box-shadow: 0 4px 14px rgba(14, 14, 15, 0.05);
+    }
+
+    .hl-card-empty {
+      align-items: center;
+      justify-content: center;
+      min-height: 112px;
+    }
+
+    .hl-empty-note {
+      font-size: 12.5px;
+      color: var(--text-extra-low);
+    }
+
+    .hl-spark {
+      height: 46px;
+      display: flex;
+      align-items: center;
+    }
+
+    .hl-spark-svg {
+      width: 100%;
+      height: 46px;
+      display: block;
+    }
+
+    .hl-spark-empty {
+      width: 100%;
+      height: 46px;
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text-extra-low);
+      font-size: 11.5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .hl-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .hl-token {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .hl-names {
+      min-width: 0;
+    }
+
+    .hl-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-extra-high);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 150px;
+      line-height: 1.25;
     }
 
-    .controls {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      margin-bottom: 16px;
+    .hl-sym {
+      font-size: 12px;
+      color: var(--text-low);
+      line-height: 1.25;
     }
 
-    .toolbar {
+    .hl-metric {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--price-ink);
+      white-space: nowrap;
+      letter-spacing: -0.015em;
+    }
+
+    .hl-metric.tone-pos { color: var(--pos); }
+    .hl-metric.tone-neg { color: var(--neg); }
+
+    /* Category Bar */
+    .filter-bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 12px;
+      margin-bottom: 14px;
     }
 
-    .search-wrap {
-      flex: 1 1 280px;
-      max-width: 440px;
+    .cat-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 2px 0;
     }
 
-    .search-input {
-      width: 100%;
-      height: 38px;
-      padding: 0 14px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text);
+    .cat-tabs::-webkit-scrollbar { display: none; }
+
+    .cat-tab {
+      flex: 0 0 auto;
+      height: 34px;
+      padding: 0 13px;
+      border: none;
+      border-radius: 9999px;
+      background: transparent;
+      color: var(--text-low);
       font-family: inherit;
       font-size: 13.5px;
-      outline: none;
-      transition: border-color 120ms ease;
-    }
-
-    .search-input::placeholder { color: var(--text-muted); }
-    .search-input:focus { border-color: var(--border-strong); }
-
-    .toolbar-right {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .segmented {
-      display: inline-flex;
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      background: var(--bg-elevated);
-      padding: 2px;
-    }
-
-    .seg-btn {
-      height: 32px;
-      padding: 0 12px;
-      border: none;
-      border-radius: 7px;
-      background: transparent;
-      color: var(--text-secondary);
-      font-family: inherit;
-      font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
+      white-space: nowrap;
       transition: background-color 120ms ease, color 120ms ease;
     }
 
-    .seg-btn:hover { color: var(--text); }
-
-    .seg-btn.is-active {
-      background: var(--accent);
-      color: var(--accent-ink);
+    .cat-tab:hover {
+      background: var(--surface);
+      color: var(--text-extra-high);
     }
 
-    .sort-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--text-muted);
-      font-size: 12.5px;
+    .cat-tab.is-active {
+      background: var(--text-extra-high);
+      color: #ffffff;
     }
 
-    .sort-select {
-      height: 36px;
-      padding: 0 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 12.5px;
-      cursor: pointer;
-    }
-
-    .result-meta {
-      color: var(--text-muted);
-      font-size: 12.5px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .tabs {
+    .filter-right {
       display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
+      align-items: center;
+      gap: 12px;
+      flex: 0 0 auto;
     }
 
-    .tab {
+    .verified-toggle {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      height: 32px;
+      height: 30px;
       padding: 0 11px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text-secondary);
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: #ffffff;
+      color: var(--text-medium);
       font-family: inherit;
       font-size: 12.5px;
       font-weight: 500;
@@ -430,27 +624,41 @@ ${SHARED_THEME_CSS}
       transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
     }
 
-    .tab:hover {
-      border-color: var(--border-strong);
-      color: var(--text);
+    .verified-toggle:hover {
+      border-color: var(--border-medium);
+      color: var(--text-extra-high);
     }
 
-    .tab.is-active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-ink);
+    .verified-toggle.is-active {
+      background: var(--pos-bg);
+      border-color: var(--pos-badge);
+      color: var(--pos);
     }
 
-    .tab-count {
-      font-size: 11px;
-      opacity: 0.72;
+    .verified-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: var(--text-extra-low);
+      transition: background-color 120ms ease;
+    }
+
+    .verified-toggle.is-active .verified-dot {
+      background: var(--pos);
+    }
+
+    .count-caption {
+      font-size: 12.5px;
+      color: var(--text-low);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
 
+    /* Airy 64px-Row Directory Table */
     .table-card {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      border-radius: 12px;
+      border: 1px solid var(--border-light);
+      border-radius: 14px;
+      background: var(--card);
       overflow: hidden;
     }
 
@@ -466,273 +674,234 @@ ${SHARED_THEME_CSS}
     }
 
     thead th {
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--text-muted);
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-subtle);
-      white-space: nowrap;
-    }
-
-    thead th.col-num, td.col-num {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
-    tbody tr {
-      border-bottom: 1px solid var(--border);
-      transition: background-color 100ms ease;
-    }
-
-    tbody tr:last-child { border-bottom: none; }
-    tbody tr:hover { background: var(--bg-hover); }
-
-    td {
-      padding: 12px 14px;
-      vertical-align: middle;
-    }
-
-    .asset-cell {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      min-width: 210px;
-    }
-
-    .asset-link-avatar {
-      text-decoration: none;
-      display: inline-flex;
-    }
-
-    .token-avatar {
-      width: 32px;
-      height: 32px;
-      border-radius: 999px;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border);
-      overflow: hidden;
-      flex: 0 0 32px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .token-logo {
-      width: 32px;
-      height: 32px;
-      object-fit: cover;
-      display: block;
-    }
-
-    .token-monogram {
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-      color: var(--text-secondary);
-    }
-
-    .asset-meta { min-width: 0; }
-
-    .asset-top {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 5px;
-    }
-
-    .asset-link {
-      color: var(--text);
-      text-decoration: none;
-    }
-
-    .asset-link:hover .asset-symbol { text-decoration: underline; }
-
-    .asset-symbol {
-      font-weight: 650;
-      font-size: 13.5px;
-      letter-spacing: -0.01em;
-    }
-
-    .asset-name-link {
-      display: block;
-      color: var(--text-secondary);
       font-size: 12px;
-      margin-top: 1px;
-      text-decoration: none;
-      max-width: 220px;
+      font-weight: 500;
+      color: var(--muted-head);
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border-light);
+      background: #ffffff;
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
 
-    .asset-name-link:hover { color: var(--text); }
-
-    .icon-check { display: block; }
-    .muted-dash { color: var(--text-muted); }
-
-    .mint-decimals {
-      margin-top: 3px;
-      font-size: 10.5px;
-      color: var(--text-muted);
-      font-variant-numeric: tabular-nums;
-      padding-left: 2px;
-    }
-
-    .col-action {
+    thead th.col-num,
+    td.col-num {
       text-align: right;
       white-space: nowrap;
     }
 
-    .trade-link {
+    thead th.col-spark,
+    td.col-spark {
+      text-align: right;
+      width: 138px;
+    }
+
+    .sort-btn {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      height: 30px;
-      padding: 0 11px;
-      border-radius: 7px;
-      border: 1px solid var(--border-strong);
-      background: var(--bg-subtle);
-      color: var(--text);
-      font-size: 12px;
-      font-weight: 550;
-      text-decoration: none;
-      transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: inherit;
+      font-family: inherit;
+      font-size: inherit;
+      font-weight: inherit;
+      cursor: pointer;
+      transition: color 120ms ease;
     }
 
-    .trade-link:hover {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-ink);
+    .sort-btn:hover { color: var(--text-extra-high); }
+    .sort-btn.is-sorted { color: var(--text-extra-high); }
+
+    .sort-caret {
+      font-size: 10px;
+      opacity: 0.45;
+    }
+
+    .sort-btn.is-sorted .sort-caret { opacity: 1; }
+
+    tbody tr.dir-row {
+      height: 64px;
+      border-bottom: 1px solid var(--border-light);
+      cursor: pointer;
+      transition: background-color 100ms ease;
+    }
+
+    tbody tr.dir-row:last-child { border-bottom: none; }
+    tbody tr.dir-row:hover { background: #fafafc; }
+
+    td {
+      padding: 0 18px;
+      vertical-align: middle;
+    }
+
+    .row-token-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text-extra-high);
+      max-width: 100%;
+    }
+
+    .row-token-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+
+    .row-name {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text-extra-high);
+      letter-spacing: -0.01em;
+    }
+
+    .row-sym {
+      font-size: 14px;
+      font-weight: 400;
+      color: var(--text-low);
+    }
+
+    .v-mark {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .flag-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 19px;
+      padding: 0 7px;
+      border-radius: 9999px;
+      background: var(--warn-badge);
+      color: var(--warn);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .col-price {
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--price-ink);
+    }
+
+    .col-change {
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+
+    .col-vol,
+    .col-liqmcap {
+      font-size: 14px;
+      color: var(--text-high);
+    }
+
+    .mcap-tag {
+      display: inline-block;
+      margin-left: 5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--surface);
+      color: var(--text-low);
+      font-size: 10.5px;
+      font-weight: 500;
+      vertical-align: middle;
+    }
+
+    .row-spark-svg {
+      display: inline-block;
+      vertical-align: middle;
     }
 
     .empty-state {
-      padding: 40px 20px;
+      padding: 48px 20px;
       text-align: center;
-      color: var(--text-secondary);
+      color: var(--text-low);
+      font-size: 14px;
     }
 
     .pager {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 16px;
-      border-top: 1px solid var(--border);
-      background: var(--bg-subtle);
+      padding: 18px;
+      border-top: 1px solid var(--border-light);
+      background: #ffffff;
     }
 
     .show-more-btn {
-      height: 36px;
-      padding: 0 18px;
-      border-radius: 8px;
-      border: 1px solid var(--border-strong);
-      background: var(--bg-elevated);
-      color: var(--text);
+      height: 38px;
+      padding: 0 20px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-medium);
+      background: #ffffff;
+      color: var(--text-extra-high);
       font-family: inherit;
-      font-size: 13px;
-      font-weight: 550;
+      font-size: 13.5px;
+      font-weight: 500;
       cursor: pointer;
       transition: background-color 120ms ease, border-color 120ms ease;
     }
 
     .show-more-btn:hover {
-      background: var(--bg-hover);
-      border-color: var(--text-muted);
+      background: var(--surface);
+      border-color: var(--text-extra-high);
     }
 
-    @media (max-width: 980px) {
-      .kpis { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
-      .col-sources, .col-vol { display: none; }
+    @media (max-width: 900px) {
+      .highlights { grid-template-columns: 1fr; }
+      .col-spark { display: none; }
     }
 
-    @media (max-width: 720px) {
-      .col-lists { display: none; }
-      td, thead th { padding: 10px 10px; }
+    @media (max-width: 680px) {
+      .col-liqmcap { display: none; }
+      thead th, td { padding: 0 12px; }
+      thead th { padding-top: 12px; padding-bottom: 12px; }
+      .hero { padding: 36px 0 20px; }
     }
   </style>
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
-      <a class="brand" href="/">
-        <span class="brand-mark" aria-hidden="true">P</span>
-        <span>
-          <span class="brand-title">Pennysia Tokens</span>
-          <span class="brand-sub">Solana Asset Directory</span>
-        </span>
-      </a>
-      <div class="topbar-actions">
-        <button type="button" class="btn-ghost" id="theme-toggle" aria-label="Toggle color theme">Theme</button>
-        <a class="btn-ghost" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Open Prime Broker &rarr;</a>
-      </div>
-    </header>
+  ${renderStickyHeaderHtml(tradeBaseUrl)}
 
+  <div class="page-shell">
     <section class="hero">
-      <div>
-        <div class="hero-eyebrow">Solana Mainnet Registry &middot; Updated ${updatedDate}</div>
-        <h1>Curated Solana Token Registry</h1>
-        <p>Multi-source asset directory aggregating Pennysia Curated, Solana Foundation tokens.xyz, Jupiter Verified, and live CoinGecko market intelligence.</p>
-      </div>
-      <div class="kpis" aria-label="Registry summary">
-        <div class="kpi">
-          <div class="kpi-label">Total Tokens</div>
-          <div class="kpi-value">${tokens.length.toLocaleString("en-US")}</div>
-          <div class="kpi-sub">Active mints</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label">Verified</div>
-          <div class="kpi-value">${verifiedCount.toLocaleString("en-US")}</div>
-          <div class="kpi-sub">Attested assets</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label">Curated Lists</div>
-          <div class="kpi-value">${populatedListsCount}</div>
-          <div class="kpi-sub">Asset categories</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label">Active Sources</div>
-          <div class="kpi-value">${Math.max(1, activeSourcesList.length)}</div>
-          <div class="kpi-sub" title="${escapeHtml(activeSourcesSummary)}">${escapeHtml(activeSourcesSummary)}</div>
-        </div>
+      <h1>Tokens on Solana</h1>
+      <div class="hero-search-pill">
+        ${SEARCH_ICON_SVG}
+        <input
+          id="token-search"
+          class="hero-search-input"
+          type="search"
+          placeholder="Search tokens on Solana"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Search tokens on Solana"
+        />
+        <button type="button" class="hero-kbd-btn" data-open-palette aria-label="Open command search palette">
+          <kbd class="kbd-cap">&#8984;</kbd>
+          <kbd class="kbd-cap">K</kbd>
+        </button>
       </div>
     </section>
 
-    <section class="controls" aria-label="Filter and sort tokens">
-      <div class="toolbar">
-        <div class="search-wrap">
-          <input
-            id="token-search"
-            class="search-input"
-            type="search"
-            placeholder="Search symbol, name, or Solana mint address..."
-            autocomplete="off"
-            spellcheck="false"
-            aria-label="Search tokens"
-          />
-        </div>
-        <div class="toolbar-right">
-          <div class="segmented" role="group" aria-label="Verification status filter">
-            <button type="button" class="seg-btn is-active" data-status-filter="all" aria-pressed="true">All</button>
-            <button type="button" class="seg-btn" data-status-filter="verified" aria-pressed="false">Verified</button>
-          </div>
-          <label class="sort-wrap" for="token-sort">
-            <span>Sort</span>
-            <select id="token-sort" class="sort-select" aria-label="Sort tokens">
-              <option value="mcap">Market Cap</option>
-              <option value="vol24h">24h Volume</option>
-              <option value="chg24h">24h Change</option>
-              <option value="rank">Rank</option>
-              <option value="symbol">Symbol</option>
-            </select>
-          </label>
-          <div class="result-meta" id="result-count">Showing ${initialTokens.length.toLocaleString("en-US")} of ${tokens.length.toLocaleString("en-US")} tokens</div>
-        </div>
-      </div>
-      <div class="tabs" role="group" aria-label="Token categories">
+    <section class="highlights" aria-label="Market highlights">
+      ${highlightsHtml}
+    </section>
+
+    <section class="filter-bar" aria-label="Token categories and filters">
+      <div class="cat-tabs" role="group" aria-label="Token categories">
         ${tabsHtml}
+      </div>
+      <div class="filter-right">
+        <button type="button" class="verified-toggle" id="verified-toggle" aria-pressed="false">
+          <span class="verified-dot" aria-hidden="true"></span>
+          <span>Verified only</span>
+        </button>
+        <div class="count-caption" id="count-caption">${escapeHtml(countCaption)}</div>
       </div>
     </section>
 
@@ -741,15 +910,22 @@ ${SHARED_THEME_CSS}
         <table>
           <thead>
             <tr>
-              <th>Asset</th>
-              <th class="col-num">Price</th>
-              <th class="col-num">24h</th>
-              <th class="col-num">Market Cap</th>
-              <th class="col-num col-vol">24h Vol</th>
-              <th class="col-lists">Lists</th>
-              <th class="col-sources">Sources</th>
-              <th>Mint</th>
-              <th class="col-action">Trade</th>
+              <th>
+                <button type="button" class="sort-btn" data-sort="name">Token Name <span class="sort-caret" aria-hidden="true"></span></button>
+              </th>
+              <th class="col-num">
+                <button type="button" class="sort-btn" data-sort="price">Price <span class="sort-caret" aria-hidden="true"></span></button>
+              </th>
+              <th class="col-num">
+                <button type="button" class="sort-btn" data-sort="change24h">1D <span class="sort-caret" aria-hidden="true"></span></button>
+              </th>
+              <th class="col-spark">Last 24h</th>
+              <th class="col-num">
+                <button type="button" class="sort-btn" data-sort="vol24h">24h Volume <span class="sort-caret" aria-hidden="true"></span></button>
+              </th>
+              <th class="col-num col-liqmcap">
+                <button type="button" class="sort-btn" data-sort="liqmcap">Liquidity / MCap <span class="sort-caret" aria-hidden="true"></span></button>
+              </th>
             </tr>
           </thead>
           <tbody id="token-tbody">
@@ -759,15 +935,13 @@ ${rowsHtml}
       </div>
       <div class="empty-state" id="empty-state" ${tokens.length > 0 ? "hidden" : ""}>No tokens match your filter.</div>
       <div class="pager" id="pager" ${remainingInitial > 0 ? "" : "hidden"}>
-        <button type="button" class="show-more-btn" id="show-more-btn">Show more (${remainingInitial.toLocaleString("en-US")} remaining)</button>
+        <button type="button" class="show-more-btn" id="show-more-btn">Show ${nextBatch} more</button>
       </div>
     </main>
-
-    <footer class="footer">
-      <div>Curated by Pennysia. Always verify mint addresses before signing on-chain transactions.</div>
-      <div>Market data and token artwork provided by CoinGecko where available. <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">upb.pennysia.com</a></div>
-    </footer>
   </div>
+
+  ${renderSiteFooterHtml(tradeBaseUrl)}
+  ${renderCommandPaletteHtml()}
 
   <script type="application/json" id="directory-data" nonce="${safeNonce}">${clientDataPayload}</script>
   <script nonce="${safeNonce}">
@@ -775,34 +949,28 @@ ${rowsHtml}
       const dataEl = document.getElementById("directory-data");
       const payload = dataEl && dataEl.textContent ? JSON.parse(dataEl.textContent) : null;
       const allTokens = payload && Array.isArray(payload.tokens) ? payload.tokens : [];
-      const listLabels = (payload && payload.listLabels) || {};
-      const tradeBaseUrl = (payload && payload.tradeBaseUrl) || "https://upb.pennysia.com";
       const pageSize = (payload && payload.pageSize) || 50;
+      const sourceCount = (payload && payload.sourceCount) || 1;
 
       const tbody = document.getElementById("token-tbody");
       const searchInput = document.getElementById("token-search");
-      const sortSelect = document.getElementById("token-sort");
       const tabs = Array.from(document.querySelectorAll("[data-tab]"));
-      const statusBtns = Array.from(document.querySelectorAll("[data-status-filter]"));
-      const resultCount = document.getElementById("result-count");
+      const sortBtns = Array.from(document.querySelectorAll("[data-sort]"));
+      const verifiedToggle = document.getElementById("verified-toggle");
+      const countCaption = document.getElementById("count-caption");
       const emptyState = document.getElementById("empty-state");
       const pager = document.getElementById("pager");
       const showMoreBtn = document.getElementById("show-more-btn");
-      const themeToggle = document.getElementById("theme-toggle");
+
+      const CRYPTO_LISTS = new Set(["majors", "defi", "lsts", "memes", "ai", "depin"]);
+      const SVG_NS = "http://www.w3.org/2000/svg";
 
       let activeTab = "all";
-      let statusFilter = "all";
-      let sortBy = "mcap";
+      let verifiedOnly = false;
+      let sortKey = "default";
+      let sortDir = "desc";
       let visibleLimit = pageSize;
       let filteredTokens = allTokens.slice();
-
-      const SOURCE_LABELS = {
-        pennysia: "Pennysia",
-        "tokens.xyz": "tokens.xyz",
-        jupiter: "Jupiter",
-        coingecko: "CoinGecko",
-        "kv-override": "Override",
-      };
 
       function fmtPrice(v) {
         if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
@@ -817,9 +985,10 @@ ${rowsHtml}
 
       function fmtPct(v) {
         if (typeof v !== "number" || !Number.isFinite(v)) return { text: "\u2014", tone: "flat" };
-        const s = Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2);
-        if (v > 0) return { text: "+" + s + "%", tone: "pos" };
-        if (v < 0) return { text: s + "%", tone: "neg" };
+        const a = Math.abs(v);
+        const s = a >= 100 ? a.toFixed(1) : a.toFixed(2);
+        if (v > 0) return { text: "\u25b2 " + s + "%", tone: "pos" };
+        if (v < 0) return { text: "\u25bc " + s + "%", tone: "neg" };
         return { text: "0.00%", tone: "flat" };
       }
 
@@ -834,23 +1003,10 @@ ${rowsHtml}
         return sign + "$" + a.toFixed(a < 10 ? 2 : 0);
       }
 
-      function shortMint(m) {
-        return m.length <= 12 ? m : m.slice(0, 6) + "..." + m.slice(-4);
-      }
-
-      function cmpDesc(a, b) {
+      function cmpNum(a, b, dir) {
         const aOk = typeof a === "number" && Number.isFinite(a);
         const bOk = typeof b === "number" && Number.isFinite(b);
-        if (aOk && bOk) return b - a;
-        if (aOk) return -1;
-        if (bOk) return 1;
-        return 0;
-      }
-
-      function cmpAsc(a, b) {
-        const aOk = typeof a === "number" && Number.isFinite(a);
-        const bOk = typeof b === "number" && Number.isFinite(b);
-        if (aOk && bOk) return a - b;
+        if (aOk && bOk) return dir === "asc" ? a - b : b - a;
         if (aOk) return -1;
         if (bOk) return 1;
         return 0;
@@ -863,119 +1019,162 @@ ${rowsHtml}
         return node;
       }
 
+      function createVerifiedSvg() {
+        const svg = document.createElementNS(SVG_NS, "svg");
+        svg.setAttribute("class", "verified-icon");
+        svg.setAttribute("viewBox", "0 0 16 16");
+        svg.setAttribute("width", "14");
+        svg.setAttribute("height", "14");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("aria-hidden", "true");
+        const c = document.createElementNS(SVG_NS, "circle");
+        c.setAttribute("cx", "8");
+        c.setAttribute("cy", "8");
+        c.setAttribute("r", "7");
+        c.setAttribute("fill", "#d9fae3");
+        const p = document.createElementNS(SVG_NS, "path");
+        p.setAttribute("d", "M5.1 8.2L7.1 10.2L11 6.1");
+        p.setAttribute("stroke", "#00884c");
+        p.setAttribute("stroke-width", "1.6");
+        p.setAttribute("stroke-linecap", "round");
+        p.setAttribute("stroke-linejoin", "round");
+        svg.appendChild(c);
+        svg.appendChild(p);
+        return svg;
+      }
+
+      function createSparklineNode(points, tone) {
+        if (!Array.isArray(points) || points.length < 2) {
+          return el("span", "spark-empty", "\u2014");
+        }
+        const width = 108;
+        const height = 30;
+        const padX = 3;
+        const rightPad = 6;
+        const padY = 4;
+        const innerW = width - padX - rightPad;
+        const innerH = height - padY * 2;
+        let min = points[0];
+        let max = points[0];
+        for (const pt of points) {
+          if (pt < min) min = pt;
+          if (pt > max) max = pt;
+        }
+        const range = max - min;
+        const lastIdx = points.length - 1;
+        const parts = [];
+        let lastX = padX;
+        let lastY = height / 2;
+        for (let i = 0; i < points.length; i += 1) {
+          const x = padX + (i / lastIdx) * innerW;
+          const y = range === 0 ? height / 2 : padY + innerH - ((points[i] - min) / range) * innerH;
+          parts.push((i === 0 ? "M" : "L") + x.toFixed(1) + "," + y.toFixed(1));
+          lastX = x;
+          lastY = y;
+        }
+        const color = tone === "neg" ? "#e11d48" : tone === "pos" ? "#00a544" : "#67656f";
+        const svg = document.createElementNS(SVG_NS, "svg");
+        svg.setAttribute("class", "row-spark-svg");
+        svg.setAttribute("viewBox", "0 0 108 30");
+        svg.setAttribute("width", "108");
+        svg.setAttribute("height", "30");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS(SVG_NS, "path");
+        path.setAttribute("d", parts.join(" "));
+        path.setAttribute("stroke", color);
+        path.setAttribute("stroke-width", "1.65");
+        path.setAttribute("stroke-linecap", "round");
+        path.setAttribute("stroke-linejoin", "round");
+        const dot = document.createElementNS(SVG_NS, "circle");
+        dot.setAttribute("cx", lastX.toFixed(1));
+        dot.setAttribute("cy", lastY.toFixed(1));
+        dot.setAttribute("r", "2.3");
+        dot.setAttribute("fill", color);
+        svg.appendChild(path);
+        svg.appendChild(dot);
+        return svg;
+      }
+
       function buildRowNode(t) {
-        const tr = el("tr", "token-row");
         const detailHref = "/token/" + encodeURIComponent(t.m);
+        const tr = el("tr", "dir-row");
+        tr.setAttribute("data-href", detailHref);
 
-        // Asset cell
-        const tdAsset = el("td", "col-asset");
-        const cell = el("div", "asset-cell");
-        const avatarLink = el("a", "asset-link-avatar");
-        avatarLink.href = detailHref;
-        avatarLink.tabIndex = -1;
-        avatarLink.setAttribute("aria-hidden", "true");
+        const tdName = el("td", "col-name");
+        const link = el("a", "row-token-link");
+        link.href = detailHref;
 
-        const avatar = el("span", "token-avatar");
-        const monogram = el("span", "token-monogram", t.s.slice(0, 2).toUpperCase());
+        const avatar = el("span", "tok-avatar");
+        const mono = el("span", "tok-mono", t.s.slice(0, 2).toUpperCase());
         if (t.lg) {
-          const img = el("img", "token-logo");
+          const img = el("img", "tok-img");
           img.src = t.lg;
           img.alt = t.s + " icon";
-          img.width = 32;
-          img.height = 32;
+          img.width = 28;
+          img.height = 28;
           img.loading = "lazy";
           img.decoding = "async";
           img.referrerPolicy = "no-referrer";
-          monogram.hidden = true;
+          mono.hidden = true;
           img.addEventListener("error", () => {
             img.hidden = true;
-            monogram.hidden = false;
+            mono.hidden = false;
           });
           avatar.appendChild(img);
         }
-        avatar.appendChild(monogram);
-        avatarLink.appendChild(avatar);
-        cell.appendChild(avatarLink);
+        avatar.appendChild(mono);
+        link.appendChild(avatar);
 
-        const meta = el("div", "asset-meta");
-        const top = el("div", "asset-top");
-        const symLink = el("a", "asset-link");
-        symLink.href = detailHref;
-        symLink.appendChild(el("span", "asset-symbol", t.s));
-        top.appendChild(symLink);
-
+        const textWrap = el("span", "row-token-text");
+        textWrap.appendChild(el("span", "row-name", t.n));
+        textWrap.appendChild(el("span", "row-sym", "$" + t.s));
         if (t.st === "verified") {
-          top.appendChild(el("span", "badge badge-verified", "Verified"));
-        } else {
-          top.appendChild(el("span", "badge badge-listed", "Listed"));
-        }
-        if (t.p === "token-2022") {
-          top.appendChild(el("span", "pill pill-program", "Token-2022"));
+          const v = el("span", "v-mark");
+          v.title = "Verified token";
+          v.appendChild(createVerifiedSvg());
+          textWrap.appendChild(v);
         }
         if (t.a === "flagged") {
-          top.appendChild(el("span", "badge badge-warn", "Flagged"));
+          const fl = el("span", "flag-pill", "Caution");
+          fl.title = "Operator advisory flagged";
+          textWrap.appendChild(fl);
         }
-        meta.appendChild(top);
+        link.appendChild(textWrap);
+        tdName.appendChild(link);
+        tr.appendChild(tdName);
 
-        const nameLink = el("a", "asset-name-link", t.n);
-        nameLink.href = detailHref;
-        meta.appendChild(nameLink);
-        cell.appendChild(meta);
-        tdAsset.appendChild(cell);
-        tr.appendChild(tdAsset);
-
-        // Price, 24h, Market Cap, 24h Vol
-        tr.appendChild(el("td", "col-num", fmtPrice(t.pr)));
+        tr.appendChild(el("td", "col-num col-price tnum", fmtPrice(t.pr)));
         const ch = fmtPct(t.c24);
-        tr.appendChild(el("td", "col-num tone-" + ch.tone, ch.text));
-        tr.appendChild(el("td", "col-num", fmtCompactUsd(t.mc)));
-        tr.appendChild(el("td", "col-num col-vol", fmtCompactUsd(t.v24)));
+        tr.appendChild(el("td", "col-num col-change tnum tone-" + ch.tone, ch.text));
 
-        // Lists
-        const tdLists = el("td", "col-lists");
-        const listGroup = el("div", "pill-group");
-        if (t.l.length > 0) {
-          for (const lid of t.l) {
-            listGroup.appendChild(el("span", "pill pill-list", listLabels[lid] || lid));
-          }
+        const tdSpark = el("td", "col-spark");
+        tdSpark.appendChild(createSparklineNode(t.sp, ch.tone));
+        tr.appendChild(tdSpark);
+
+        tr.appendChild(el("td", "col-num col-vol tnum", fmtCompactUsd(t.v24)));
+
+        const tdLiq = el("td", "col-num col-liqmcap");
+        if (typeof t.lq === "number" && Number.isFinite(t.lq)) {
+          tdLiq.appendChild(el("span", "tnum", fmtCompactUsd(t.lq)));
+        } else if (typeof t.mc === "number" && Number.isFinite(t.mc)) {
+          tdLiq.appendChild(el("span", "tnum", fmtCompactUsd(t.mc)));
+          tdLiq.appendChild(el("span", "mcap-tag", "MCap"));
         } else {
-          listGroup.appendChild(el("span", "muted-dash", "\u2014"));
+          tdLiq.appendChild(el("span", "tnum tone-flat", "\u2014"));
         }
-        tdLists.appendChild(listGroup);
-        tr.appendChild(tdLists);
-
-        // Sources
-        const tdSources = el("td", "col-sources");
-        const srcGroup = el("div", "pill-group");
-        for (const src of t.sr) {
-          srcGroup.appendChild(el("span", "pill pill-source", SOURCE_LABELS[src] || src));
-        }
-        tdSources.appendChild(srcGroup);
-        tr.appendChild(tdSources);
-
-        // Mint
-        const tdMint = el("td", "col-mint");
-        const copyBtn = el("button", "mint-copy");
-        copyBtn.type = "button";
-        copyBtn.setAttribute("data-copy-mint", t.m);
-        copyBtn.title = "Copy mint address: " + t.m;
-        copyBtn.setAttribute("aria-label", "Copy " + t.s + " mint address");
-        copyBtn.appendChild(el("code", "mint-code", shortMint(t.m)));
-        copyBtn.appendChild(el("span", "copy-label", "Copy"));
-        tdMint.appendChild(copyBtn);
-        tdMint.appendChild(el("div", "mint-decimals", typeof t.d === "number" ? t.d + " dec" : "\u2014"));
-        tr.appendChild(tdMint);
-
-        // Trade action
-        const tdAct = el("td", "col-action");
-        const trade = el("a", "trade-link", "Trade \u2192");
-        trade.href = tradeBaseUrl + "/t/" + encodeURIComponent(t.s);
-        trade.target = "_blank";
-        trade.rel = "noopener noreferrer";
-        tdAct.appendChild(trade);
-        tr.appendChild(tdAct);
+        tr.appendChild(tdLiq);
 
         return tr;
+      }
+
+      function matchesTab(t, tab) {
+        if (tab === "all") return true;
+        if (tab === "crypto") return t.l.some((id) => CRYPTO_LISTS.has(id));
+        if (tab === "currencies") return t.l.includes("stablecoins");
+        if (tab === "ai-depin") return t.l.includes("ai") || t.l.includes("depin");
+        if (tab === "trending") return typeof t.v24 === "number" || typeof t.c24 === "number";
+        return t.l.includes(tab);
       }
 
       function renderRows() {
@@ -987,9 +1186,14 @@ ${rowsHtml}
         }
         tbody.replaceChildren(frag);
 
-        if (resultCount) {
-          resultCount.textContent =
-            "Showing " + slice.length.toLocaleString("en-US") + " of " + filteredTokens.length.toLocaleString("en-US") + " tokens";
+        if (countCaption) {
+          const total = filteredTokens.length;
+          countCaption.textContent =
+            total.toLocaleString("en-US") +
+            (total === 1 ? " token" : " tokens") +
+            " \u00b7 " +
+            sourceCount +
+            (sourceCount === 1 ? " source" : " sources");
         }
         if (emptyState) {
           emptyState.hidden = filteredTokens.length > 0;
@@ -999,7 +1203,20 @@ ${rowsHtml}
           pager.hidden = remaining === 0;
         }
         if (showMoreBtn && remaining > 0) {
-          showMoreBtn.textContent = "Show more (" + remaining.toLocaleString("en-US") + " remaining)";
+          const batch = Math.min(pageSize, remaining);
+          showMoreBtn.textContent = "Show " + batch + " more";
+        }
+      }
+
+      function syncSortIndicators() {
+        for (const btn of sortBtns) {
+          const key = btn.getAttribute("data-sort");
+          const active = key === sortKey;
+          btn.classList.toggle("is-sorted", active);
+          const caret = btn.querySelector(".sort-caret");
+          if (caret) {
+            caret.textContent = active ? (sortDir === "asc" ? "\u25b2" : "\u25bc") : "";
+          }
         }
       }
 
@@ -1008,8 +1225,8 @@ ${rowsHtml}
         const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
 
         filteredTokens = allTokens.filter((t) => {
-          if (statusFilter === "verified" && t.st !== "verified") return false;
-          if (activeTab !== "all" && !t.l.includes(activeTab)) return false;
+          if (verifiedOnly && t.st !== "verified") return false;
+          if (!matchesTab(t, activeTab)) return false;
           if (q.length > 0) {
             return (
               t.s.toLowerCase().includes(q) ||
@@ -1020,17 +1237,28 @@ ${rowsHtml}
           return true;
         });
 
-        if (sortBy === "vol24h") {
-          filteredTokens.sort((a, b) => cmpDesc(a.v24, b.v24) || cmpDesc(a.mc, b.mc));
-        } else if (sortBy === "chg24h") {
-          filteredTokens.sort((a, b) => cmpDesc(a.c24, b.c24) || cmpDesc(a.mc, b.mc));
-        } else if (sortBy === "rank") {
-          filteredTokens.sort((a, b) => cmpAsc(a.rk, b.rk) || cmpDesc(a.mc, b.mc));
-        } else if (sortBy === "symbol") {
-          filteredTokens.sort((a, b) => a.s.localeCompare(b.s, "en", { sensitivity: "base" }));
+        if (sortKey === "name") {
+          filteredTokens.sort((a, b) => {
+            const diff = a.n.localeCompare(b.n, "en", { sensitivity: "base" });
+            return sortDir === "asc" ? diff : -diff;
+          });
+        } else if (sortKey === "price") {
+          filteredTokens.sort((a, b) => cmpNum(a.pr, b.pr, sortDir));
+        } else if (sortKey === "change24h") {
+          filteredTokens.sort((a, b) => cmpNum(a.c24, b.c24, sortDir));
+        } else if (sortKey === "vol24h") {
+          filteredTokens.sort((a, b) => cmpNum(a.v24, b.v24, sortDir));
+        } else if (sortKey === "liqmcap") {
+          filteredTokens.sort((a, b) => {
+            const av = typeof a.lq === "number" ? a.lq : a.mc;
+            const bv = typeof b.lq === "number" ? b.lq : b.mc;
+            return cmpNum(av, bv, sortDir);
+          });
+        } else if (activeTab === "trending") {
+          filteredTokens.sort((a, b) => cmpNum(a.v24, b.v24, "desc") || cmpNum(a.c24, b.c24, "desc"));
         }
-        // "mcap" preserves canonical server-sorted Pennysia-verified / marketCapUsd order
 
+        syncSortIndicators();
         renderRows();
       }
 
@@ -1038,29 +1266,32 @@ ${rowsHtml}
         tab.addEventListener("click", () => {
           activeTab = tab.getAttribute("data-tab") || "all";
           for (const t of tabs) {
-            const active = t === tab;
-            t.classList.toggle("is-active", active);
-            t.setAttribute("aria-pressed", active ? "true" : "false");
+            const isAct = t === tab;
+            t.classList.toggle("is-active", isAct);
+            t.setAttribute("aria-pressed", isAct ? "true" : "false");
           }
           recompute(true);
         });
       }
 
-      for (const btn of statusBtns) {
+      if (verifiedToggle) {
+        verifiedToggle.addEventListener("click", () => {
+          verifiedOnly = !verifiedOnly;
+          verifiedToggle.classList.toggle("is-active", verifiedOnly);
+          verifiedToggle.setAttribute("aria-pressed", verifiedOnly ? "true" : "false");
+          recompute(true);
+        });
+      }
+
+      for (const btn of sortBtns) {
         btn.addEventListener("click", () => {
-          statusFilter = btn.getAttribute("data-status-filter") || "all";
-          for (const b of statusBtns) {
-            const active = b === btn;
-            b.classList.toggle("is-active", active);
-            b.setAttribute("aria-pressed", active ? "true" : "false");
+          const key = btn.getAttribute("data-sort") || "default";
+          if (sortKey === key) {
+            sortDir = sortDir === "desc" ? "asc" : "desc";
+          } else {
+            sortKey = key;
+            sortDir = key === "name" ? "asc" : "desc";
           }
-          recompute(true);
-        });
-      }
-
-      if (sortSelect) {
-        sortSelect.addEventListener("change", () => {
-          sortBy = sortSelect.value || "mcap";
           recompute(true);
         });
       }
@@ -1076,24 +1307,17 @@ ${rowsHtml}
         });
       }
 
-      document.addEventListener("click", (event) => {
-        const target = event.target instanceof Element ? event.target.closest("[data-copy-mint]") : null;
-        if (!target) return;
-        const mint = target.getAttribute("data-copy-mint");
-        if (!mint) return;
-        const label = target.querySelector(".copy-label");
-        const onCopied = () => {
-          target.classList.add("is-copied");
-          if (label) label.textContent = "Copied";
-          window.setTimeout(() => {
-            target.classList.remove("is-copied");
-            if (label) label.textContent = "Copy";
-          }, 1400);
-        };
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-          navigator.clipboard.writeText(mint).then(onCopied).catch(() => {});
-        }
-      });
+      if (tbody) {
+        tbody.addEventListener("click", (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          if (target.closest("a, button")) return;
+          const row = target.closest("tr[data-href]");
+          if (!row) return;
+          const href = row.getAttribute("data-href");
+          if (href) window.location.assign(href);
+        });
+      }
 
       const initialAvatars = document.querySelectorAll("[data-avatar] img");
       for (const img of initialAvatars) {
@@ -1104,23 +1328,8 @@ ${rowsHtml}
         });
       }
 
-      if (themeToggle) {
-        const root = document.documentElement;
-        const currentTheme = () => {
-          const explicit = root.getAttribute("data-theme");
-          if (explicit === "light" || explicit === "dark") return explicit;
-          return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-        };
-        const syncLabel = () => {
-          themeToggle.textContent = currentTheme() === "dark" ? "Light mode" : "Dark mode";
-        };
-        syncLabel();
-        themeToggle.addEventListener("click", () => {
-          const next = currentTheme() === "dark" ? "light" : "dark";
-          root.setAttribute("data-theme", next);
-          syncLabel();
-        });
-      }
+${COMMAND_PALETTE_CLIENT_JS}
+      initCommandPalette(allTokens);
     })();
   </script>
 </body>

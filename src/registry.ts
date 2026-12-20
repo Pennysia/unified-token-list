@@ -498,6 +498,7 @@ export function buildRegistrySnapshot(
       maxSupply: cg?.maxSupply ?? null,
       liquidityUsd: jup?.liquidityUsd ?? txyz?.liquidityUsd ?? null,
       holders: jup?.holders ?? null,
+      sparkline7d: cg?.sparkline7d ?? null,
     };
 
     tokens.push({
@@ -629,6 +630,25 @@ export function selectShowcaseTokens(
   return snapshot.tokens.filter(
     (token) => token.status !== "blocked" && !blocked.has(token.mint),
   );
+}
+
+/**
+ * Strips UI-only `sparkline7d` arrays from `token.market` for `/private/v1/tokens`
+ * and Worker RPC callers so UPB's wire payload stays lean and backward-compatible.
+ */
+export function toPrivateApiSnapshot(
+  snapshot: PennysiaPrivateRegistryPayload,
+): PennysiaPrivateRegistryPayload {
+  return {
+    ...snapshot,
+    tokens: snapshot.tokens.map((token) => {
+      const { sparkline7d: _omitted, ...compactMarket } = token.market;
+      return {
+        ...token,
+        market: compactMarket,
+      };
+    }),
+  };
 }
 
 // --- In-memory snapshot cache + single-flight promise deduplication ---

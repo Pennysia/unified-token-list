@@ -10,6 +10,7 @@ import {
   getPrivateRegistry,
   listKvOverrides,
   selectShowcaseTokens,
+  toPrivateApiSnapshot,
   upsertKvOverride,
 } from "./registry.js";
 import { buildShowcaseCsp, renderShowcaseHtml } from "./showcase.js";
@@ -199,6 +200,7 @@ export async function handleRequest(
 
     const html = renderTokenDetailHtml({
       token,
+      searchTokens: selectShowcaseTokens(snapshot),
       updatedAt: snapshot.updatedAt,
       nonce,
       upbAppUrl: env.UPB_APP_URL,
@@ -247,7 +249,7 @@ export async function handleRequest(
     }
 
     const snapshot = await getPrivateRegistry(env, registryOptions);
-    return jsonResponse(snapshot, 200);
+    return jsonResponse(toPrivateApiSnapshot(snapshot), 200);
   }
 
   // 5. Strictly private admin override endpoints: /private/v1/overrides[/:mint]
@@ -362,7 +364,8 @@ export class PennysiaTokensWorker extends WorkerEntrypoint<WorkerEnv> {
    * Service Binding RPC method for trusted Pennysia Workers (zero internet hop).
    */
   async getPrivateRegistry(): Promise<PennysiaPrivateRegistryPayload> {
-    return getPrivateRegistry(this.env);
+    const snapshot = await getPrivateRegistry(this.env);
+    return toPrivateApiSnapshot(snapshot);
   }
 }
 

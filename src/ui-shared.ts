@@ -1,4 +1,4 @@
-import { CURATED_LIST_SPECS } from "./types.js";
+import { CURATED_LIST_SPECS, isSafeHttpsUrl, type RegistryToken } from "./types.js";
 
 export function escapeHtml(value: string): string {
   return value
@@ -38,8 +38,8 @@ export function buildStrictCsp(nonce: string): string {
 }
 
 export function shortenMint(mint: string): string {
-  if (mint.length <= 12) return mint;
-  return `${mint.slice(0, 6)}...${mint.slice(-4)}`;
+  if (mint.length <= 10) return mint;
+  return `${mint.slice(0, 4)}...${mint.slice(-4)}`;
 }
 
 export function formatUpdatedDate(updatedAt: number): string {
@@ -101,12 +101,13 @@ export function formatChangePct(pct: number | null): {
   if (pct === null || !Number.isFinite(pct)) {
     return { text: "—", tone: "flat" };
   }
-  const rounded = Math.abs(pct) >= 100 ? pct.toFixed(1) : pct.toFixed(2);
+  const absVal = Math.abs(pct);
+  const rounded = absVal >= 100 ? absVal.toFixed(1) : absVal.toFixed(2);
   if (pct > 0) {
-    return { text: `+${rounded}%`, tone: "pos" };
+    return { text: `▲ ${rounded}%`, tone: "pos" };
   }
   if (pct < 0) {
-    return { text: `${rounded}%`, tone: "neg" };
+    return { text: `▼ ${rounded}%`, tone: "neg" };
   }
   return { text: "0.00%", tone: "flat" };
 }
@@ -138,339 +139,991 @@ export function formatInteger(value: number | null): string {
   return Math.trunc(value).toLocaleString("en-US");
 }
 
+/**
+ * Slices the trailing ~24h real observations from a 7-day sparkline series.
+ * Returns null if the input does not have at least 2 real points.
+ */
+export function sliceSparkline24h(
+  sparkline7d: readonly number[] | null | undefined,
+): readonly number[] | null {
+  if (!sparkline7d || sparkline7d.length < 2) return null;
+  if (sparkline7d.length <= 7) return sparkline7d;
+  const count = Math.max(6, Math.round(sparkline7d.length / 7) + 2);
+  return sparkline7d.slice(-count);
+}
+
+/**
+ * Renders a crisp inline SVG sparkline with a trailing dot from real observed
+ * points. Fails closed to a muted em-dash when no real points exist.
+ */
+export function renderMiniSparklineSvg(
+  points: readonly number[] | null | undefined,
+  options: {
+    width?: number;
+    height?: number;
+    tone?: "pos" | "neg" | "flat";
+    className?: string;
+    showArea?: boolean;
+    gradId?: string;
+  } = {},
+): string {
+  if (!points || points.length < 2) {
+    return `<span class="spark-empty" aria-label="No sparkline data">&mdash;</span>`;
+  }
+
+  const width = options.width ?? 108;
+  const height = options.height ?? 30;
+  const padX = 3;
+  const rightPad = 6;
+  const padY = 4;
+  const innerW = width - padX - rightPad;
+  const innerH = height - padY * 2;
+
+  let min = points[0]!;
+  let max = points[0]!;
+  for (const pt of points) {
+    if (pt < min) min = pt;
+    if (pt > max) max = pt;
+  }
+  const range = max - min;
+
+  const coords: Array<{ x: number; y: number }> = [];
+  const lastIdx = points.length - 1;
+  for (let i = 0; i < points.length; i += 1) {
+    const pt = points[i]!;
+    const x = padX + (i / lastIdx) * innerW;
+    const y =
+      range === 0 ? height / 2 : padY + innerH - ((pt - min) / range) * innerH;
+    coords.push({ x, y });
+  }
+
+  const lineD = coords
+    .map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+    .join(" ");
+
+  const first = coords[0]!;
+  const last = coords[coords.length - 1]!;
+  const inferredTone: "pos" | "neg" | "flat" =
+    options.tone ??
+    (points[lastIdx]! > points[0]!
+      ? "pos"
+      : points[lastIdx]! < points[0]!
+        ? "neg"
+        : "flat");
+
+  const strokeColor =
+    inferredTone === "neg"
+      ? "#e11d48"
+      : inferredTone === "pos"
+        ? "#00a544"
+        : "#67656f";
+
+  const svgClass = escapeHtml(options.className ?? "spark-svg");
+  let areaMarkup = "";
+  if (options.showArea && options.gradId) {
+    const safeGrad = escapeHtml(options.gradId);
+    const areaD = `${lineD} L${last.x.toFixed(1)},${height} L${first.x.toFixed(1)},${height} Z`;
+    areaMarkup = `<defs><linearGradient id="${safeGrad}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${strokeColor}" stop-opacity="0.16"/><stop offset="100%" stop-color="${strokeColor}" stop-opacity="0"/></linearGradient></defs><path d="${areaD}" fill="url(#${safeGrad})"/>`;
+  }
+
+  return `<svg class="${svgClass}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" fill="none" aria-hidden="true">${areaMarkup}<path d="${lineD}" stroke="${strokeColor}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="2.3" fill="${strokeColor}"/></svg>`;
+}
+
+export const PENNYSIA_EMBLEM_SVG = `<svg class="brand-emblem" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+  <circle cx="7.5" cy="7.5" r="3.1" fill="currentColor"/>
+  <circle cx="16.5" cy="7.5" r="3.1" fill="currentColor" fill-opacity="0.35"/>
+  <circle cx="7.5" cy="16.5" r="3.1" fill="currentColor" fill-opacity="0.35"/>
+  <circle cx="16.5" cy="16.5" r="3.1" fill="currentColor"/>
+</svg>`;
+
+export const SEARCH_ICON_SVG = `<svg class="search-icon" viewBox="0 0 18 18" width="15" height="15" fill="none" aria-hidden="true">
+  <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.6"/>
+  <path d="M12.2 12.2L15.8 15.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+</svg>`;
+
+export const VERIFIED_CHECK_SVG = `<svg class="verified-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+  <circle cx="8" cy="8" r="7" fill="#d9fae3"/>
+  <path d="M5.1 8.2L7.1 10.2L11 6.1" stroke="#00884c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+export function renderStickyHeaderHtml(
+  tradeBaseUrl: string,
+  options: { showSearch?: boolean } = {},
+): string {
+  const safeTradeBaseUrl = escapeHtml(tradeBaseUrl);
+  const showSearch = options.showSearch !== false;
+  const centerMarkup = showSearch
+    ? `<button type="button" class="header-search-trigger" data-open-palette aria-label="Find tokens (Command K)">
+          <span class="header-search-left">
+            ${SEARCH_ICON_SVG}
+            <span>Find tokens...</span>
+          </span>
+          <span class="kbd-group" aria-hidden="true">
+            <kbd class="kbd-cap">&#8984;</kbd>
+            <kbd class="kbd-cap">K</kbd>
+          </span>
+        </button>`
+    : "";
+  return `<header class="site-header">
+    <div class="header-inner">
+      <div class="header-left">
+        <a class="brand" href="/">
+          ${PENNYSIA_EMBLEM_SVG}
+          <span class="brand-wordmark">Pennysia Tokens</span>
+        </a>
+      </div>
+      <div class="header-center">${centerMarkup}</div>
+      <div class="header-right">
+        <a class="header-cta" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Trade on Pennysia <span aria-hidden="true">&#8599;</span></a>
+      </div>
+    </div>
+  </header>`;
+}
+
+export function renderCommandPaletteHtml(): string {
+  return `<div class="palette-backdrop" id="cmd-palette" hidden role="dialog" aria-modal="true" aria-label="Search Solana tokens">
+    <div class="palette-dialog">
+      <div class="palette-head">
+        ${SEARCH_ICON_SVG}
+        <input
+          id="palette-input"
+          class="palette-input"
+          type="search"
+          placeholder="Search name, symbol, or Solana mint address..."
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Search tokens in palette"
+        />
+        <button type="button" class="palette-esc" data-close-palette aria-label="Close search">ESC</button>
+      </div>
+      <div class="palette-caption" id="palette-caption">Popular on Solana</div>
+      <div class="palette-list" id="palette-list" role="listbox" aria-label="Token search results"></div>
+      <div class="palette-foot">
+        <span><kbd class="kbd-cap">&#8593;</kbd><kbd class="kbd-cap">&#8595;</kbd> Navigate</span>
+        <span><kbd class="kbd-cap">&#8629;</kbd> Open token</span>
+        <span><kbd class="kbd-cap">ESC</kbd> Close</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+export function renderSiteFooterHtml(tradeBaseUrl: string): string {
+  const safeTradeBaseUrl = escapeHtml(tradeBaseUrl);
+  return `<footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-left">
+        <span class="footer-managed">Managed by <strong class="footer-brand">PENNYSIA</strong></span>
+        <span class="footer-dot" aria-hidden="true">&middot;</span>
+        <span class="footer-attrib">Market data &amp; artwork by CoinGecko where available.</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer links">
+        <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Trade on Pennysia</a>
+        <a href="/">Explore</a>
+        <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Perps</a>
+      </nav>
+    </div>
+  </footer>`;
+}
+
+export interface CompactPaletteToken {
+  m: string; // mint
+  s: string; // symbol
+  n: string; // name
+  st: string; // status
+  lg: string | null; // logoUrl
+  pr: number | null; // priceUsd
+  c24: number | null; // change24hPct
+  v24: number | null; // volume24hUsd
+}
+
+export function toCompactPaletteToken(
+  token: RegistryToken,
+): CompactPaletteToken {
+  return {
+    m: token.mint,
+    s: token.symbol,
+    n: token.name,
+    st: token.status,
+    lg: token.logoUrl && isSafeHttpsUrl(token.logoUrl) ? token.logoUrl : null,
+    pr: token.market.priceUsd,
+    c24: token.market.change24hPct,
+    v24: token.market.volume24hUsd,
+  };
+}
+
+/**
+ * Shared client-side JS module (string embedded inside nonce-protected <script>)
+ * powering the Command+K search palette on both `/` and `/token/:mint`.
+ * Uses pure DOM creation APIs (zero innerHTML, zero inline styles).
+ */
+export const COMMAND_PALETTE_CLIENT_JS = `
+      function initCommandPalette(paletteTokens) {
+        const backdrop = document.getElementById("cmd-palette");
+        const input = document.getElementById("palette-input");
+        const list = document.getElementById("palette-list");
+        const caption = document.getElementById("palette-caption");
+        if (!backdrop || !input || !list) return;
+
+        let activeIndex = 0;
+        let currentMatches = [];
+
+        function fmtP(v) {
+          if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
+          if (v === 0) return "$0.00";
+          const a = Math.abs(v);
+          if (a >= 1000) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+          if (a >= 0.01) return "$" + v.toFixed(4);
+          if (a >= 0.0001) return "$" + v.toFixed(6);
+          return "$" + v.toPrecision(3);
+        }
+
+        function fmtV(v) {
+          if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
+          const a = Math.abs(v);
+          if (a >= 1e12) return "$" + (a / 1e12).toFixed(2) + "T";
+          if (a >= 1e9) return "$" + (a / 1e9).toFixed(2) + "B";
+          if (a >= 1e6) return "$" + (a / 1e6).toFixed(2) + "M";
+          if (a >= 1e3) return "$" + (a / 1e3).toFixed(1) + "K";
+          return "$" + a.toFixed(a < 10 ? 2 : 0);
+        }
+
+        function fmtDelta(v) {
+          if (typeof v !== "number" || !Number.isFinite(v)) return { text: "\u2014", cls: "tone-flat" };
+          const a = Math.abs(v);
+          const s = a >= 100 ? a.toFixed(1) : a.toFixed(2);
+          if (v > 0) return { text: "\u25b2 " + s + "%", cls: "tone-pos" };
+          if (v < 0) return { text: "\u25bc " + s + "%", cls: "tone-neg" };
+          return { text: "0.00%", cls: "tone-flat" };
+        }
+
+        function node(tag, cls, txt) {
+          const el = document.createElement(tag);
+          if (cls) el.className = cls;
+          if (txt !== undefined) el.textContent = txt;
+          return el;
+        }
+
+        function scoreToken(t, q) {
+          const sym = t.s.toLowerCase();
+          const name = t.n.toLowerCase();
+          const mint = t.m.toLowerCase();
+          if (sym === q) return 0;
+          if (mint === q) return 1;
+          if (sym.startsWith(q)) return 2;
+          if (name.startsWith(q)) return 3;
+          if (sym.includes(q)) return 4;
+          if (name.includes(q)) return 5;
+          if (mint.includes(q)) return 6;
+          return -1;
+        }
+
+        function renderPaletteResults() {
+          const q = (input.value || "").trim().toLowerCase();
+          if (q.length === 0) {
+            currentMatches = paletteTokens.slice(0, 12);
+            if (caption) caption.textContent = "Popular on Solana";
+          } else {
+            const scored = [];
+            for (const t of paletteTokens) {
+              const sc = scoreToken(t, q);
+              if (sc >= 0) scored.push({ sc, t });
+            }
+            scored.sort((a, b) => a.sc - b.sc);
+            currentMatches = scored.slice(0, 20).map((x) => x.t);
+            if (caption) {
+              caption.textContent =
+                currentMatches.length === 0
+                  ? "No matching Solana tokens"
+                  : currentMatches.length + (currentMatches.length === 1 ? " result" : " results");
+            }
+          }
+
+          activeIndex = 0;
+          const frag = document.createDocumentFragment();
+          if (currentMatches.length === 0) {
+            frag.appendChild(node("div", "palette-empty", "Try searching by ticker (SOL, USDC, JUP), name, or mint address."));
+          } else {
+            for (let i = 0; i < currentMatches.length; i += 1) {
+              const t = currentMatches[i];
+              const item = node("a", i === 0 ? "palette-item is-selected" : "palette-item");
+              item.href = "/token/" + encodeURIComponent(t.m);
+              item.setAttribute("role", "option");
+              item.setAttribute("aria-selected", i === 0 ? "true" : "false");
+              item.setAttribute("data-palette-idx", String(i));
+
+              const left = node("div", "palette-item-left");
+              const avatar = node("span", "tok-avatar tok-avatar-sm");
+              const mono = node("span", "tok-mono", t.s.slice(0, 2).toUpperCase());
+              if (t.lg) {
+                const img = node("img", "tok-img");
+                img.src = t.lg;
+                img.alt = "";
+                img.width = 28;
+                img.height = 28;
+                img.loading = "lazy";
+                img.decoding = "async";
+                img.referrerPolicy = "no-referrer";
+                mono.hidden = true;
+                img.addEventListener("error", () => {
+                  img.hidden = true;
+                  mono.hidden = false;
+                });
+                avatar.appendChild(img);
+              }
+              avatar.appendChild(mono);
+              left.appendChild(avatar);
+
+              const identity = node("div", "palette-item-id");
+              const nameRow = node("div", "palette-item-name");
+              nameRow.appendChild(node("span", "", t.n));
+              if (t.st === "verified") {
+                nameRow.appendChild(node("span", "palette-v-dot", "\u2713"));
+              }
+              identity.appendChild(nameRow);
+              identity.appendChild(node("div", "palette-item-sym", "$" + t.s));
+              left.appendChild(identity);
+              item.appendChild(left);
+
+              const right = node("div", "palette-item-right");
+              const topMetrics = node("div", "palette-item-price-row");
+              topMetrics.appendChild(node("span", "palette-price", fmtP(t.pr)));
+              const d = fmtDelta(t.c24);
+              topMetrics.appendChild(node("span", "palette-delta " + d.cls, d.text));
+              right.appendChild(topMetrics);
+              right.appendChild(node("div", "palette-vol", "24h Vol " + fmtV(t.v24)));
+              item.appendChild(right);
+
+              item.addEventListener("mouseenter", () => setSelected(i));
+              frag.appendChild(item);
+            }
+          }
+          list.replaceChildren(frag);
+        }
+
+        function setSelected(nextIdx) {
+          if (currentMatches.length === 0) return;
+          activeIndex = (nextIdx + currentMatches.length) % currentMatches.length;
+          const items = list.querySelectorAll(".palette-item");
+          for (let i = 0; i < items.length; i += 1) {
+            const isSel = i === activeIndex;
+            items[i].classList.toggle("is-selected", isSel);
+            items[i].setAttribute("aria-selected", isSel ? "true" : "false");
+            if (isSel && typeof items[i].scrollIntoView === "function") {
+              items[i].scrollIntoView({ block: "nearest" });
+            }
+          }
+        }
+
+        function openPalette(prefill) {
+          backdrop.hidden = false;
+          document.body.classList.add("palette-open");
+          if (typeof prefill === "string") {
+            input.value = prefill;
+          }
+          renderPaletteResults();
+          window.setTimeout(() => {
+            input.focus();
+            input.select();
+          }, 0);
+        }
+
+        function closePalette() {
+          backdrop.hidden = true;
+          document.body.classList.remove("palette-open");
+        }
+
+        for (const trigger of document.querySelectorAll("[data-open-palette]")) {
+          trigger.addEventListener("click", () => openPalette());
+        }
+        for (const closer of document.querySelectorAll("[data-close-palette]")) {
+          closer.addEventListener("click", closePalette);
+        }
+        backdrop.addEventListener("click", (event) => {
+          if (event.target === backdrop) closePalette();
+        });
+
+        input.addEventListener("input", renderPaletteResults);
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setSelected(activeIndex + 1);
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setSelected(activeIndex - 1);
+          } else if (event.key === "Enter") {
+            const chosen = currentMatches[activeIndex];
+            if (chosen) {
+              event.preventDefault();
+              window.location.assign("/token/" + encodeURIComponent(chosen.m));
+            }
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            closePalette();
+          }
+        });
+
+        document.addEventListener("keydown", (event) => {
+          const isCmdK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+          if (isCmdK) {
+            event.preventDefault();
+            if (backdrop.hidden) openPalette();
+            else closePalette();
+            return;
+          }
+          if (event.key === "Escape" && !backdrop.hidden) {
+            event.preventDefault();
+            closePalette();
+            return;
+          }
+          const activeTag = document.activeElement ? document.activeElement.tagName : "";
+          const typing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+          if (event.key === "/" && !typing && backdrop.hidden) {
+            event.preventDefault();
+            openPalette();
+          }
+        });
+      }
+`;
+
 export const SHARED_THEME_CSS = `
     :root {
-      --bg: #08090c;
-      --bg-elevated: #0f1218;
-      --bg-hover: #151923;
-      --bg-subtle: #121620;
-      --border: #1e2430;
-      --border-strong: #2d3546;
-      --text: #eef1f6;
-      --text-secondary: #9aa4b6;
-      --text-muted: #697489;
-      --accent: #e5e9f2;
-      --accent-ink: #090b0f;
-      --verified-bg: rgba(16, 185, 129, 0.12);
-      --verified-border: rgba(16, 185, 129, 0.3);
-      --verified-text: #34d399;
-      --warn-bg: rgba(245, 158, 11, 0.12);
-      --warn-border: rgba(245, 158, 11, 0.32);
-      --warn-text: #fbbf24;
-      --danger-bg: rgba(239, 68, 68, 0.12);
-      --danger-border: rgba(239, 68, 68, 0.32);
-      --danger-text: #f87171;
-      --pos: #34d399;
-      --neg: #f87171;
-      --pill-bg: #141923;
-      --pill-border: #232b3a;
-      --pill-text: #b7c0d1;
-      --program-bg: rgba(99, 102, 241, 0.12);
-      --program-border: rgba(129, 140, 248, 0.28);
-      --program-text: #a5b4fc;
-      --radius: 10px;
-      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --bg: #ffffff;
+      --card: #ffffff;
+      --surface: #f5f5f8;
+      --surface-hover: #efeff4;
+      --border-light: rgba(31, 31, 33, 0.09);
+      --border-medium: rgba(31, 31, 33, 0.16);
+      --text-extra-high: #0e0e0f;
+      --text-high: rgba(14, 14, 15, 0.88);
+      --text-medium: rgba(14, 14, 15, 0.70);
+      --text-low: rgba(14, 14, 15, 0.52);
+      --text-extra-low: rgba(14, 14, 15, 0.40);
+      --price-ink: #2d2d2d;
+      --muted-head: #67656f;
+      --pos: #00884c;
+      --pos-bright: #00a544;
+      --pos-bg: #eaf8ee;
+      --pos-badge: #d9fae3;
+      --neg: #9f0712;
+      --neg-bright: #e11d48;
+      --neg-bg: #fef0ee;
+      --neg-badge: #ffe9e5;
+      --warn: #634800;
+      --warn-bg: #fdf4e3;
+      --warn-border: #deb866;
+      --warn-badge: #ffeecd;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    }
-
-    @media (prefers-color-scheme: light) {
-      :root:not([data-theme="dark"]) {
-        --bg: #f7f8fa;
-        --bg-elevated: #ffffff;
-        --bg-hover: #f2f4f8;
-        --bg-subtle: #eef1f6;
-        --border: #e2e6ef;
-        --border-strong: #cbd2e0;
-        --text: #0f131a;
-        --text-secondary: #4e596c;
-        --text-muted: #768298;
-        --accent: #0f131a;
-        --accent-ink: #ffffff;
-        --verified-bg: rgba(5, 150, 105, 0.1);
-        --verified-border: rgba(5, 150, 105, 0.28);
-        --verified-text: #047857;
-        --warn-bg: rgba(217, 119, 6, 0.1);
-        --warn-border: rgba(217, 119, 6, 0.28);
-        --warn-text: #b45309;
-        --danger-bg: rgba(220, 38, 38, 0.08);
-        --danger-border: rgba(220, 38, 38, 0.25);
-        --danger-text: #b91c1c;
-        --pos: #047857;
-        --neg: #b91c1c;
-        --pill-bg: #f1f3f8;
-        --pill-border: #dfe4ee;
-        --pill-text: #3e4758;
-        --program-bg: rgba(79, 70, 229, 0.08);
-        --program-border: rgba(79, 70, 229, 0.22);
-        --program-text: #4338ca;
-      }
-    }
-
-    :root[data-theme="light"] {
-      --bg: #f7f8fa;
-      --bg-elevated: #ffffff;
-      --bg-hover: #f2f4f8;
-      --bg-subtle: #eef1f6;
-      --border: #e2e6ef;
-      --border-strong: #cbd2e0;
-      --text: #0f131a;
-      --text-secondary: #4e596c;
-      --text-muted: #768298;
-      --accent: #0f131a;
-      --accent-ink: #ffffff;
-      --verified-bg: rgba(5, 150, 105, 0.1);
-      --verified-border: rgba(5, 150, 105, 0.28);
-      --verified-text: #047857;
-      --warn-bg: rgba(217, 119, 6, 0.1);
-      --warn-border: rgba(217, 119, 6, 0.28);
-      --warn-text: #b45309;
-      --danger-bg: rgba(220, 38, 38, 0.08);
-      --danger-border: rgba(220, 38, 38, 0.25);
-      --danger-text: #b91c1c;
-      --pos: #047857;
-      --neg: #b91c1c;
-      --pill-bg: #f1f3f8;
-      --pill-border: #dfe4ee;
-      --pill-text: #3e4758;
-      --program-bg: rgba(79, 70, 229, 0.08);
-      --program-border: rgba(79, 70, 229, 0.22);
-      --program-text: #4338ca;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
     body {
       background: var(--bg);
-      color: var(--text);
+      color: var(--text-extra-high);
       font-family: var(--font-sans);
       font-size: 14px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    body.palette-open { overflow: hidden; }
+    [hidden] { display: none !important; }
+
+    /* Sticky 3-Column Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-light);
     }
 
-    .shell {
-      max-width: 1320px;
+    .header-inner {
+      max-width: 1200px;
       margin: 0 auto;
-      padding: 24px 20px 64px;
+      padding: 0 24px;
+      height: 64px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
     }
 
-    .topbar {
+    .header-left {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding-bottom: 20px;
-      border-bottom: 1px solid var(--border);
+      justify-self: start;
     }
 
     .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-      color: var(--text);
-    }
-
-    .brand-mark {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      background: var(--accent);
-      color: var(--accent-ink);
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: 15px;
-      letter-spacing: -0.04em;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--text-extra-high);
     }
 
-    .brand-title {
-      font-weight: 600;
+    .brand-emblem {
+      display: block;
+      flex: 0 0 auto;
+      color: var(--text-extra-high);
+    }
+
+    .brand-wordmark {
       font-size: 15px;
+      font-weight: 600;
       letter-spacing: -0.02em;
+      white-space: nowrap;
     }
 
-    .brand-sub {
-      color: var(--text-muted);
-      font-size: 12px;
-      margin-left: 6px;
-    }
-
-    .topbar-actions {
+    .header-center {
       display: flex;
+      justify-content: center;
+    }
+
+    .header-search-trigger {
+      width: 320px;
+      height: 38px;
+      padding: 0 12px 0 14px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: var(--surface);
+      color: var(--text-low);
+      font-family: inherit;
+      font-size: 13.5px;
+      display: inline-flex;
       align-items: center;
+      justify-content: space-between;
       gap: 10px;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
     }
 
-    .btn-ghost {
+    .header-search-trigger:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-medium);
+      color: var(--text-high);
+    }
+
+    .header-search-left {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      height: 34px;
-      padding: 0 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text-secondary);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 500;
-      text-decoration: none;
-      cursor: pointer;
-      transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+      gap: 8px;
     }
 
-    .btn-ghost:hover {
-      border-color: var(--border-strong);
-      color: var(--text);
-      background: var(--bg-hover);
+    .search-icon {
+      display: block;
+      flex: 0 0 auto;
+      color: var(--text-extra-low);
     }
 
-    .btn-primary {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 36px;
-      padding: 0 14px;
-      border-radius: 8px;
-      border: 1px solid var(--accent);
-      background: var(--accent);
-      color: var(--accent-ink);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      text-decoration: none;
-      cursor: pointer;
-      transition: opacity 120ms ease;
-    }
-
-    .btn-primary:hover { opacity: 0.9; }
-
-    .badge {
+    .kbd-group {
       display: inline-flex;
       align-items: center;
       gap: 3px;
-      height: 20px;
-      padding: 0 7px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      border: 1px solid transparent;
-      white-space: nowrap;
     }
 
-    .badge-verified {
-      background: var(--verified-bg);
-      border-color: var(--verified-border);
-      color: var(--verified-text);
-    }
-
-    .badge-listed {
-      background: var(--pill-bg);
-      border-color: var(--pill-border);
-      color: var(--text-secondary);
-    }
-
-    .badge-warn {
-      background: var(--warn-bg);
-      border-color: var(--warn-border);
-      color: var(--warn-text);
-    }
-
-    .badge-danger {
-      background: var(--danger-bg);
-      border-color: var(--danger-border);
-      color: var(--danger-text);
-    }
-
-    .pill-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-    }
-
-    .pill {
+    .kbd-cap {
       display: inline-flex;
       align-items: center;
-      height: 21px;
-      padding: 0 8px;
-      border-radius: 6px;
-      border: 1px solid var(--pill-border);
-      background: var(--pill-bg);
-      color: var(--pill-text);
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 5px;
+      border-radius: 5px;
+      border: 1px solid var(--border-light);
+      background: #ffffff;
+      color: var(--text-low);
+      font-family: var(--font-mono);
       font-size: 11px;
       font-weight: 500;
+      line-height: 1;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      justify-self: end;
+    }
+
+    .header-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 36px;
+      padding: 0 16px;
+      border-radius: 9999px;
+      background: var(--text-extra-high);
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      text-decoration: none;
       white-space: nowrap;
+      transition: opacity 140ms ease;
     }
 
-    .pill-program {
-      background: var(--program-bg);
-      border-color: var(--program-border);
-      color: var(--program-text);
-      height: 20px;
-      font-size: 10.5px;
+    .header-cta:hover { opacity: 0.86; }
+
+    /* Shared Page Container */
+    .page-shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 24px 64px;
     }
 
-    .pill-spl {
-      background: var(--pill-bg);
-      border-color: var(--pill-border);
-      color: var(--text-muted);
+    /* Avatars */
+    .tok-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 9999px;
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      overflow: hidden;
+      flex: 0 0 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
+    .tok-avatar-lg {
+      width: 48px;
+      height: 48px;
+      flex: 0 0 48px;
+    }
+
+    .tok-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .tok-mono {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: var(--text-low);
+    }
+
+    .tok-avatar-lg .tok-mono {
+      font-size: 16px;
+    }
+
+    .verified-icon {
+      display: inline-block;
+      vertical-align: middle;
+      flex: 0 0 auto;
+    }
+
+    /* Numeric & Semantic Tones */
+    .tnum { font-variant-numeric: tabular-nums; }
+    .tone-pos { color: var(--pos); }
+    .tone-neg { color: var(--neg); }
+    .tone-flat { color: var(--text-low); }
+
+    .spark-svg { display: block; }
+    .spark-empty {
+      color: var(--text-extra-low);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Copyable Mint Pill */
     .mint-copy {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 4px 8px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--bg-subtle);
-      color: var(--text);
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: var(--surface);
+      color: var(--text-medium);
       font-family: var(--font-mono);
-      font-size: 11.5px;
+      font-size: 12px;
       cursor: pointer;
-      transition: border-color 120ms ease, background-color 120ms ease;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
     }
 
     .mint-copy:hover {
-      border-color: var(--border-strong);
-      background: var(--bg-hover);
+      background: var(--surface-hover);
+      border-color: var(--border-medium);
+      color: var(--text-extra-high);
     }
 
     .mint-copy.is-copied {
-      border-color: var(--verified-border);
-      color: var(--verified-text);
+      background: var(--pos-bg);
+      border-color: var(--pos-badge);
+      color: var(--pos);
     }
 
     .copy-label {
       font-family: var(--font-sans);
-      font-size: 10.5px;
-      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-low);
     }
 
-    .mint-copy.is-copied .copy-label { color: var(--verified-text); }
+    .mint-copy.is-copied .copy-label {
+      color: var(--pos);
+    }
 
-    .tone-pos { color: var(--pos); }
-    .tone-neg { color: var(--neg); }
-    .tone-flat { color: var(--text-muted); }
-
-    .footer {
-      margin-top: 28px;
-      padding-top: 18px;
-      border-top: 1px solid var(--border);
+    /* Command+K Modal Palette */
+    .palette-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(14, 14, 15, 0.28);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
       display: flex;
-      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 84px 16px 24px;
+    }
+
+    .palette-dialog {
+      width: 100%;
+      max-width: 580px;
+      background: #ffffff;
+      border: 1px solid var(--border-medium);
+      border-radius: 16px;
+      box-shadow: 0 24px 60px rgba(14, 14, 15, 0.16);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .palette-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .palette-input {
+      flex: 1 1 auto;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text-extra-high);
+      font-family: inherit;
+      font-size: 15px;
+    }
+
+    .palette-input::placeholder { color: var(--text-extra-low); }
+
+    .palette-esc {
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border-light);
+      background: var(--surface);
+      color: var(--text-low);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .palette-caption {
+      padding: 10px 16px 6px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-low);
+    }
+
+    .palette-list {
+      max-height: 390px;
+      overflow-y: auto;
+      padding: 4px 8px 10px;
+    }
+
+    .palette-item {
+      display: flex;
+      align-items: center;
       justify-content: space-between;
       gap: 12px;
-      color: var(--text-muted);
+      padding: 10px 10px;
+      border-radius: 10px;
+      text-decoration: none;
+      color: var(--text-extra-high);
+      transition: background-color 80ms ease;
+    }
+
+    .palette-item.is-selected,
+    .palette-item:hover {
+      background: var(--surface);
+    }
+
+    .palette-item-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .palette-item-id {
+      min-width: 0;
+    }
+
+    .palette-item-name {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-extra-high);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .palette-v-dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: var(--pos-badge);
+      color: var(--pos);
+      font-size: 9px;
+      font-weight: 700;
+      flex: 0 0 auto;
+    }
+
+    .palette-item-sym {
+      font-size: 12.5px;
+      color: var(--text-low);
+    }
+
+    .palette-item-right {
+      text-align: right;
+      flex: 0 0 auto;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .palette-item-price-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .palette-price {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--price-ink);
+    }
+
+    .palette-delta {
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .palette-vol {
+      font-size: 11.5px;
+      color: var(--text-low);
+      margin-top: 1px;
+    }
+
+    .palette-empty {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--text-low);
+      font-size: 13px;
+    }
+
+    .palette-foot {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--border-light);
+      background: #fafafc;
+      color: var(--text-low);
+      font-size: 11.5px;
+    }
+
+    .palette-foot span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Footer */
+    .site-footer {
+      border-top: 1px solid var(--border-light);
+      background: #ffffff;
+    }
+
+    .footer-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px 24px 32px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      font-size: 13px;
+      color: var(--text-low);
+    }
+
+    .footer-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .footer-brand {
+      color: var(--text-extra-high);
+      font-weight: 700;
+      letter-spacing: 0.05em;
       font-size: 12px;
     }
 
-    .footer a {
-      color: var(--text-secondary);
-      text-decoration: none;
+    .footer-dot { color: var(--text-extra-low); }
+    .footer-attrib { font-size: 12px; color: var(--text-extra-low); }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
     }
 
-    .footer a:hover { text-decoration: underline; }
+    .footer-links a {
+      color: var(--text-medium);
+      text-decoration: none;
+      font-weight: 500;
+      transition: color 120ms ease;
+    }
+
+    .footer-links a:hover { color: var(--text-extra-high); }
+
+    @media (max-width: 820px) {
+      .header-inner {
+        padding: 0 16px;
+        grid-template-columns: auto 1fr auto;
+      }
+      .header-search-trigger {
+        width: 100%;
+        max-width: 220px;
+      }
+      .page-shell { padding: 0 16px 48px; }
+      .footer-inner { padding: 20px 16px 28px; }
+    }
+
+    @media (max-width: 560px) {
+      .header-center { display: none; }
+      .header-inner { grid-template-columns: 1fr auto; }
+      .header-cta { padding: 0 13px; font-size: 12.5px; }
+    }
 `;

@@ -3,21 +3,35 @@ import {
   isSafeHttpsUrl,
   type RegistryToken,
   resolveUpbAppUrl,
+  TOKEN_2022_PROGRAM_ID,
 } from "./types.js";
 import {
   buildStrictCsp,
+  COMMAND_PALETTE_CLIENT_JS,
   escapeHtml,
   formatChangePct,
   formatCompactNumber,
   formatCompactUsd,
   formatInteger,
   formatPriceUsd,
+  formatSourceLabel,
   formatUpdatedDate,
+  renderCommandPaletteHtml,
+  renderSiteFooterHtml,
+  renderStickyHeaderHtml,
+  safeJsonForScript,
   SHARED_THEME_CSS,
+  shortenMint,
+  sliceSparkline24h,
+  toCompactPaletteToken,
+  VERIFIED_CHECK_SVG,
 } from "./ui-shared.js";
+
+const SPL_TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 
 export interface TokenDetailRenderInput {
   token: RegistryToken;
+  searchTokens?: readonly RegistryToken[];
   updatedAt: number;
   nonce: string;
   upbAppUrl?: string;
@@ -33,47 +47,208 @@ export function buildTokenDetailCsp(nonce: string): string {
   return buildStrictCsp(nonce);
 }
 
-function buildAuthorityBadge(
-  revoked: boolean | null,
-): { label: string; className: string } {
-  if (revoked === true) {
-    return { label: "Revoked", className: "badge badge-verified" };
-  }
-  if (revoked === false) {
-    return { label: "Active", className: "badge badge-warn" };
-  }
-  return { label: "Unknown", className: "badge badge-listed" };
+interface AreaChartGeometry {
+  lineD: string;
+  areaD: string;
+  lastX: string;
+  lastY: string;
+  topLabel: string;
+  midLabel: string;
+  botLabel: string;
+  strokeColor: string;
+  gradColor: string;
+  toneClass: string;
 }
 
-function buildAdvisoryBadge(
-  advisory: RegistryToken["advisory"],
-): { label: string; className: string } {
-  if (advisory === "flagged") {
-    return { label: "Flagged", className: "badge badge-danger" };
+function buildAreaChartGeometry(
+  points: readonly number[],
+  tone: "pos" | "neg" | "flat",
+): AreaChartGeometry {
+  const left = 8;
+  const right = 594;
+  const top = 16;
+  const bottom = 204;
+  const plotW = right - left;
+  const plotH = bottom - top;
+
+  let min = points[0]!;
+  let max = points[0]!;
+  for (const pt of points) {
+    if (pt < min) min = pt;
+    if (pt > max) max = pt;
   }
-  return { label: "None", className: "badge badge-verified" };
+  const rawRange = max - min;
+  const padVal = rawRange > 0 ? rawRange * 0.06 : max * 0.01 || 1;
+  const lo = Math.max(0, min - padVal);
+  const hi = max + padVal;
+  const span = hi - lo || 1;
+
+  const coords: Array<{ x: number; y: number }> = [];
+  const lastIdx = points.length - 1;
+  for (let i = 0; i < points.length; i += 1) {
+    const pt = points[i]!;
+    const x = left + (i / lastIdx) * plotW;
+    const y = top + plotH - ((pt - lo) / span) * plotH;
+    coords.push({ x, y });
+  }
+
+  const lineD = coords
+    .map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+    .join(" ");
+  const first = coords[0]!;
+  const last = coords[coords.length - 1]!;
+  const areaD = `${lineD} L${last.x.toFixed(1)},${bottom} L${first.x.toFixed(1)},${bottom} Z`;
+
+  const strokeColor =
+    tone === "pos" ? "#00884c" : tone === "neg" ? "#9f0712" : "#2d2d2d";
+  const gradColor =
+    tone === "pos" ? "#00a544" : tone === "neg" ? "#e11d48" : "#67656f";
+
+  return {
+    lineD,
+    areaD,
+    lastX: last.x.toFixed(1),
+    lastY: last.y.toFixed(1),
+    topLabel: formatPriceUsd(max),
+    midLabel: formatPriceUsd((max + min) / 2),
+    botLabel: formatPriceUsd(min),
+    strokeColor,
+    gradColor,
+    toneClass: `chart-tone-${tone}`,
+  };
 }
 
-function formatOrganicScore(score: number | null): string {
-  if (score === null || !Number.isFinite(score)) return "—";
-  return `${score.toFixed(1)} / 100`;
+function buildSemiCircleGaugeSvg(score: number | null): {
+  svgHtml: string;
+  tierLabel: string;
+  tierClass: string;
+} {
+  const cx = 110;
+  const cy = 104;
+  const r = 82;
+  const trackD = `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`;
+
+  if (score === null || !Number.isFinite(score)) {
+    const svgHtml = `<svg class="gauge-svg" viewBox="0 0 220 122" width="220" height="122" fill="none" aria-label="Structural score unscored">
+      <path d="${trackD}" stroke="#efeff4" stroke-width="14" stroke-linecap="round"/>
+      <text x="${cx}" y="86" text-anchor="middle" class="gauge-val gauge-val-none">&mdash;</text>
+      <text x="${cx}" y="106" text-anchor="middle" class="gauge-sub">Unscored</text>
+    </svg>`;
+    return { svgHtml, tierLabel: "Unscored", tierClass: "gauge-tier-none" };
+  }
+
+  const clamped = Math.max(0, Math.min(100, score));
+  const tierLabel =
+    clamped >= 80
+      ? "Established"
+      : clamped >= 50
+        ? "Moderate"
+        : "Weak Metrics";
+  const strokeColor =
+    clamped >= 80 ? "#00884c" : clamped >= 50 ? "#d97706" : "#9f0712";
+  const tierClass =
+    clamped >= 80
+      ? "gauge-tier-high"
+      : clamped >= 50
+        ? "gauge-tier-mid"
+        : "gauge-tier-low";
+
+  let valueArc = "";
+  if (clamped > 0) {
+    const theta = Math.PI * (1 - clamped / 100);
+    const endX = clamped >= 100 ? cx + r : cx + r * Math.cos(theta);
+    const endY = clamped >= 100 ? cy : cy - r * Math.sin(theta);
+    valueArc = `<path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${endX.toFixed(2)} ${endY.toFixed(2)}" stroke="${strokeColor}" stroke-width="14" stroke-linecap="round"/>`;
+  }
+
+  const displayScore =
+    Math.abs(clamped - Math.round(clamped)) < 0.05
+      ? String(Math.round(clamped))
+      : clamped.toFixed(1);
+
+  const svgHtml = `<svg class="gauge-svg" viewBox="0 0 220 122" width="220" height="122" fill="none" aria-label="Organic score ${escapeHtml(displayScore)} out of 100 (${tierLabel})">
+    <path d="${trackD}" stroke="#efeff4" stroke-width="14" stroke-linecap="round"/>
+    ${valueArc}
+    <text x="${cx}" y="84" text-anchor="middle" class="gauge-val">${escapeHtml(displayScore)}<tspan class="gauge-denom"> / 100</tspan></text>
+    <text x="${cx}" y="106" text-anchor="middle" class="gauge-sub ${tierClass}">${escapeHtml(tierLabel)}</text>
+  </svg>`;
+
+  return { svgHtml, tierLabel, tierClass };
+}
+
+function buildSecurityIcon(kind: "ok" | "warn" | "neutral"): string {
+  if (kind === "ok") {
+    return `<span class="sec-ico sec-ico-ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M3.5 8.2L6.6 11.2L12.5 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+  }
+  if (kind === "warn") {
+    return `<span class="sec-ico sec-ico-warn" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none"><circle cx="8" cy="8" r="6.2" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.1V8.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="10.9" r="0.9" fill="currentColor"/></svg></span>`;
+  }
+  return `<span class="sec-ico sec-ico-neutral" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M4.5 8H11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>`;
+}
+
+function buildAboutText(token: RegistryToken): string {
+  const listLabels = token.lists
+    .map((id) => {
+      const spec = CURATED_LIST_SPECS.find((s) => s.id === id);
+      return spec ? spec.label : id;
+    })
+    .filter((l) => l.length > 0);
+
+  const programName =
+    token.program === "token-2022"
+      ? "SPL Token-2022"
+      : "SPL Token";
+
+  const parts: string[] = [];
+  if (listLabels.length > 0) {
+    parts.push(
+      `${token.name} ($${token.symbol}) is a Solana mainnet ${programName} asset categorized under ${listLabels.join(", ")}.`,
+    );
+  } else {
+    parts.push(
+      `${token.name} ($${token.symbol}) is a Solana mainnet ${programName} asset indexed in the Pennysia Token Directory.`,
+    );
+  }
+
+  const readableSources = token.sources.map(formatSourceLabel);
+  if (readableSources.length > 0) {
+    parts.push(
+      `Attested across ${readableSources.length} ${readableSources.length === 1 ? "source" : "sources"} (${readableSources.join(", ")}) with status "${token.status}".`,
+    );
+  }
+
+  if (token.notes) {
+    parts.push(token.notes);
+  }
+
+  return parts.join(" ");
 }
 
 export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const { token, updatedAt, nonce } = input;
   const tradeBaseUrl = resolveUpbAppUrl(input.upbAppUrl);
-  const safeTradeBaseUrl = escapeHtml(tradeBaseUrl);
   const safeNonce = escapeHtml(nonce);
 
   const safeSymbol = escapeHtml(token.symbol);
   const safeName = escapeHtml(token.name);
   const safeMint = escapeHtml(token.mint);
+  const shortMint = escapeHtml(shortenMint(token.mint));
   const monogram = escapeHtml(token.symbol.slice(0, 2).toUpperCase());
+
   const tradeHref = escapeHtml(
     `${tradeBaseUrl}/t/${encodeURIComponent(token.symbol)}`,
   );
   const solscanHref = escapeHtml(
     `https://solscan.io/token/${encodeURIComponent(token.mint)}`,
+  );
+  const solscanHoldersHref = escapeHtml(
+    `https://solscan.io/token/${encodeURIComponent(token.mint)}#holders`,
+  );
+  const birdeyeHref = escapeHtml(
+    `https://birdeye.so/token/${encodeURIComponent(token.mint)}?chain=solana`,
+  );
+  const dexScreenerHref = escapeHtml(
+    `https://dexscreener.com/solana/${encodeURIComponent(token.mint)}`,
   );
   const websiteHref =
     token.website && isSafeHttpsUrl(token.website)
@@ -82,58 +257,209 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
 
   const avatarMarkup =
     token.logoUrl && isSafeHttpsUrl(token.logoUrl)
-      ? `<span class="hero-avatar" data-avatar><img class="hero-logo" src="${escapeHtml(token.logoUrl)}" alt="${safeSymbol} icon" width="52" height="52" decoding="async" referrerpolicy="no-referrer" /><span class="hero-monogram" hidden>${monogram}</span></span>`
-      : `<span class="hero-avatar"><span class="hero-monogram">${monogram}</span></span>`;
+      ? `<span class="tok-avatar tok-avatar-lg" data-avatar><img class="tok-img" src="${escapeHtml(token.logoUrl)}" alt="${safeSymbol} icon" width="48" height="48" decoding="async" referrerpolicy="no-referrer" /><span class="tok-mono" hidden>${monogram}</span></span>`
+      : `<span class="tok-avatar tok-avatar-lg"><span class="tok-mono">${monogram}</span></span>`;
 
-  const statusPill =
+  const verifiedBadge =
     token.status === "verified"
-      ? `<span class="badge badge-verified">Verified</span>`
-      : `<span class="badge badge-listed">Listed</span>`;
+      ? `<span class="id-verified" title="Verified token">${VERIFIED_CHECK_SVG}</span>`
+      : "";
 
-  const programPill =
+  const programLabel =
+    token.program === "token-2022" ? "Token-2022" : "SPL Token";
+  const programIdStr =
     token.program === "token-2022"
-      ? `<span class="pill pill-program">Token-2022</span>`
-      : `<span class="pill pill-program pill-spl">SPL Token</span>`;
+      ? TOKEN_2022_PROGRAM_ID
+      : SPL_TOKEN_PROGRAM_ID;
+  const decimalsPill =
+    token.decimals !== null ? `${token.decimals} dec` : "— dec";
+  const sourcesCountLabel = `${token.sources.length} ${token.sources.length === 1 ? "SOURCE" : "SOURCES"}`;
+  const sourcesTooltip = escapeHtml(
+    token.sources.map(formatSourceLabel).join(", "),
+  );
 
-  const decimalsText =
-    token.decimals !== null ? `${token.decimals} decimals` : "— decimals";
+  // Caution Banner Logic (flagged advisory OR stablecoin > 0.5% off $1.00 peg)
+  const isStablecoin = token.lists.includes("stablecoins");
+  const pegDeviation =
+    isStablecoin && token.market.priceUsd !== null
+      ? Math.abs(token.market.priceUsd - 1.0)
+      : null;
+  const isDepegged = pegDeviation !== null && pegDeviation > 0.005;
 
+  const cautionReasons: string[] = [];
+  if (token.advisory === "flagged") {
+    cautionReasons.push(
+      "This mint carries an active operator advisory flag and has been downgraded from verified status.",
+    );
+  }
+  if (isDepegged && token.market.priceUsd !== null && pegDeviation !== null) {
+    const devPct = (pegDeviation * 100).toFixed(2);
+    cautionReasons.push(
+      `Stablecoin peg alert: currently trading at ${formatPriceUsd(token.market.priceUsd)} (${devPct}% off $1.00 peg).`,
+    );
+  }
+
+  const cautionBannerHtml =
+    cautionReasons.length > 0
+      ? `<div class="caution-banner" role="alert">
+          <svg class="caution-icon" viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+            <path d="M10 2.7L18 16.5H2L10 2.7Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M10 8V11.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="10" cy="14.2" r="0.9" fill="currentColor"/>
+          </svg>
+          <div>
+            <strong>Caution:</strong> ${escapeHtml(cautionReasons.join(" "))}
+          </div>
+        </div>`
+      : "";
+
+  // Price & Real Sparkline Chart (7D + 24H)
   const change1h = formatChangePct(token.market.change1hPct);
   const change24h = formatChangePct(token.market.change24hPct);
   const change7d = formatChangePct(token.market.change7dPct);
+  const updatedDate = escapeHtml(formatUpdatedDate(updatedAt));
+
+  const spark7d =
+    token.market.sparkline7d && token.market.sparkline7d.length >= 2
+      ? token.market.sparkline7d
+      : null;
+  const spark24h = sliceSparkline24h(spark7d);
+
+  let chartSectionHtml: string;
+  if (spark7d) {
+    const defaultTone =
+      change7d.tone !== "flat"
+        ? change7d.tone
+        : spark7d[spark7d.length - 1]! > spark7d[0]!
+          ? "pos"
+          : spark7d[spark7d.length - 1]! < spark7d[0]!
+            ? "neg"
+            : "flat";
+    const geo = buildAreaChartGeometry(spark7d, defaultTone);
+    chartSectionHtml = `<div class="chart-wrap">
+      <svg id="detail-chart-svg" class="area-chart-svg ${geo.toneClass}" viewBox="0 0 680 220" width="100%" height="220" fill="none" role="img" aria-label="${safeName} price history chart">
+        <defs>
+          <linearGradient id="price-area-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop id="chart-grad-stop-top" offset="0%" stop-color="${geo.gradColor}" stop-opacity="0.16"/>
+            <stop id="chart-grad-stop-bot" offset="100%" stop-color="${geo.gradColor}" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <line id="chart-ref-line" x1="8" y1="${geo.lastY}" x2="594" y2="${geo.lastY}" stroke="rgba(31,31,33,0.18)" stroke-width="1" stroke-dasharray="3 4"/>
+        <path id="chart-area-path" d="${geo.areaD}" fill="url(#price-area-grad)"/>
+        <path id="chart-line-path" d="${geo.lineD}" stroke="${geo.strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle id="chart-dot-halo" cx="${geo.lastX}" cy="${geo.lastY}" r="6.5" fill="${geo.strokeColor}" fill-opacity="0.18"/>
+        <circle id="chart-dot" cx="${geo.lastX}" cy="${geo.lastY}" r="3.2" fill="${geo.strokeColor}"/>
+        <text id="chart-tick-top" x="604" y="20" class="chart-tick">${escapeHtml(geo.topLabel)}</text>
+        <text id="chart-tick-mid" x="604" y="114" class="chart-tick">${escapeHtml(geo.midLabel)}</text>
+        <text id="chart-tick-bot" x="604" y="206" class="chart-tick">${escapeHtml(geo.botLabel)}</text>
+      </svg>
+      <div class="chart-controls">
+        <div class="range-switch" role="group" aria-label="Chart timeframe">
+          <button type="button" class="range-btn" data-chart-range="24h" aria-pressed="false">24H</button>
+          <button type="button" class="range-btn is-active" data-chart-range="7d" aria-pressed="true">7D</button>
+        </div>
+        <span class="chart-source-note">Observed CoinGecko spot series</span>
+      </div>
+    </div>`;
+  } else {
+    chartSectionHtml = `<div class="chart-empty-frame">
+      <div class="chart-empty-title">Live chart history unavailable for this mint</div>
+      <div class="chart-empty-sub">Pennysia never synthesizes price charts when real upstream series are absent.</div>
+    </div>`;
+  }
+
+  // Stats Row 3 visibility check
+  const hasRow3Stats =
+    token.market.change1hPct !== null ||
+    token.market.change7dPct !== null ||
+    token.market.holders !== null ||
+    token.market.marketCapRank !== null;
 
   const rankText =
     token.market.marketCapRank !== null
       ? `#${token.market.marketCapRank.toLocaleString("en-US")}`
       : "—";
 
-  const mintAuth = buildAuthorityBadge(token.risk.mintAuthorityRevoked);
-  const freezeAuth = buildAuthorityBadge(token.risk.freezeAuthorityRevoked);
-  const advisoryBadge = buildAdvisoryBadge(token.advisory);
+  // Security Left Card: Peg Status (for stablecoins with price) + Checklist
+  let pegSectionHtml = "";
+  if (isStablecoin && token.market.priceUsd !== null) {
+    const onPeg = !isDepegged;
+    pegSectionHtml = `<div class="peg-box">
+      <div class="peg-head">
+        <div>
+          <div class="peg-title">Peg Status</div>
+          <div class="peg-sub">Live depeg monitor</div>
+        </div>
+        <span class="${onPeg ? "peg-pill peg-pill-ok" : "peg-pill peg-pill-warn"}">
+          <span class="peg-dot" aria-hidden="true"></span>
+          ${onPeg ? "On peg" : "Warning"}
+        </span>
+      </div>
+      <div class="peg-readout tnum">${escapeHtml(formatPriceUsd(token.market.priceUsd))} <span class="peg-vs">vs $1.00 peg</span></div>
+    </div>`;
+  }
 
+  const mintAuthRow =
+    token.risk.mintAuthorityRevoked === true
+      ? { icon: "ok" as const, value: "Revoked", cls: "sec-val-ok" }
+      : token.risk.mintAuthorityRevoked === false
+        ? { icon: "warn" as const, value: "Active", cls: "sec-val-warn" }
+        : { icon: "neutral" as const, value: "Unknown", cls: "sec-val-muted" };
+
+  const freezeAuthRow =
+    token.risk.freezeAuthorityRevoked === true
+      ? { icon: "ok" as const, value: "Revoked", cls: "sec-val-ok" }
+      : token.risk.freezeAuthorityRevoked === false
+        ? { icon: "warn" as const, value: "Active", cls: "sec-val-warn" }
+        : { icon: "neutral" as const, value: "Unknown", cls: "sec-val-muted" };
+
+  const advisoryRow =
+    token.advisory === "flagged"
+      ? { icon: "warn" as const, value: "Flagged", cls: "sec-val-warn" }
+      : { icon: "ok" as const, value: "Clear", cls: "sec-val-ok" };
+
+  const liqRow =
+    token.market.liquidityUsd !== null
+      ? {
+          icon:
+            token.market.liquidityUsd >= 100_000
+              ? ("ok" as const)
+              : ("warn" as const),
+          value: formatCompactUsd(token.market.liquidityUsd),
+          cls:
+            token.market.liquidityUsd >= 100_000
+              ? "sec-val-ok"
+              : "sec-val-warn",
+        }
+      : { icon: "neutral" as const, value: "—", cls: "sec-val-muted" };
+
+  const holdersRow =
+    token.market.holders !== null
+      ? {
+          icon:
+            token.market.holders >= 1_000 ? ("ok" as const) : ("neutral" as const),
+          value: formatInteger(token.market.holders),
+          cls: "sec-val-ink",
+        }
+      : { icon: "neutral" as const, value: "—", cls: "sec-val-muted" };
+
+  // Security Right Card: Semi-Circular Arc Gauge + 4-Source Attestation Checklist
+  const gauge = buildSemiCircleGaugeSvg(token.risk.organicScore);
   const attestations = [
     {
-      id: "pennysia",
       label: "Pennysia Curated",
-      detail: "Canonical Pennysia Prime Broker curated registry",
       attested: token.sources.includes("pennysia"),
     },
     {
-      id: "tokens.xyz",
       label: "Solana Foundation (tokens.xyz)",
-      detail: "Solana Foundation curated asset lists",
       attested: token.sources.includes("tokens.xyz"),
     },
     {
-      id: "jupiter",
       label: "Jupiter Verified",
-      detail: "Jupiter Tokens API v2 verified tag & on-chain audit",
       attested: token.sources.includes("jupiter"),
     },
     {
-      id: "coingecko",
       label: "CoinGecko",
-      detail: "CoinGecko Solana ecosystem market coverage",
       attested: token.sources.includes("coingecko"),
     },
   ];
@@ -141,494 +467,1132 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const attestationRowsHtml = attestations
     .map(
       (a) => `<div class="attest-row">
-        <div>
-          <div class="attest-name">${escapeHtml(a.label)}</div>
-          <div class="attest-detail">${escapeHtml(a.detail)}</div>
-        </div>
-        <span class="${a.attested ? "badge badge-verified" : "badge badge-listed"}">${a.attested ? "Attested" : "Not Listed"}</span>
+        <span class="attest-label">${escapeHtml(a.label)}</span>
+        ${
+          a.attested
+            ? `<span class="attest-yes">${buildSecurityIcon("ok")}<span>Attested</span></span>`
+            : `<span class="attest-no">&mdash;</span>`
+        }
       </div>`,
     )
     .join("\n");
 
-  const categoryCardsHtml =
+  const listPillsHtml =
     token.lists.length > 0
       ? token.lists
           .map((listId) => {
             const spec = CURATED_LIST_SPECS.find((s) => s.id === listId);
             const label = spec ? spec.label : listId;
-            const desc = spec ? spec.description : "Curated Solana category";
-            return `<div class="cat-chip">
-              <span class="cat-label">${escapeHtml(label)}</span>
-              <span class="cat-desc">${escapeHtml(desc)}</span>
-            </div>`;
+            return `<span class="meta-pill">${escapeHtml(label)}</span>`;
           })
-          .join("\n")
-      : `<div class="muted-note">No curated category tags assigned.</div>`;
+          .join("")
+      : `<span class="meta-muted">&mdash;</span>`;
 
-  const notesMarkup = token.notes
-    ? `<p class="notes-body">${escapeHtml(token.notes)}</p>`
-    : `<p class="muted-note">No special curation notes recorded for this mint.</p>`;
+  const notesHtml = token.notes
+    ? `<span class="meta-notes">${escapeHtml(token.notes)}</span>`
+    : `<span class="meta-muted">No special curation notes recorded for this mint.</span>`;
 
-  const overrideNote = token.sources.includes("kv-override")
-    ? `<div class="override-banner">Operator override active for this mint.</div>`
+  const overrideTag = token.sources.includes("kv-override")
+    ? `<span class="override-tag">Operator override active</span>`
     : "";
 
-  const updatedDate = escapeHtml(formatUpdatedDate(updatedAt));
+  const aboutText = escapeHtml(buildAboutText(token));
+
+  const detailClientData = safeJsonForScript({
+    paletteTokens: (input.searchTokens ?? [token]).map(toCompactPaletteToken),
+    chart: spark7d
+      ? {
+          full: spark7d,
+          day: spark24h ?? spark7d,
+          change24h: token.market.change24hPct,
+          change7d: token.market.change7dPct,
+        }
+      : null,
+  });
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${safeSymbol} (${safeName}) — Pennysia Token Directory</title>
-  <meta name="description" content="${safeName} (${safeSymbol}) Solana mint details, market metrics, risk signals, and source attestations on Pennysia." />
-  <meta name="color-scheme" content="dark light" />
+  <title>${safeName} ($${safeSymbol}) — Pennysia Tokens</title>
+  <meta name="description" content="${safeName} ($${safeSymbol}) Solana mint metrics, live chart, security signals, and 4-source attestations on Pennysia Tokens." />
+  <meta name="color-scheme" content="light" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
-    .shell { max-width: 1120px; }
-
+    /* Breadcrumb */
     .breadcrumb {
-      padding: 20px 0 12px;
-    }
-
-    .back-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--text-secondary);
-      text-decoration: none;
-      font-size: 13px;
-      font-weight: 500;
-    }
-
-    .back-link:hover { color: var(--text); }
-
-    .identity-card {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 22px 24px;
       display: flex;
-      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 24px 0 18px;
+      font-size: 13px;
+      color: var(--text-low);
+    }
+
+    .breadcrumb a {
+      color: var(--text-low);
+      text-decoration: none;
+      transition: color 120ms ease;
+    }
+
+    .breadcrumb a:hover { color: var(--text-extra-high); }
+    .crumb-sep { color: var(--text-extra-low); }
+    .crumb-current { color: var(--text-extra-high); font-weight: 500; }
+
+    /* Caution Banner */
+    .caution-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 13px 16px;
+      margin-bottom: 20px;
+      border-radius: 12px;
+      border: 1px solid var(--warn-border);
+      background: var(--warn-bg);
+      color: var(--warn);
+      font-size: 13.5px;
+      line-height: 1.45;
+    }
+
+    .caution-icon {
+      flex: 0 0 auto;
+      margin-top: 1px;
+    }
+
+    /* Identity Header Row */
+    .id-header {
+      display: flex;
       align-items: flex-start;
       justify-content: space-between;
       gap: 20px;
+      padding-bottom: 26px;
+      border-bottom: 1px solid var(--border-light);
     }
 
-    .identity-main {
+    .id-left {
       display: flex;
       align-items: flex-start;
       gap: 16px;
       min-width: 0;
     }
 
-    .hero-avatar {
-      width: 52px;
-      height: 52px;
-      border-radius: 999px;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border);
-      overflow: hidden;
-      flex: 0 0 52px;
+    .id-body { min-width: 0; }
+
+    .id-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .id-title-row h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+      color: var(--text-extra-high);
+    }
+
+    .id-verified {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .id-pills {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+      margin-top: 10px;
+    }
+
+    .id-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: var(--surface);
+      color: var(--text-medium);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .id-pill-sym {
+      color: var(--text-extra-high);
+      font-weight: 600;
+    }
+
+    .id-pill-sources {
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      font-weight: 600;
+    }
+
+    .id-icon-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .icon-circle-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: #ffffff;
+      color: var(--text-medium);
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      text-decoration: none;
+      transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
     }
 
-    .hero-logo {
-      width: 52px;
-      height: 52px;
-      object-fit: cover;
-      display: block;
+    .icon-circle-btn:hover {
+      border-color: var(--border-medium);
+      background: var(--surface);
+      color: var(--text-extra-high);
     }
 
-    .hero-monogram {
-      font-size: 17px;
-      font-weight: 700;
-      color: var(--text-secondary);
+    /* 2-Column Editorial Layout */
+    .detail-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 36px;
+      align-items: start;
+      margin-top: 28px;
     }
 
-    .identity-heading {
+    .detail-main { min-width: 0; }
+
+    /* Price & Area Chart */
+    .price-block {
+      margin-bottom: 16px;
+    }
+
+    .price-row {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
+      align-items: baseline;
+      gap: 12px;
     }
 
-    .identity-heading h1 {
-      margin: 0;
-      font-size: 26px;
-      font-weight: 650;
+    .price-hero {
+      font-size: 36px;
+      font-weight: 600;
       letter-spacing: -0.03em;
-      line-height: 1.15;
+      line-height: 1.1;
+      color: var(--text-extra-high);
     }
 
-    .identity-name {
-      color: var(--text-secondary);
-      font-size: 14px;
-      margin-top: 3px;
+    .price-delta {
+      font-size: 15px;
+      font-weight: 600;
     }
 
-    .identity-meta {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
+    .price-date {
+      margin-top: 4px;
+      font-size: 12.5px;
+      color: var(--text-low);
+    }
+
+    .chart-wrap {
       margin-top: 12px;
     }
 
-    .mint-full {
-      word-break: break-all;
+    .area-chart-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      overflow: visible;
     }
 
-    .identity-actions {
+    .chart-tick {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      fill: rgba(14, 14, 15, 0.45);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chart-controls {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-light);
     }
 
-    .section {
-      margin-top: 20px;
+    .range-switch {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 9999px;
+      background: var(--surface);
+      gap: 2px;
     }
 
-    .section-title {
+    .range-btn {
+      height: 28px;
+      padding: 0 14px;
+      border: none;
+      border-radius: 9999px;
+      background: transparent;
+      color: var(--text-low);
+      font-family: inherit;
       font-size: 12px;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.07em;
-      color: var(--text-muted);
-      margin: 0 0 10px;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
     }
 
-    .metric-grid {
+    .range-btn:hover { color: var(--text-extra-high); }
+
+    .range-btn.is-active {
+      background: #ffffff;
+      color: var(--text-extra-high);
+      box-shadow: 0 1px 3px rgba(14, 14, 15, 0.08);
+    }
+
+    .chart-source-note {
+      font-size: 12px;
+      color: var(--text-extra-low);
+    }
+
+    .chart-empty-frame {
+      margin-top: 14px;
+      height: 176px;
+      border-radius: 14px;
+      border: 1px dashed var(--border-medium);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      gap: 4px;
+    }
+
+    .chart-empty-title {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-medium);
+    }
+
+    .chart-empty-sub {
+      font-size: 12px;
+      color: var(--text-low);
+    }
+
+    /* Editorial Sections */
+    .detail-section {
+      margin-top: 36px;
+    }
+
+    .section-heading {
+      margin: 0 0 16px;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-extra-high);
+    }
+
+    /* Stats 4-Column Hairline Grid */
+    .stats-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
+      border-top: 1px solid var(--border-light);
+      border-bottom: 1px solid var(--border-light);
     }
 
-    .metric-card {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      border-radius: 11px;
-      padding: 13px 15px;
+    .stat-cell {
+      padding: 16px 14px;
+      border-bottom: 1px solid var(--border-light);
+      border-right: 1px solid var(--border-light);
     }
 
-    .metric-label {
-      font-size: 11.5px;
-      color: var(--text-muted);
+    .stat-cell:nth-child(4n) { border-right: none; }
+    .stat-cell-last-row { border-bottom: none; }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--text-low);
+      margin-bottom: 5px;
     }
 
-    .metric-value {
-      font-size: 18px;
-      font-weight: 650;
-      font-variant-numeric: tabular-nums;
-      letter-spacing: -0.02em;
-      margin-top: 3px;
+    .stat-val {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+      letter-spacing: -0.015em;
     }
 
-    .metric-sub {
-      font-size: 11.5px;
-      color: var(--text-muted);
-      margin-top: 2px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .two-col {
+    /* Security 2-Card Layout */
+    .security-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 16px;
-      margin-top: 20px;
     }
 
-    .panel {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      border-radius: 12px;
+    .sec-card {
+      border: 1px solid var(--border-light);
+      border-radius: 14px;
+      background: var(--card);
       padding: 18px 20px;
     }
 
-    .risk-list {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .peg-box {
+      padding-bottom: 14px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .peg-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 10px;
     }
 
-    .risk-item {
-      background: var(--bg-subtle);
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 11px 13px;
+    .peg-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+    }
+
+    .peg-sub {
+      font-size: 11.5px;
+      color: var(--text-low);
+    }
+
+    .peg-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .peg-pill-ok {
+      background: var(--pos-badge);
+      color: var(--pos);
+    }
+
+    .peg-pill-warn {
+      background: var(--warn-badge);
+      color: var(--warn);
+    }
+
+    .peg-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: currentColor;
+    }
+
+    .peg-readout {
+      margin-top: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+    }
+
+    .peg-vs {
+      font-weight: 400;
+      color: var(--text-low);
+      font-size: 12.5px;
+    }
+
+    .sec-list {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      align-items: flex-start;
     }
 
-    .risk-label {
-      font-size: 11.5px;
-      color: var(--text-muted);
+    .sec-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--border-light);
+      font-size: 13.5px;
     }
 
-    .risk-score {
-      font-size: 15px;
+    .sec-row:first-child { padding-top: 2px; }
+    .sec-row:last-child { border-bottom: none; padding-bottom: 2px; }
+
+    .sec-row-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-medium);
+    }
+
+    .sec-ico {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 22px;
+    }
+
+    .sec-ico-ok {
+      background: var(--pos-badge);
+      color: var(--pos);
+    }
+
+    .sec-ico-warn {
+      background: var(--warn-badge);
+      color: var(--warn);
+    }
+
+    .sec-ico-neutral {
+      background: var(--surface);
+      color: var(--muted-head);
+    }
+
+    .sec-val-ok { font-weight: 600; color: var(--pos); }
+    .sec-val-warn { font-weight: 600; color: var(--warn); }
+    .sec-val-ink { font-weight: 600; color: var(--text-extra-high); }
+    .sec-val-muted { font-weight: 500; color: var(--text-low); }
+
+    /* Gauge + Attestation Card */
+    .gauge-card-title {
+      font-size: 13px;
       font-weight: 600;
+      color: var(--text-medium);
+      margin-bottom: 6px;
+    }
+
+    .gauge-wrap {
+      display: flex;
+      justify-content: center;
+      padding: 4px 0 12px;
+    }
+
+    .gauge-svg { display: block; }
+
+    .gauge-val {
+      font-family: var(--font-sans);
+      font-size: 26px;
+      font-weight: 700;
+      fill: #0e0e0f;
       font-variant-numeric: tabular-nums;
     }
 
+    .gauge-val-none { fill: rgba(14, 14, 15, 0.35); }
+
+    .gauge-denom {
+      font-size: 13px;
+      font-weight: 500;
+      fill: rgba(14, 14, 15, 0.45);
+    }
+
+    .gauge-sub {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      fill: rgba(14, 14, 15, 0.52);
+    }
+
+    .gauge-tier-high { fill: #00884c; }
+    .gauge-tier-mid { fill: #b45309; }
+    .gauge-tier-low { fill: #9f0712; }
+    .gauge-tier-none { fill: rgba(14, 14, 15, 0.45); }
+
     .attest-list {
+      border-top: 1px solid var(--border-light);
+      padding-top: 10px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
     }
 
     .attest-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 10px 12px;
-      border-radius: 9px;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border);
-    }
-
-    .attest-name {
-      font-weight: 600;
-      font-size: 13px;
-    }
-
-    .attest-detail {
-      font-size: 11.5px;
-      color: var(--text-muted);
-    }
-
-    .override-banner {
-      margin-top: 10px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--program-border);
-      background: var(--program-bg);
-      color: var(--program-text);
-      font-size: 12px;
-      font-weight: 500;
-    }
-
-    .cat-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .cat-chip {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      padding: 9px 12px;
-      border-radius: 9px;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border);
-    }
-
-    .cat-label {
-      font-weight: 600;
+      gap: 10px;
+      padding: 7px 0;
       font-size: 12.5px;
     }
 
-    .cat-desc {
-      font-size: 11.5px;
-      color: var(--text-muted);
+    .attest-label { color: var(--text-medium); }
+
+    .attest-yes {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 500;
+      color: var(--pos);
     }
 
-    .notes-body {
-      margin: 0;
-      color: var(--text-secondary);
+    .attest-no { color: var(--text-extra-low); }
+
+    /* Metadata Card */
+    .meta-card {
+      border: 1px solid var(--border-light);
+      border-radius: 14px;
+      background: var(--card);
+      padding: 4px 20px;
+    }
+
+    .meta-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 13px 0;
+      border-bottom: 1px solid var(--border-light);
       font-size: 13.5px;
-      line-height: 1.6;
     }
 
-    .muted-note {
-      margin: 0;
-      color: var(--text-muted);
+    .meta-row:last-child { border-bottom: none; }
+
+    .meta-key {
+      color: var(--text-low);
+      flex: 0 0 130px;
+    }
+
+    .meta-val {
+      text-align: right;
+      color: var(--text-extra-high);
+      min-width: 0;
+      word-break: break-word;
+    }
+
+    .meta-mono {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-medium);
+    }
+
+    .meta-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 9999px;
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-high);
+    }
+
+    .meta-muted { color: var(--text-low); font-size: 13px; }
+    .meta-notes { color: var(--text-medium); line-height: 1.5; }
+
+    .override-tag {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: var(--warn-badge);
+      color: var(--warn);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    /* Right Sticky Sidebar */
+    .detail-aside {
+      position: sticky;
+      top: 84px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .side-card {
+      border: 1px solid var(--border-light);
+      border-radius: 16px;
+      background: var(--card);
+      padding: 18px;
+    }
+
+    .side-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--surface);
+      margin-bottom: 14px;
+    }
+
+    .side-tab {
+      height: 32px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-low);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .side-tab:hover { color: var(--text-extra-high); }
+
+    .side-tab.is-active {
+      background: #ffffff;
+      color: var(--text-extra-high);
+      box-shadow: 0 1px 3px rgba(14, 14, 15, 0.08);
+    }
+
+    .venue-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .venue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 10px;
+      border-radius: 10px;
+      text-decoration: none;
+      color: var(--text-extra-high);
+      transition: background-color 120ms ease;
+    }
+
+    .venue-item:hover { background: var(--surface); }
+
+    .venue-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .venue-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: var(--surface);
+      color: var(--text-low);
+      font-size: 11.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 22px;
+    }
+
+    .venue-name {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+      line-height: 1.25;
+    }
+
+    .venue-sub {
+      font-size: 12px;
+      color: var(--text-low);
+      line-height: 1.25;
+    }
+
+    .venue-arrow {
+      font-size: 13px;
+      color: var(--text-low);
+      flex: 0 0 auto;
+    }
+
+    .side-primary-cta {
+      margin-top: 14px;
+      width: 100%;
+      height: 42px;
+      border-radius: 9999px;
+      background: var(--text-extra-high);
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: opacity 140ms ease;
+    }
+
+    .side-primary-cta:hover { opacity: 0.86; }
+
+    .inspect-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
       font-size: 13px;
     }
 
-    @media (max-width: 860px) {
-      .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .two-col { grid-template-columns: 1fr; }
+    .inspect-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-light);
     }
 
-    @media (max-width: 520px) {
-      .risk-list { grid-template-columns: 1fr; }
+    .inspect-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .inspect-label {
+      font-size: 11.5px;
+      color: var(--text-low);
+    }
+
+    .inspect-code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-high);
+      word-break: break-all;
+    }
+
+    .about-title {
+      margin: 0 0 10px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+      letter-spacing: -0.015em;
+    }
+
+    .about-body {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: var(--text-medium);
+    }
+
+    @media (max-width: 960px) {
+      .detail-grid { grid-template-columns: 1fr; gap: 28px; }
+      .detail-aside { position: static; }
+    }
+
+    @media (max-width: 720px) {
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stat-cell:nth-child(2n) { border-right: none; }
+      .security-grid { grid-template-columns: 1fr; }
+      .meta-row { flex-direction: column; gap: 6px; }
+      .meta-val { text-align: left; }
+      .meta-pills { justify-content: flex-start; }
     }
   </style>
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
-      <a class="brand" href="/">
-        <span class="brand-mark" aria-hidden="true">P</span>
-        <span>
-          <span class="brand-title">Pennysia Tokens</span>
-          <span class="brand-sub">Solana Asset Directory</span>
-        </span>
-      </a>
-      <div class="topbar-actions">
-        <button type="button" class="btn-ghost" id="theme-toggle" aria-label="Toggle color theme">Theme</button>
-        <a class="btn-ghost" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Open Prime Broker &rarr;</a>
-      </div>
-    </header>
+  ${renderStickyHeaderHtml(tradeBaseUrl)}
 
+  <div class="page-shell">
     <nav class="breadcrumb" aria-label="Breadcrumb">
-      <a class="back-link" href="/">&larr; Back to Directory</a>
+      <a href="/">Tokens</a>
+      <span class="crumb-sep" aria-hidden="true">&rsaquo;</span>
+      <span class="crumb-current">${safeName}</span>
     </nav>
 
-    <section class="identity-card" aria-label="Token identity">
-      <div class="identity-main">
+    ${cautionBannerHtml}
+
+    <section class="id-header" aria-label="Token identity">
+      <div class="id-left">
         ${avatarMarkup}
-        <div>
-          <div class="identity-heading">
-            <h1>${safeSymbol}</h1>
-            ${statusPill}
-            ${programPill}
-            <span class="pill">${escapeHtml(decimalsText)}</span>
+        <div class="id-body">
+          <div class="id-title-row">
+            <h1>${safeName}</h1>
+            ${verifiedBadge}
           </div>
-          <div class="identity-name">${safeName}</div>
-          <div class="identity-meta">
-            <button type="button" class="mint-copy" data-copy-mint="${safeMint}" title="Copy full Solana mint address" aria-label="Copy ${safeSymbol} mint address">
-              <code class="mint-full">${safeMint}</code>
+          <div class="id-pills">
+            <span class="id-pill id-pill-sym">$${safeSymbol}</span>
+            <button type="button" class="mint-copy" data-copy-mint="${safeMint}" title="Copy mint address: ${safeMint}" aria-label="Copy ${safeSymbol} mint address">
+              <span>${shortMint}</span>
               <span class="copy-label">Copy</span>
             </button>
-            <a class="btn-ghost" href="${solscanHref}" target="_blank" rel="noopener noreferrer">Solscan &nearr;</a>
-            ${websiteHref ? `<a class="btn-ghost" href="${websiteHref}" target="_blank" rel="noopener noreferrer">Website &nearr;</a>` : ""}
+            <span class="id-pill">${escapeHtml(programLabel)}</span>
+            <span class="id-pill tnum">${escapeHtml(decimalsPill)}</span>
+            <span class="id-pill id-pill-sources" title="${sourcesTooltip}">${escapeHtml(sourcesCountLabel)}</span>
           </div>
         </div>
       </div>
-      <div class="identity-actions">
-        <a class="btn-primary" href="${tradeHref}" target="_blank" rel="noopener noreferrer">Trade on Pennysia &rarr;</a>
-      </div>
-    </section>
-
-    <section class="section" aria-label="Market and supply metrics">
-      <h2 class="section-title">Market &amp; Supply</h2>
-      <div class="metric-grid">
-        <div class="metric-card">
-          <div class="metric-label">Live Price</div>
-          <div class="metric-value">${escapeHtml(formatPriceUsd(token.market.priceUsd))}</div>
-          <div class="metric-sub">USD spot</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">1h Change</div>
-          <div class="metric-value tone-${change1h.tone}">${escapeHtml(change1h.text)}</div>
-          <div class="metric-sub">Rolling 1 hour</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">24h Change</div>
-          <div class="metric-value tone-${change24h.tone}">${escapeHtml(change24h.text)}</div>
-          <div class="metric-sub">Rolling 24 hours</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">7d Change</div>
-          <div class="metric-value tone-${change7d.tone}">${escapeHtml(change7d.text)}</div>
-          <div class="metric-sub">Rolling 7 days</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Market Cap</div>
-          <div class="metric-value">${escapeHtml(formatCompactUsd(token.market.marketCapUsd))}</div>
-          <div class="metric-sub">Rank ${escapeHtml(rankText)}</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">FDV</div>
-          <div class="metric-value">${escapeHtml(formatCompactUsd(token.market.fdvUsd))}</div>
-          <div class="metric-sub">Fully diluted valuation</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">24h Volume</div>
-          <div class="metric-value">${escapeHtml(formatCompactUsd(token.market.volume24hUsd))}</div>
-          <div class="metric-sub">Reported 24h turnover</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Liquidity</div>
-          <div class="metric-value">${escapeHtml(formatCompactUsd(token.market.liquidityUsd))}</div>
-          <div class="metric-sub">On-chain DEX depth</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Holders</div>
-          <div class="metric-value">${escapeHtml(formatInteger(token.market.holders))}</div>
-          <div class="metric-sub">Token accounts</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Circulating Supply</div>
-          <div class="metric-value">${escapeHtml(formatCompactNumber(token.market.circulatingSupply))}</div>
-          <div class="metric-sub">${safeSymbol}</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Total Supply</div>
-          <div class="metric-value">${escapeHtml(formatCompactNumber(token.market.totalSupply))}</div>
-          <div class="metric-sub">${safeSymbol}</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Max Supply</div>
-          <div class="metric-value">${escapeHtml(formatCompactNumber(token.market.maxSupply))}</div>
-          <div class="metric-sub">${safeSymbol}</div>
-        </div>
+      <div class="id-icon-links">
+        <a class="icon-circle-btn" href="${solscanHref}" target="_blank" rel="noopener noreferrer" title="View on Solscan" aria-label="View on Solscan">
+          <svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true">
+            <path d="M5.5 12.5L12.5 5.5M7 5.5H12.5V11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </a>
+        ${
+          websiteHref
+            ? `<a class="icon-circle-btn" href="${websiteHref}" target="_blank" rel="noopener noreferrer" title="Project website" aria-label="Project website">
+          <svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true">
+            <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5"/>
+            <ellipse cx="9" cy="9" rx="3" ry="6.5" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M2.8 9H15.2" stroke="currentColor" stroke-width="1.4"/>
+          </svg>
+        </a>`
+            : ""
+        }
       </div>
     </section>
 
-    <div class="two-col">
-      <section class="panel" aria-label="Risk signals">
-        <h2 class="section-title">Risk &amp; Safety Signals</h2>
-        <div class="risk-list">
-          <div class="risk-item">
-            <span class="risk-label">Mint Authority</span>
-            <span class="${mintAuth.className}">${mintAuth.label}</span>
+    <div class="detail-grid">
+      <main class="detail-main">
+        <section aria-label="Spot price and chart">
+          <div class="price-block">
+            <div class="price-row">
+              <span class="price-hero tnum">${escapeHtml(formatPriceUsd(token.market.priceUsd))}</span>
+              <span id="price-delta-display" class="price-delta tnum tone-${change24h.tone}">${escapeHtml(change24h.text)}</span>
+            </div>
+            <div class="price-date">Observed ${updatedDate} UTC</div>
           </div>
-          <div class="risk-item">
-            <span class="risk-label">Freeze Authority</span>
-            <span class="${freezeAuth.className}">${freezeAuth.label}</span>
-          </div>
-          <div class="risk-item">
-            <span class="risk-label">Operator Advisory</span>
-            <span class="${advisoryBadge.className}">${advisoryBadge.label}</span>
-          </div>
-          <div class="risk-item">
-            <span class="risk-label">Organic Score</span>
-            <span class="risk-score">${escapeHtml(formatOrganicScore(token.risk.organicScore))}</span>
-          </div>
-        </div>
-        ${overrideNote}
-      </section>
+          ${chartSectionHtml}
+        </section>
 
-      <section class="panel" aria-label="Source attestation matrix">
-        <h2 class="section-title">Source Attestation Matrix</h2>
-        <div class="attest-list">
-          ${attestationRowsHtml}
+        <section class="detail-section" aria-label="Token statistics">
+          <h2 class="section-heading">Stats</h2>
+          <div class="stats-grid">
+            <div class="stat-cell">
+              <div class="stat-label">Market Cap</div>
+              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.marketCapUsd))}</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-label">Liquidity</div>
+              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.liquidityUsd))}</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-label">24H Volume</div>
+              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.volume24hUsd))}</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-label">Circulating Supply</div>
+              <div class="stat-val tnum">${escapeHtml(formatCompactNumber(token.market.circulatingSupply))}</div>
+            </div>
+            <div class="stat-cell${hasRow3Stats ? "" : " stat-cell-last-row"}">
+              <div class="stat-label">Price</div>
+              <div class="stat-val tnum">${escapeHtml(formatPriceUsd(token.market.priceUsd))}</div>
+            </div>
+            <div class="stat-cell${hasRow3Stats ? "" : " stat-cell-last-row"}">
+              <div class="stat-label">24H Change</div>
+              <div class="stat-val tnum tone-${change24h.tone}">${escapeHtml(change24h.text)}</div>
+            </div>
+            <div class="stat-cell${hasRow3Stats ? "" : " stat-cell-last-row"}">
+              <div class="stat-label">FDV</div>
+              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.fdvUsd))}</div>
+            </div>
+            <div class="stat-cell${hasRow3Stats ? "" : " stat-cell-last-row"}">
+              <div class="stat-label">Total Supply</div>
+              <div class="stat-val tnum">${escapeHtml(formatCompactNumber(token.market.totalSupply))}</div>
+            </div>
+            ${
+              hasRow3Stats
+                ? `<div class="stat-cell stat-cell-last-row">
+              <div class="stat-label">1H Change</div>
+              <div class="stat-val tnum tone-${change1h.tone}">${escapeHtml(change1h.text)}</div>
+            </div>
+            <div class="stat-cell stat-cell-last-row">
+              <div class="stat-label">7D Change</div>
+              <div class="stat-val tnum tone-${change7d.tone}">${escapeHtml(change7d.text)}</div>
+            </div>
+            <div class="stat-cell stat-cell-last-row">
+              <div class="stat-label">Holders</div>
+              <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.holders))}</div>
+            </div>
+            <div class="stat-cell stat-cell-last-row">
+              <div class="stat-label">Market Cap Rank</div>
+              <div class="stat-val tnum">${escapeHtml(rankText)}</div>
+            </div>`
+                : ""
+            }
+          </div>
+        </section>
+
+        <section class="detail-section" aria-label="Security and attestations">
+          <h2 class="section-heading">Security</h2>
+          <div class="security-grid">
+            <div class="sec-card">
+              ${pegSectionHtml}
+              <div class="sec-list">
+                <div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon(mintAuthRow.icon)}<span>Mint Authority</span></span>
+                  <span class="${mintAuthRow.cls}">${mintAuthRow.value}</span>
+                </div>
+                <div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon(freezeAuthRow.icon)}<span>Freeze Authority</span></span>
+                  <span class="${freezeAuthRow.cls}">${freezeAuthRow.value}</span>
+                </div>
+                <div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon(advisoryRow.icon)}<span>Operator Advisory</span></span>
+                  <span class="${advisoryRow.cls}">${advisoryRow.value}</span>
+                </div>
+                <div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon(liqRow.icon)}<span>Liquidity</span></span>
+                  <span class="${liqRow.cls} tnum">${escapeHtml(liqRow.value)}</span>
+                </div>
+                <div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon(holdersRow.icon)}<span>Holders</span></span>
+                  <span class="${holdersRow.cls} tnum">${escapeHtml(holdersRow.value)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sec-card">
+              <div class="gauge-card-title">Structural &amp; Trust Score</div>
+              <div class="gauge-wrap">${gauge.svgHtml}</div>
+              <div class="attest-list">
+                ${attestationRowsHtml}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="detail-section" aria-label="Token metadata and lists">
+          <h2 class="section-heading">Token Metadata &amp; Lists</h2>
+          <div class="meta-card">
+            <div class="meta-row">
+              <div class="meta-key">Mint Address</div>
+              <div class="meta-val">
+                <button type="button" class="mint-copy" data-copy-mint="${safeMint}" aria-label="Copy full mint address">
+                  <span>${safeMint}</span>
+                  <span class="copy-label">Copy</span>
+                </button>
+              </div>
+            </div>
+            <div class="meta-row">
+              <div class="meta-key">Token Program</div>
+              <div class="meta-val">${escapeHtml(programLabel)}</div>
+            </div>
+            <div class="meta-row">
+              <div class="meta-key">Decimals</div>
+              <div class="meta-val tnum">${token.decimals !== null ? escapeHtml(String(token.decimals)) : "&mdash;"}</div>
+            </div>
+            <div class="meta-row">
+              <div class="meta-key">CoinGecko ID</div>
+              <div class="meta-val meta-mono">${token.coingeckoId ? escapeHtml(token.coingeckoId) : "&mdash;"}</div>
+            </div>
+            <div class="meta-row">
+              <div class="meta-key">Curated Lists</div>
+              <div class="meta-val"><div class="meta-pills">${listPillsHtml}</div></div>
+            </div>
+            <div class="meta-row">
+              <div class="meta-key">Pennysia Notes</div>
+              <div class="meta-val">${notesHtml}${overrideTag ? `<div>${overrideTag}</div>` : ""}</div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <aside class="detail-aside" aria-label="Trade and token overview">
+        <div class="side-card">
+          <div class="side-tabs" role="tablist" aria-label="Venue view">
+            <button type="button" class="side-tab is-active" data-side-tab="trade" role="tab" aria-selected="true">Trade</button>
+            <button type="button" class="side-tab" data-side-tab="inspect" role="tab" aria-selected="false">Inspect</button>
+          </div>
+
+          <div id="side-panel-trade" role="tabpanel">
+            <div class="venue-list">
+              <a class="venue-item" href="${tradeHref}" target="_blank" rel="noopener noreferrer">
+                <span class="venue-left">
+                  <span class="venue-num">1</span>
+                  <span>
+                    <div class="venue-name">Pennysia Prime Broker</div>
+                    <div class="venue-sub">Trade $${safeSymbol}</div>
+                  </span>
+                </span>
+                <span class="venue-arrow" aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="venue-item" href="${solscanHref}" target="_blank" rel="noopener noreferrer">
+                <span class="venue-left">
+                  <span class="venue-num">2</span>
+                  <span>
+                    <div class="venue-name">Solscan</div>
+                    <div class="venue-sub">Mint account</div>
+                  </span>
+                </span>
+                <span class="venue-arrow" aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="venue-item" href="${birdeyeHref}" target="_blank" rel="noopener noreferrer">
+                <span class="venue-left">
+                  <span class="venue-num">3</span>
+                  <span>
+                    <div class="venue-name">Birdeye</div>
+                    <div class="venue-sub">On-chain analytics</div>
+                  </span>
+                </span>
+                <span class="venue-arrow" aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="venue-item" href="${dexScreenerHref}" target="_blank" rel="noopener noreferrer">
+                <span class="venue-left">
+                  <span class="venue-num">4</span>
+                  <span>
+                    <div class="venue-name">DexScreener</div>
+                    <div class="venue-sub">DEX pools</div>
+                  </span>
+                </span>
+                <span class="venue-arrow" aria-hidden="true">&#8599;</span>
+              </a>
+            </div>
+            <a class="side-primary-cta" href="${tradeHref}" target="_blank" rel="noopener noreferrer">Trade $${safeSymbol} on Pennysia <span aria-hidden="true">&#8599;</span></a>
+          </div>
+
+          <div id="side-panel-inspect" role="tabpanel" hidden>
+            <div class="inspect-list">
+              <div class="inspect-row">
+                <span class="inspect-label">Canonical Solana Mint</span>
+                <span class="inspect-code">${safeMint}</span>
+              </div>
+              <div class="inspect-row">
+                <span class="inspect-label">Program ID (${escapeHtml(programLabel)})</span>
+                <span class="inspect-code">${escapeHtml(programIdStr)}</span>
+              </div>
+              <div class="inspect-row">
+                <span class="inspect-label">Holders Explorer</span>
+                <a class="venue-item" href="${solscanHoldersHref}" target="_blank" rel="noopener noreferrer">
+                  <span class="venue-name">Inspect holders on Solscan</span>
+                  <span class="venue-arrow" aria-hidden="true">&#8599;</span>
+                </a>
+              </div>
+            </div>
+          </div>
         </div>
-      </section>
+
+        <div class="side-card">
+          <h2 class="about-title">About ${safeName}</h2>
+          <p class="about-body">${aboutText}</p>
+        </div>
+      </aside>
     </div>
-
-    <div class="two-col">
-      <section class="panel" aria-label="Curated categories">
-        <h2 class="section-title">Curated Categories</h2>
-        <div class="cat-list">
-          ${categoryCardsHtml}
-        </div>
-      </section>
-
-      <section class="panel" aria-label="Curation notes">
-        <h2 class="section-title">Curation Notes</h2>
-        ${notesMarkup}
-      </section>
-    </div>
-
-    <footer class="footer">
-      <div>Registry updated ${updatedDate}. Always verify the mint address before signing transactions.</div>
-      <div>Market data and token artwork provided by CoinGecko where available. <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">upb.pennysia.com</a></div>
-    </footer>
   </div>
 
+  ${renderSiteFooterHtml(tradeBaseUrl)}
+  ${renderCommandPaletteHtml()}
+
+  <script type="application/json" id="detail-data" nonce="${safeNonce}">${detailClientData}</script>
   <script nonce="${safeNonce}">
     (() => {
+      const dataEl = document.getElementById("detail-data");
+      const detailPayload = dataEl && dataEl.textContent ? JSON.parse(dataEl.textContent) : null;
+      const paletteTokens = detailPayload && Array.isArray(detailPayload.paletteTokens) ? detailPayload.paletteTokens : [];
+      const chartData = detailPayload && detailPayload.chart ? detailPayload.chart : null;
+
+      // Copy-to-clipboard handler
       document.addEventListener("click", (event) => {
         const target = event.target instanceof Element ? event.target.closest("[data-copy-mint]") : null;
         if (!target) return;
@@ -648,6 +1612,7 @@ ${SHARED_THEME_CSS}
         }
       });
 
+      // Avatar error fallback
       const avatars = document.querySelectorAll("[data-avatar] img");
       for (const img of avatars) {
         img.addEventListener("error", () => {
@@ -657,24 +1622,155 @@ ${SHARED_THEME_CSS}
         });
       }
 
-      const themeToggle = document.getElementById("theme-toggle");
-      if (themeToggle) {
-        const root = document.documentElement;
-        const currentTheme = () => {
-          const explicit = root.getAttribute("data-theme");
-          if (explicit === "light" || explicit === "dark") return explicit;
-          return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-        };
-        const syncLabel = () => {
-          themeToggle.textContent = currentTheme() === "dark" ? "Light mode" : "Dark mode";
-        };
-        syncLabel();
-        themeToggle.addEventListener("click", () => {
-          const next = currentTheme() === "dark" ? "light" : "dark";
-          root.setAttribute("data-theme", next);
-          syncLabel();
+      // Sidebar Trade / Inspect segmented tabs
+      const sideTabs = Array.from(document.querySelectorAll("[data-side-tab]"));
+      const tradePanel = document.getElementById("side-panel-trade");
+      const inspectPanel = document.getElementById("side-panel-inspect");
+      for (const btn of sideTabs) {
+        btn.addEventListener("click", () => {
+          const which = btn.getAttribute("data-side-tab");
+          for (const b of sideTabs) {
+            const act = b === btn;
+            b.classList.toggle("is-active", act);
+            b.setAttribute("aria-selected", act ? "true" : "false");
+          }
+          if (tradePanel) tradePanel.hidden = which !== "trade";
+          if (inspectPanel) inspectPanel.hidden = which !== "inspect";
         });
       }
+
+      // Interactive 24H / 7D area chart switch (real sparkline points only)
+      if (chartData) {
+        const rangeBtns = Array.from(document.querySelectorAll("[data-chart-range]"));
+        const linePath = document.getElementById("chart-line-path");
+        const areaPath = document.getElementById("chart-area-path");
+        const refLine = document.getElementById("chart-ref-line");
+        const dot = document.getElementById("chart-dot");
+        const dotHalo = document.getElementById("chart-dot-halo");
+        const stopTop = document.getElementById("chart-grad-stop-top");
+        const stopBot = document.getElementById("chart-grad-stop-bot");
+        const tickTop = document.getElementById("chart-tick-top");
+        const tickMid = document.getElementById("chart-tick-mid");
+        const tickBot = document.getElementById("chart-tick-bot");
+        const deltaEl = document.getElementById("price-delta-display");
+
+        function fmtP(v) {
+          if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
+          if (v === 0) return "$0.00";
+          const a = Math.abs(v);
+          if (a >= 1000) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+          if (a >= 0.01) return "$" + v.toFixed(4);
+          if (a >= 0.0001) return "$" + v.toFixed(6);
+          return "$" + v.toPrecision(3);
+        }
+
+        function fmtDelta(v) {
+          if (typeof v !== "number" || !Number.isFinite(v)) return { text: "\u2014", tone: "flat" };
+          const a = Math.abs(v);
+          const s = a >= 100 ? a.toFixed(1) : a.toFixed(2);
+          if (v > 0) return { text: "\u25b2 " + s + "%", tone: "pos" };
+          if (v < 0) return { text: "\u25bc " + s + "%", tone: "neg" };
+          return { text: "0.00%", tone: "flat" };
+        }
+
+        function updateChart(range) {
+          const pts = range === "24h" ? chartData.day : chartData.full;
+          if (!Array.isArray(pts) || pts.length < 2) return;
+          const pct = range === "24h" ? chartData.change24h : chartData.change7d;
+          const delta = fmtDelta(pct);
+          const tone =
+            delta.tone !== "flat"
+              ? delta.tone
+              : pts[pts.length - 1] > pts[0]
+                ? "pos"
+                : pts[pts.length - 1] < pts[0]
+                  ? "neg"
+                  : "flat";
+
+          const left = 8;
+          const right = 594;
+          const top = 16;
+          const bottom = 204;
+          const plotW = right - left;
+          const plotH = bottom - top;
+
+          let min = pts[0];
+          let max = pts[0];
+          for (const p of pts) {
+            if (p < min) min = p;
+            if (p > max) max = p;
+          }
+          const rawRange = max - min;
+          const padVal = rawRange > 0 ? rawRange * 0.06 : max * 0.01 || 1;
+          const lo = Math.max(0, min - padVal);
+          const hi = max + padVal;
+          const span = hi - lo || 1;
+
+          const lastIdx = pts.length - 1;
+          const parts = [];
+          let firstX = left;
+          let lastX = right;
+          let lastY = bottom;
+          for (let i = 0; i < pts.length; i += 1) {
+            const x = left + (i / lastIdx) * plotW;
+            const y = top + plotH - ((pts[i] - lo) / span) * plotH;
+            parts.push((i === 0 ? "M" : "L") + x.toFixed(1) + "," + y.toFixed(1));
+            if (i === 0) firstX = x;
+            lastX = x;
+            lastY = y;
+          }
+
+          const lineD = parts.join(" ");
+          const areaD = lineD + " L" + lastX.toFixed(1) + "," + bottom + " L" + firstX.toFixed(1) + "," + bottom + " Z";
+          const stroke = tone === "pos" ? "#00884c" : tone === "neg" ? "#9f0712" : "#2d2d2d";
+          const grad = tone === "pos" ? "#00a544" : tone === "neg" ? "#e11d48" : "#67656f";
+
+          if (linePath) {
+            linePath.setAttribute("d", lineD);
+            linePath.setAttribute("stroke", stroke);
+          }
+          if (areaPath) areaPath.setAttribute("d", areaD);
+          if (refLine) {
+            refLine.setAttribute("y1", lastY.toFixed(1));
+            refLine.setAttribute("y2", lastY.toFixed(1));
+          }
+          if (dot) {
+            dot.setAttribute("cx", lastX.toFixed(1));
+            dot.setAttribute("cy", lastY.toFixed(1));
+            dot.setAttribute("fill", stroke);
+          }
+          if (dotHalo) {
+            dotHalo.setAttribute("cx", lastX.toFixed(1));
+            dotHalo.setAttribute("cy", lastY.toFixed(1));
+            dotHalo.setAttribute("fill", stroke);
+          }
+          if (stopTop) stopTop.setAttribute("stop-color", grad);
+          if (stopBot) stopBot.setAttribute("stop-color", grad);
+          if (tickTop) tickTop.textContent = fmtP(max);
+          if (tickMid) tickMid.textContent = fmtP((max + min) / 2);
+          if (tickBot) tickBot.textContent = fmtP(min);
+          if (deltaEl) {
+            deltaEl.textContent = delta.text;
+            deltaEl.className = "price-delta tnum tone-" + delta.tone;
+          }
+        }
+
+        for (const btn of rangeBtns) {
+          btn.addEventListener("click", () => {
+            const r = btn.getAttribute("data-chart-range") || "7d";
+            for (const b of rangeBtns) {
+              const act = b === btn;
+              b.classList.toggle("is-active", act);
+              b.setAttribute("aria-pressed", act ? "true" : "false");
+            }
+            updateChart(r);
+          });
+        }
+      }
+
+${COMMAND_PALETTE_CLIENT_JS}
+      initCommandPalette(paletteTokens);
     })();
   </script>
 </body>
@@ -686,68 +1782,73 @@ export function renderTokenNotFoundHtml(
 ): string {
   const safeNonce = escapeHtml(input.nonce);
   const tradeBaseUrl = resolveUpbAppUrl(input.upbAppUrl);
-  const safeTradeBaseUrl = escapeHtml(tradeBaseUrl);
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Token Not Found — Pennysia Token Directory</title>
-  <meta name="color-scheme" content="dark light" />
+  <title>Token Not Found — Pennysia Tokens</title>
+  <meta name="color-scheme" content="light" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
-    .shell { max-width: 960px; }
     .not-found {
-      margin: 64px auto;
-      max-width: 520px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 32px 28px;
+      margin: 72px auto 88px;
+      max-width: 480px;
+      border: 1px solid var(--border-light);
+      border-radius: 16px;
+      background: #ffffff;
+      padding: 36px 28px;
       text-align: center;
     }
     .not-found-code {
       font-family: var(--font-mono);
       font-size: 12px;
-      color: var(--text-muted);
+      color: var(--text-low);
       letter-spacing: 0.08em;
       text-transform: uppercase;
     }
     .not-found h1 {
-      margin: 8px 0 10px;
+      margin: 10px 0 8px;
       font-size: 24px;
+      font-weight: 600;
       letter-spacing: -0.02em;
+      color: var(--text-extra-high);
     }
     .not-found p {
-      margin: 0 0 22px;
-      color: var(--text-secondary);
+      margin: 0 0 24px;
+      color: var(--text-medium);
       font-size: 14px;
     }
+    .back-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 18px;
+      border-radius: 9999px;
+      background: var(--text-extra-high);
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .back-pill:hover { opacity: 0.86; }
   </style>
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
-      <a class="brand" href="/">
-        <span class="brand-mark" aria-hidden="true">P</span>
-        <span>
-          <span class="brand-title">Pennysia Tokens</span>
-          <span class="brand-sub">Solana Asset Directory</span>
-        </span>
-      </a>
-      <div class="topbar-actions">
-        <a class="btn-ghost" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Open Prime Broker &rarr;</a>
-      </div>
-    </header>
+  ${renderStickyHeaderHtml(tradeBaseUrl, { showSearch: false })}
 
+  <div class="page-shell">
     <main class="not-found">
       <div class="not-found-code">404 &middot; Not Found</div>
       <h1>Token Not Found</h1>
       <p>This Solana mint is not listed in the Pennysia Token Directory or is unavailable.</p>
-      <a class="btn-primary" href="/">&larr; Back to Directory</a>
+      <a class="back-pill" href="/">&larr; Back to Tokens</a>
     </main>
   </div>
+
+  ${renderSiteFooterHtml(tradeBaseUrl)}
 </body>
 </html>`;
 }

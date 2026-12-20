@@ -111,6 +111,7 @@ export interface TokenMarket {
   maxSupply: number | null;
   liquidityUsd: number | null;
   holders: number | null;
+  sparkline7d?: readonly number[] | null;
 }
 
 export interface RegistryToken {
@@ -333,6 +334,7 @@ export function emptyTokenMarket(): TokenMarket {
     maxSupply: null,
     liquidityUsd: null,
     holders: null,
+    sparkline7d: null,
   };
 }
 

@@ -10,6 +10,7 @@ import {
   clearCoinGeckoCache,
   COINGECKO_PRO_BASE_URL,
   COINGECKO_PUBLIC_BASE_URL,
+  compactSparkline7d,
   fetchCoinGeckoSource,
   resolveCoinGeckoEndpoint,
 } from "./sources/coingecko.js";
@@ -318,6 +319,9 @@ function createMultiSourceFixtureFetch(
           circulating_supply: 140_000_000_000,
           total_supply: 140_000_000_000,
           max_supply: null,
+          sparkline_in_7d: {
+            price: Array.from({ length: 40 }, (_, i) => 0.9998 + (i % 5) * 0.0001),
+          },
         },
         {
           id: "solana",
@@ -335,6 +339,9 @@ function createMultiSourceFixtureFetch(
           circulating_supply: 480_000_000,
           total_supply: 590_000_000,
           max_supply: null,
+          sparkline_in_7d: {
+            price: Array.from({ length: 168 }, (_, i) => 165.0 + i * 0.128),
+          },
         },
         {
           id: "usd-coin",
@@ -352,6 +359,9 @@ function createMultiSourceFixtureFetch(
           circulating_supply: 58_000_000_000,
           total_supply: 58_000_000_000,
           max_supply: null,
+          sparkline_in_7d: {
+            price: Array.from({ length: 36 }, () => 0.9999),
+          },
         },
         {
           id: "jupiter-exchange-solana",
@@ -651,15 +661,37 @@ describe("upstream source fetchers & fail-closed behavior", () => {
       mode: "public",
     });
 
+    const cgCalls: Array<{ url: string; headers: Headers }> = [];
     const data = await fetchCoinGeckoSource({
       apiKey: TEST_CG_KEY,
       plan: "demo",
-      fetchImpl: createMultiSourceFixtureFetch(),
+      fetchImpl: createMultiSourceFixtureFetch(cgCalls),
     });
+    expect(
+      cgCalls.some(
+        (c) =>
+          c.url.includes("/coins/markets") && c.url.includes("sparkline=true"),
+      ),
+    ).toBe(true);
     expect(data.byMint.get(SOL_MINT)?.priceUsd).toBe(186.42);
     expect(data.byMint.get(SOL_MINT)?.marketCapRank).toBe(5);
     expect(data.byMint.get(USDC_MINT)?.marketCapUsd).toBe(58_000_000_000);
     expect(data.byMint.get(CG_ONLY_MINT)?.symbol).toBe("CGONLY");
+
+    // Real sparkline downsampling: 168 points -> 36 points preserving endpoints; missing -> null
+    const solSpark = data.byMint.get(SOL_MINT)?.sparkline7d ?? null;
+    expect(solSpark).not.toBeNull();
+    expect(solSpark?.length).toBe(36);
+    expect(solSpark?.[0]).toBeCloseTo(165.0, 6);
+    expect(solSpark?.[35]).toBeCloseTo(165.0 + 167 * 0.128, 6);
+    expect(data.byMint.get(CG_ONLY_MINT)?.sparkline7d).toBeNull();
+
+    // Fail-closed sparkline parser: never synthesizes missing or 1-point arrays
+    expect(compactSparkline7d(undefined)).toBeNull();
+    expect(compactSparkline7d({ price: [] })).toBeNull();
+    expect(compactSparkline7d({ price: [1.23] })).toBeNull();
+    expect(compactSparkline7d({ price: [0, -5, Number.NaN] })).toBeNull();
+    expect(compactSparkline7d({ price: [10, 11, 12] })).toEqual([10, 11, 12]);
 
     // 429 fails closed silently to empty maps
     const rateLimited = await fetchCoinGeckoSource({
@@ -1062,7 +1094,7 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
 });
 
 describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", () => {
-  it("renders GET / with strict rotating nonce CSP, KPIs, pagination, links to /token/:mint, and zero secret leaks", async () => {
+  it("renders GET / with Swiss-minimalist tokens.xyz layout, rotating nonce CSP, sparklines, Command+K palette, and zero inline styles/secrets", async () => {
     const env = makeEnv({ TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY });
     const fixtureFetch = createMultiSourceFixtureFetch();
 
@@ -1096,13 +1128,35 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     const html = await res1.text();
     expect(html).toContain(`<script nonce="${nonce1}">`);
     expect(html).toContain(`<style nonce="${nonce1}">`);
-    expect(html).toContain("Total Tokens");
-    expect(html).toContain("Active Sources");
-    expect(html).toContain(`href="/token/${SOL_MINT}"`);
-    expect(html).toContain("https://upb.pennysia.com/t/SOL");
-    expect(html).toContain("Show more (24 remaining)");
-    expect(html).toContain("Market Cap");
+
+    // Strict CSP DOM hygiene: ZERO inline style="" attributes and ZERO on* event attributes
+    const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(htmlWithoutScripts).not.toMatch(/\sstyle\s*=/i);
+    expect(htmlWithoutScripts).not.toMatch(/\son[a-z]+\s*=/i);
+
+    // Swiss-minimalist header, hero, ⌘K palette, 3 double-framed highlight cards, tabs, table & footer
+    expect(html).toContain("Pennysia Tokens");
+    expect(html).toContain("Find tokens...");
+    expect(html).toContain("Trade on Pennysia");
+    expect(html).not.toContain("Assets API");
+    expect(html).toContain("<h1>Tokens on Solana</h1>");
+    expect(html).toContain('id="cmd-palette"');
+    expect(html).toContain("Featured Asset");
+    expect(html).toContain("Highest Volume (24H)");
+    expect(html).toContain("Biggest Gainer (24H)");
+    expect(html).toContain("ETFs &amp; Stocks");
+    expect(html).toContain("AI &amp; DePIN");
+    expect(html).toContain("Verified only");
+    expect(html).toContain("74 tokens · 4 sources");
+    expect(html).toContain("Token Name");
+    expect(html).toContain("Last 24h");
     expect(html).toContain("24h Volume");
+    expect(html).toContain("Liquidity / MCap");
+    expect(html).toContain(`href="/token/${SOL_MINT}"`);
+    expect(html).toContain("row-spark-svg");
+    expect(html).toContain("Show 24 more");
+    expect(html).toContain("Managed by");
+    expect(html).toContain("PENNYSIA");
 
     // Zero leaked secrets or private routes
     expect(html).not.toContain(TEST_API_KEY);
@@ -1111,7 +1165,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).not.toContain("/private/v1/");
   });
 
-  it("renders GET /token/:mint with full market/supply, risk signals, attestation matrix, and strict CSP", async () => {
+  it("renders GET /token/:mint with area chart, 4-col Stats, Security gauge & attestations, sticky Trade/Inspect card, and strict CSP", async () => {
     const env = makeEnv({
       TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY,
       COINGECKO_API_KEY: TEST_CG_KEY,
@@ -1142,31 +1196,51 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(csp1).toContain("connect-src 'none'");
 
     const html = await res1.text();
-    expect(html).toContain("<h1>SOL</h1>");
-    expect(html).toContain("Solana");
+    const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(htmlWithoutScripts).not.toMatch(/\sstyle\s*=/i);
+    expect(htmlWithoutScripts).not.toMatch(/\son[a-z]+\s*=/i);
+
+    // Breadcrumbs, identity header, pills
+    expect(html).toContain("<h1>Solana</h1>");
+    expect(html).toContain("$SOL");
+    expect(html).toContain("So11...1112");
     expect(html).toContain(SOL_MINT);
+    expect(html).toContain("4 SOURCES");
     expect(html).toContain(`https://solscan.io/token/${SOL_MINT}`);
     expect(html).toContain("https://upb.pennysia.com/t/SOL");
-    expect(html).toContain("Back to Directory");
+    expect(html).toContain(`https://birdeye.so/token/${SOL_MINT}?chain=solana`);
+    expect(html).toContain(`https://dexscreener.com/solana/${SOL_MINT}`);
+    expect(html).toContain('id="cmd-palette"');
 
-    // Market & supply metrics (including "—" for null maxSupply, never synthesized 0)
+    // Real SVG area chart with 24H / 7D switch
+    expect(html).toContain('id="detail-chart-svg"');
+    expect(html).toContain('data-chart-range="24h"');
+    expect(html).toContain('data-chart-range="7d"');
+    expect(html).not.toContain("Live chart history unavailable for this mint");
+
+    // 4-column Stats section
     expect(html).toContain("$186.42");
-    expect(html).toContain("+5.24%");
+    expect(html).toContain("▲ 5.24%");
     expect(html).toContain("$89.50B");
-    expect(html).toContain("Rank #5");
-    expect(html).toContain("Max Supply");
-    expect(html).toContain(">—<");
+    expect(html).toContain("#5");
+    expect(html).toContain("Circulating Supply");
+    expect(html).toContain("Total Supply");
 
-    // Risk & Attestation Matrix
+    // Security 2-card section (checklist + semi-circular SVG gauge + 4-source attestations)
     expect(html).toContain("Mint Authority");
     expect(html).toContain("Freeze Authority");
     expect(html).toContain("Revoked");
     expect(html).toContain("Operator Advisory");
-    expect(html).toContain("98.5 / 100");
+    expect(html).toContain("Clear");
+    expect(html).toContain("Structural &amp; Trust Score");
+    expect(html).toContain("98.5");
+    expect(html).toContain("Established");
     expect(html).toContain("Pennysia Curated");
     expect(html).toContain("Solana Foundation (tokens.xyz)");
     expect(html).toContain("Jupiter Verified");
     expect(html).toContain("CoinGecko");
+    expect(html).toContain("About Solana");
+    expect(html).not.toContain('<div class="caution-banner"');
 
     // Zero secrets or private endpoints
     expect(html).not.toContain(TEST_API_KEY);
@@ -1174,6 +1248,44 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).not.toContain(TEST_TXYZ_KEY);
     expect(html).not.toContain(TEST_CG_KEY);
     expect(html).not.toContain("/private/v1/");
+  });
+
+  it("renders stablecoin Peg Status, Caution Banner for flagged/depegged tokens, and fail-closed empty chart when sparkline is null", async () => {
+    const env = makeEnv({
+      TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY,
+      COINGECKO_API_KEY: TEST_CG_KEY,
+    });
+    const fixtureFetch = createMultiSourceFixtureFetch();
+
+    // 1. USDC (on peg at $0.9999) -> shows Peg Status "On peg", no caution banner
+    const usdcRes = await handleRequest(
+      new Request(`https://tokens.pennysia.com/token/${USDC_MINT}`),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+    expect(usdcRes.status).toBe(200);
+    const usdcHtml = await usdcRes.text();
+    expect(usdcHtml).toContain("Peg Status");
+    expect(usdcHtml).toContain("Live depeg monitor");
+    expect(usdcHtml).toContain("On peg");
+    expect(usdcHtml).toContain("vs $1.00 peg");
+    expect(usdcHtml).not.toContain('<div class="caution-banner"');
+
+    // 2. TXYZ_FLAGGED_MINT (flagged advisory + stablecoin at $0.91 -> 9.00% off peg + no sparkline + unscored)
+    const flaggedRes = await handleRequest(
+      new Request(`https://tokens.pennysia.com/token/${TXYZ_FLAGGED_MINT}`),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+    expect(flaggedRes.status).toBe(200);
+    const flaggedHtml = await flaggedRes.text();
+    expect(flaggedHtml).toContain('<div class="caution-banner"');
+    expect(flaggedHtml).toContain("operator advisory flag");
+    expect(flaggedHtml).toContain("9.00% off $1.00 peg");
+    expect(flaggedHtml).toContain("Warning");
+    expect(flaggedHtml).toContain("Live chart history unavailable for this mint");
+    expect(flaggedHtml).toContain("Unscored");
+    expect(flaggedHtml).not.toContain('id="detail-chart-svg"');
   });
 
   it("returns clean 404 HTML page with strict CSP on invalid or unknown /token/:mint", async () => {
@@ -1195,7 +1307,9 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
       expect(csp).not.toContain("unsafe-inline");
       const html = await res.text();
       expect(html).toContain("Token Not Found");
-      expect(html).toContain("Back to Directory");
+      expect(html).toContain("Back to Tokens");
+      expect(html).not.toMatch(/\sstyle\s*=/i);
+      expect(html).not.toMatch(/\son[a-z]+\s*=/i);
     }
   });
 
