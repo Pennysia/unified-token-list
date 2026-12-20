@@ -3,6 +3,7 @@ import {
   clearCoinGeckoCache,
   type CoinGeckoMarketRecord,
   type CoinGeckoSourceData,
+  enrichCoinGeckoMarketsByIds,
   fetchCoinGeckoSource,
 } from "./sources/coingecko.js";
 import { clearSolanaPoolsCache } from "./sources/geckoterminal.js";
@@ -430,21 +431,48 @@ export function buildRegistrySnapshot(
       status = "listed";
     }
 
-    // Curated list memberships (map Jupiter verified tags cleanly)
+    // Curated list memberships (map all Jupiter verified category tags cleanly)
     const jupLists: CuratedListId[] = [];
+    let jupExcluded = false;
     if (jup) {
       const lowerTags = new Set(jup.tags.map((t) => t.toLowerCase()));
-      if (lowerTags.has("lst")) jupLists.push("lsts");
+      if (
+        lowerTags.has("deprecated") ||
+        lowerTags.has("duplicate") ||
+        lowerTags.has("internal")
+      ) {
+        jupExcluded = true;
+      }
+      if (lowerTags.has("major")) jupLists.push("majors");
+      if (lowerTags.has("stable")) jupLists.push("stablecoins");
+      if (lowerTags.has("lst") || lowerTags.has("original-lst")) {
+        jupLists.push("lsts");
+      }
+      if (lowerTags.has("defi") || lowerTags.has("jup-lend-earn")) {
+        jupLists.push("defi");
+      }
+      if (lowerTags.has("rwa") || lowerTags.has("commodities")) {
+        jupLists.push("rwas");
+      }
       if (
         lowerTags.has("xstocks") ||
         lowerTags.has("stocks") ||
-        lowerTags.has("equities")
+        lowerTags.has("equities") ||
+        lowerTags.has("ondo") ||
+        lowerTags.has("backpack") ||
+        lowerTags.has("pre-ipo") ||
+        lowerTags.has("prestocks")
       ) {
         jupLists.push("stocks");
       }
-      if (lowerTags.has("rwa")) jupLists.push("rwas");
-      if (lowerTags.has("stable")) jupLists.push("stablecoins");
+      if (lowerTags.has("meme")) jupLists.push("memes");
     }
+
+    const isCoreCurated = Boolean(override || seedItem);
+    if (!isCoreCurated && jupExcluded) {
+      continue;
+    }
+
     const lists: CuratedListId[] = override?.lists
       ? [...override.lists]
       : mergeCuratedLists(
@@ -477,6 +505,7 @@ export function buildRegistrySnapshot(
         : (seedItem?.coingeckoId ??
           cg?.coingeckoId ??
           txyz?.coingeckoId ??
+          coingecko?.mintToId?.get(mint) ??
           null);
 
     const website =
@@ -548,18 +577,44 @@ export function buildRegistrySnapshot(
       volume24hUsd:
         cg?.volume24hUsd ?? txyz?.volume24hUsd ?? safeJupVol24 ?? null,
       circulatingSupply:
-        cg?.circulatingSupply ?? jup?.circulatingSupply ?? null,
-      totalSupply: cg?.totalSupply ?? jup?.totalSupply ?? null,
+        cg?.circulatingSupply ??
+        jup?.circulatingSupply ??
+        txyz?.circulatingSupply ??
+        null,
+      totalSupply:
+        cg?.totalSupply ?? jup?.totalSupply ?? txyz?.totalSupply ?? null,
       maxSupply: cg?.maxSupply ?? null,
       liquidityUsd: safeJupLiq ?? txyz?.liquidityUsd ?? null,
-      holders: jup?.holders ?? null,
-      volume1hUsd: safeJupVol1h,
-      trades1h: jup?.trades1h ?? null,
-      traders1h: jup?.traders1h ?? null,
-      trades24h: jup?.trades24h ?? null,
-      traders24h: jup?.traders24h ?? null,
+      holders: jup?.holders ?? txyz?.holders ?? null,
+      volume1hUsd: safeJupVol1h ?? txyz?.volume1hUsd ?? null,
+      trades1h: jup?.trades1h ?? txyz?.trades1h ?? null,
+      traders1h: jup?.traders1h ?? txyz?.traders1h ?? null,
+      trades24h: jup?.trades24h ?? txyz?.trades24h ?? null,
+      traders24h: jup?.traders24h ?? txyz?.traders24h ?? null,
       sparkline7d: cg?.sparkline7d ?? null,
     };
+
+    // Active Curated Quality Gate:
+    // Always keep 100% of Pennysia Curated (data/curated.json) & KV overrides.
+    // For external tokens (tokens.xyz / Jupiter Verified), exclude dormant/abandoned
+    // zero-price shells (e.g. ~1,500 unpriced xStock/legacy mints with no market data)
+    // and logo-less / illiquid legacy Jupiter-only shells so every listed asset in the
+    // curated registry is active, priced, and trustworthy.
+    if (!isCoreCurated) {
+      if (market.priceUsd === null) {
+        continue;
+      }
+      if (!txyz) {
+        const hasLogo = logoUrl !== null;
+        const hasActivity =
+          (market.liquidityUsd !== null && market.liquidityUsd >= 1_000) ||
+          (market.volume24hUsd !== null && market.volume24hUsd >= 500) ||
+          (market.marketCapUsd !== null && market.marketCapUsd >= 50_000);
+        if (!hasLogo || !hasActivity) {
+          continue;
+        }
+      }
+    }
 
     const twitter = jup?.twitter ?? null;
     const telegram = jup?.telegram ?? null;
@@ -802,6 +857,50 @@ async function buildLiveRegistrySnapshot(
       bypassCache: options.bypassCache,
     }),
   ]);
+
+  // Stage-2 CoinGecko ID batch enrichment: fetch live market stats & 84-pt 7D sparklines
+  // for all curated/tokens.xyz/active Jupiter tokens with a known CoinGecko ID outside
+  // `category=solana-ecosystem` (e.g. WBTC, ETH, dSOL, WYLDS, WM, xStocks, Backpack, Ondo).
+  if (coingecko.byId.size > 0 || (coingecko.mintToId?.size ?? 0) > 0) {
+    const prioritizedIds: string[] = [];
+    const seenIds = new Set<string>();
+    const pushId = (id: string | null | undefined) => {
+      if (!id || seenIds.has(id) || coingecko.byId.has(id)) return;
+      seenIds.add(id);
+      prioritizedIds.push(id);
+    };
+
+    // Priority 1: Pennysia Curated seed (98 core tokens) & KV overrides
+    for (const ov of overrides) pushId(ov.coingeckoId);
+    for (const s of CURATED_SEED_CACHE) {
+      pushId(s.coingeckoId ?? coingecko.mintToId?.get(s.mint));
+    }
+    // Priority 2: Solana Foundation tokens.xyz curated tokens
+    for (const t of tokensXyz.values()) {
+      pushId(t.coingeckoId ?? coingecko.mintToId?.get(t.mint));
+    }
+    // Priority 3: Top active Jupiter Verified tokens sorted by liquidity/volume desc
+    const activeJup = Array.from(jupiter.values())
+      .filter((j) => j.priceUsd !== null)
+      .sort(
+        (a, b) =>
+          (b.liquidityUsd ?? 0) +
+          (b.volume24hUsd ?? 0) -
+          ((a.liquidityUsd ?? 0) + (a.volume24hUsd ?? 0)),
+      );
+    for (const j of activeJup) {
+      pushId(coingecko.mintToId?.get(j.mint));
+    }
+
+    if (prioritizedIds.length > 0) {
+      await enrichCoinGeckoMarketsByIds(coingecko, prioritizedIds, {
+        apiKey: env.COINGECKO_API_KEY,
+        plan: env.COINGECKO_PLAN,
+        fetchImpl: options.fetchImpl,
+        nowMs,
+      });
+    }
+  }
 
   return buildRegistrySnapshot({
     overrides,

@@ -1128,10 +1128,11 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
     expect(snapshot.verifiedMints).not.toContain(SOL_MINT);
   });
 
-  it("sanitizes spoofed Jupiter volume/liquidity, inflated xStock mcap, and parses active authority addresses", async () => {
+  it("sanitizes spoofed Jupiter volume/liquidity, inflated xStock mcap, active authorities, and prunes dormant/deprecated Jupiter shells", async () => {
     const spoofMint = LIVE_NEW_MINT;
     const xstockMint = TXYZ_STOCK_MINT;
     const usdcLikeMint = JUP_ONLY_MINT;
+    const deadShellMint = WRAPPED_RANK1_MINT;
 
     const jup = await fetchJupiterVerifiedSource({
       fetchImpl: async () =>
@@ -1142,6 +1143,9 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
             name: "Regulated USD",
             decimals: 6,
             tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            icon: "https://cdn.example.com/regusd.png",
+            usdPrice: 1.0,
+            liquidity: 25_000_000,
             mintAuthority: "BJE5MMbqXjVwjAF7oxwPYXnTXDyspzZyt4vwenNw5ruG",
             freezeAuthority: "7dGbd2QZcCKcTndnHcTL8q7SMVXAkp688NTQYwrRCrar",
             audit: { topHoldersPercentage: 25.9 },
@@ -1160,6 +1164,7 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
             name: "Spoofed Pool Coin",
             decimals: 6,
             tokenProgram: TOKEN_2022_PROGRAM_ID,
+            icon: "https://cdn.example.com/spoof.png",
             usdPrice: 0.001,
             mcap: 627_000,
             fdv: 627_000,
@@ -1176,11 +1181,20 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
             name: "Marathon Petroleum xStock",
             decimals: 8,
             tokenProgram: TOKEN_2022_PROGRAM_ID,
+            icon: "https://cdn.example.com/mpcx.png",
             usdPrice: 150,
             mcap: 109_000_000_000,
             fdv: 109_000_000_000,
-            liquidity: 0,
+            liquidity: 120_000,
             tags: ["verified", "xstocks", "stocks", "rwa"],
+          },
+          {
+            id: deadShellMint,
+            symbol: "DEADx",
+            name: "Unpriced Dormant Shell",
+            decimals: 8,
+            tokenProgram: TOKEN_2022_PROGRAM_ID,
+            tags: ["verified", "xstocks", "stocks"],
           },
         ]),
     });
@@ -1203,6 +1217,11 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
     expect(xstock?.lists).toContain("stocks");
     expect(xstock?.market.marketCapUsd).toBeNull();
     expect(xstock?.market.fdvUsd).toBeNull();
+
+    // Dormant unpriced Jupiter-only shell is pruned from the curated directory
+    expect(
+      snapshot.tokens.find((t) => t.mint === deadShellMint),
+    ).toBeUndefined();
   });
 });
 

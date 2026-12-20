@@ -12,6 +12,7 @@ import {
   isRecord,
   positiveIntOrNull,
   positiveNumberOrNull,
+  runWithConcurrency,
   trimmedStringOrNull,
 } from "./fetch-utils.js";
 
@@ -54,6 +55,10 @@ export interface CoinGeckoMarketRecord {
 export interface CoinGeckoSourceData {
   byMint: Map<string, CoinGeckoMarketRecord>;
   byId: Map<string, CoinGeckoMarketRecord>;
+  /** In-memory Solana platform mint -> coingeckoId map from /coins/list?include_platform=true */
+  mintToId?: Map<string, string>;
+  /** In-memory coingeckoId -> Solana platform mint map */
+  idToMint?: Map<string, string>;
 }
 
 export interface FetchCoinGeckoOptions {
@@ -229,6 +234,48 @@ function emptyCoinGeckoData(): CoinGeckoSourceData {
   return {
     byMint: new Map(),
     byId: new Map(),
+    mintToId: new Map(),
+    idToMint: new Map(),
+  };
+}
+
+function parseCoinGeckoMarketItem(
+  item: unknown,
+  idToMint: ReadonlyMap<string, string>,
+): CoinGeckoMarketRecord | null {
+  if (!isRecord(item)) return null;
+  if (!isValidCoingeckoId(item.id)) return null;
+
+  const rawSymbol = trimmedStringOrNull(item.symbol, 32);
+  const name = trimmedStringOrNull(item.name, 120);
+  if (!rawSymbol || !name) return null;
+
+  const mint = idToMint.get(item.id) ?? null;
+
+  return {
+    coingeckoId: item.id,
+    mint,
+    symbol: rawSymbol.toUpperCase(),
+    name,
+    logoUrl: isSafeHttpsUrl(item.image) ? item.image : null,
+    priceUsd: positiveNumberOrNull(item.current_price),
+    change1hPct: finiteNumberOrNull(
+      item.price_change_percentage_1h_in_currency,
+    ),
+    change24hPct:
+      finiteNumberOrNull(item.price_change_percentage_24h_in_currency) ??
+      finiteNumberOrNull(item.price_change_percentage_24h),
+    change7dPct: finiteNumberOrNull(
+      item.price_change_percentage_7d_in_currency,
+    ),
+    marketCapUsd: positiveNumberOrNull(item.market_cap),
+    fdvUsd: positiveNumberOrNull(item.fully_diluted_valuation),
+    marketCapRank: positiveIntOrNull(item.market_cap_rank),
+    volume24hUsd: positiveNumberOrNull(item.total_volume),
+    circulatingSupply: positiveNumberOrNull(item.circulating_supply),
+    totalSupply: positiveNumberOrNull(item.total_supply),
+    maxSupply: positiveNumberOrNull(item.max_supply),
+    sparkline7d: compactSparkline7d(item.sparkline_in_7d),
   };
 }
 
@@ -294,9 +341,11 @@ async function fetchCoinGeckoUncached(
     fetchJsonWithTimeout(marketPage2Url, { headers, timeoutMs, fetchImpl }),
   ]);
 
-  // Extract coingeckoId -> Solana mint mapping from coins/list?include_platform=true
+  // Extract coingeckoId <-> Solana mint mapping from coins/list?include_platform=true
   const idToMint = new Map<string, string>();
+  const mintToId = new Map<string, string>();
   idToMint.set("solana", SOL_NATIVE_MINT);
+  mintToId.set(SOL_NATIVE_MINT, "solana");
 
   if (Array.isArray(listPayload)) {
     for (const item of listPayload) {
@@ -308,6 +357,9 @@ async function fetchCoinGeckoUncached(
         const cleaned = solAddress.trim();
         if (isValidSolanaMint(cleaned)) {
           idToMint.set(item.id, cleaned);
+          if (!mintToId.has(cleaned)) {
+            mintToId.set(cleaned, item.id);
+          }
         }
       }
     }
@@ -322,50 +374,93 @@ async function fetchCoinGeckoUncached(
   ];
 
   for (const item of marketItems) {
-    if (!isRecord(item)) continue;
-    if (!isValidCoingeckoId(item.id)) continue;
-
-    const rawSymbol = trimmedStringOrNull(item.symbol, 32);
-    const name = trimmedStringOrNull(item.name, 120);
-    if (!rawSymbol || !name) continue;
-
-    const mint = idToMint.get(item.id) ?? null;
-
-    const record: CoinGeckoMarketRecord = {
-      coingeckoId: item.id,
-      mint,
-      symbol: rawSymbol.toUpperCase(),
-      name,
-      logoUrl: isSafeHttpsUrl(item.image) ? item.image : null,
-      priceUsd: positiveNumberOrNull(item.current_price),
-      change1hPct: finiteNumberOrNull(
-        item.price_change_percentage_1h_in_currency,
-      ),
-      change24hPct:
-        finiteNumberOrNull(item.price_change_percentage_24h_in_currency) ??
-        finiteNumberOrNull(item.price_change_percentage_24h),
-      change7dPct: finiteNumberOrNull(
-        item.price_change_percentage_7d_in_currency,
-      ),
-      marketCapUsd: positiveNumberOrNull(item.market_cap),
-      fdvUsd: positiveNumberOrNull(item.fully_diluted_valuation),
-      marketCapRank: positiveIntOrNull(item.market_cap_rank),
-      volume24hUsd: positiveNumberOrNull(item.total_volume),
-      circulatingSupply: positiveNumberOrNull(item.circulating_supply),
-      totalSupply: positiveNumberOrNull(item.total_supply),
-      maxSupply: positiveNumberOrNull(item.max_supply),
-      sparkline7d: compactSparkline7d(item.sparkline_in_7d),
-    };
+    const record = parseCoinGeckoMarketItem(item, idToMint);
+    if (!record) continue;
 
     if (!byId.has(record.coingeckoId)) {
       byId.set(record.coingeckoId, record);
     }
-    if (mint && !byMint.has(mint)) {
-      byMint.set(mint, record);
+    if (record.mint && !byMint.has(record.mint)) {
+      byMint.set(record.mint, record);
     }
   }
 
-  return { byMint, byId };
+  return { byMint, byId, mintToId, idToMint };
+}
+
+const CG_IDS_BATCH_SIZE = 250;
+const CG_PRO_MAX_EXTRA_BATCHES = 6; // up to 1,500 additional IDs (WBTC, ETH, dSOL, xStocks, Ondo, Backpack, etc.)
+const CG_PUBLIC_MAX_EXTRA_BATCHES = 2; // up to 500 additional IDs on demo/public tier
+
+/**
+ * Stage-2 in-memory enrichment: fetches live CoinGecko market stats & 84-point 7D
+ * sparklines for curated/verified tokens that have a known CoinGecko ID outside
+ * `category=solana-ecosystem` (e.g., WBTC, ETH, dSOL, WYLDS, WM, xStocks, Backpack, Ondo).
+ * Strictly cached in-memory only (<= 5 min TTL) — never persisted to KV or disk.
+ */
+export async function enrichCoinGeckoMarketsByIds(
+  baseData: CoinGeckoSourceData,
+  prioritizedIds: readonly string[],
+  options: FetchCoinGeckoOptions = {},
+): Promise<CoinGeckoSourceData> {
+  if (prioritizedIds.length === 0) return baseData;
+  const { baseUrl, headers, mode } = resolveCoinGeckoEndpoint(
+    options.apiKey,
+    options.plan,
+  );
+  const maxBatches =
+    mode === "pro" ? CG_PRO_MAX_EXTRA_BATCHES : CG_PUBLIC_MAX_EXTRA_BATCHES;
+  const maxIds = maxBatches * CG_IDS_BATCH_SIZE;
+
+  const missingIds: string[] = [];
+  const seen = new Set<string>();
+  for (const rawId of prioritizedIds) {
+    const id = rawId.trim();
+    if (!isValidCoingeckoId(id) || seen.has(id) || baseData.byId.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    missingIds.push(id);
+    if (missingIds.length >= maxIds) break;
+  }
+
+  if (missingIds.length === 0) return baseData;
+
+  const batches: string[][] = [];
+  for (let i = 0; i < missingIds.length; i += CG_IDS_BATCH_SIZE) {
+    batches.push(missingIds.slice(i, i + CG_IDS_BATCH_SIZE));
+  }
+
+  const idToMint = baseData.idToMint ?? new Map<string, string>();
+  const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
+  const fetchedRecords: CoinGeckoMarketRecord[] = [];
+
+  await runWithConcurrency(batches, 3, async (batch) => {
+    const url = `${baseUrl}/coins/markets?vs_currency=usd&ids=${encodeURIComponent(batch.join(","))}&per_page=${CG_IDS_BATCH_SIZE}&sparkline=true&price_change_percentage=1h,24h,7d`;
+    const payload = await fetchJsonWithTimeout(url, {
+      headers,
+      timeoutMs,
+      fetchImpl: options.fetchImpl,
+    });
+    if (!Array.isArray(payload)) return;
+    for (const item of payload) {
+      const record = parseCoinGeckoMarketItem(item, idToMint);
+      if (record) fetchedRecords.push(record);
+    }
+  });
+
+  if (fetchedRecords.length === 0) return baseData;
+
+  for (const record of fetchedRecords) {
+    if (!baseData.byId.has(record.coingeckoId)) {
+      baseData.byId.set(record.coingeckoId, record);
+    }
+    if (record.mint && !baseData.byMint.has(record.mint)) {
+      baseData.byMint.set(record.mint, record);
+    }
+  }
+
+  return baseData;
 }
 
 /**

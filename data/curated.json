@@ -6,11 +6,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors", "perps"],
+    "lists": [
+      "majors",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/4128/large/solana.png?1718769756",
     "coingeckoId": "solana",
-    "website": null,
-    "notes": null,
+    "website": "https://solana.com/",
+    "notes": "Native gas and staking asset of the Solana network (Wrapped SOL mint).",
     "updatedAt": 1797724800000
   },
   {
@@ -20,11 +23,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors", "stablecoins"],
+    "lists": [
+      "majors",
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602",
     "coingeckoId": "usd-coin",
-    "website": null,
-    "notes": null,
+    "website": "https://www.circle.com/en/usdc",
+    "notes": "Fiat-backed USD stablecoin issued by Circle on Solana.",
     "updatedAt": 1797724800000
   },
   {
@@ -34,11 +40,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors", "stablecoins"],
+    "lists": [
+      "majors",
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/325/large/Tether.png?1696501661",
     "coingeckoId": "tether",
-    "website": null,
-    "notes": null,
+    "website": "https://tether.to/",
+    "notes": "Fiat-backed USD stablecoin issued by Tether on Solana.",
     "updatedAt": 1797724800000
   },
   {
@@ -48,11 +57,15 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors", "defi", "perps"],
+    "lists": [
+      "majors",
+      "defi",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/34188/large/jup.png?1704266489",
     "coingeckoId": "jupiter-exchange-solana",
     "website": null,
-    "notes": null,
+    "notes": "Governance token of Jupiter, Solana’s leading liquidity aggregator and perps platform.",
     "updatedAt": 1797724800000
   },
   {
@@ -62,11 +75,15 @@
     "decimals": 5,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors", "memes", "perps"],
+    "lists": [
+      "majors",
+      "memes",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg?1696527587",
     "coingeckoId": "bonk",
-    "website": null,
-    "notes": null,
+    "website": "https://www.bonkcoin.com/",
+    "notes": "Community-driven Solana meme and ecosystem utility token.",
     "updatedAt": 1797724800000
   },
   {
@@ -76,11 +93,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["memes", "perps"],
+    "lists": [
+      "memes",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/33566/large/dogwifhat.jpg?1702499428",
     "coingeckoId": "dogwifcoin",
-    "website": null,
-    "notes": null,
+    "website": "https://dogwifcoin.org",
+    "notes": "High-liquidity Solana community meme token.",
     "updatedAt": 1797724800000
   },
   {
@@ -90,11 +110,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi", "perps"],
+    "lists": [
+      "defi",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/33228/large/jto.png?1701137022",
     "coingeckoId": "jito-governance-token",
-    "website": null,
-    "notes": null,
+    "website": "https://www.jito.network/",
+    "notes": "Governance token of Jito Network, Solana MEV and liquid staking infrastructure.",
     "updatedAt": 1797724800000
   },
   {
@@ -104,11 +127,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi", "perps"],
+    "lists": [
+      "defi",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/31924/large/pyth.png?1701245725",
     "coingeckoId": "pyth-network",
-    "website": null,
-    "notes": null,
+    "website": "https://pyth.network/",
+    "notes": "Governance token of Pyth Network, institutional real-time market data oracle.",
     "updatedAt": 1797724800000
   },
   {
@@ -118,11 +144,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi", "perps"],
+    "lists": [
+      "defi",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/13928/large/PSigc4ie_400x400.jpg?1696513668",
     "coingeckoId": "raydium",
-    "website": null,
-    "notes": null,
+    "website": "https://raydium.io/",
+    "notes": "Native token of Raydium, Solana AMM and CLMM decentralized exchange.",
     "updatedAt": 1797724800000
   },
   {
@@ -132,11 +161,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts", "defi"],
+    "lists": [
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/17752/large/mSOL.png?1696517278",
     "coingeckoId": "msol",
-    "website": null,
-    "notes": null,
+    "website": "https://marinade.finance/",
+    "notes": "Marinade Finance liquid staked SOL token accruing staking rewards.",
     "updatedAt": 1797724800000
   },
   {
@@ -146,11 +178,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/17547/large/Orca_Logo.png?1696517083",
     "coingeckoId": "orca",
-    "website": null,
-    "notes": null,
+    "website": "https://www.orca.so/",
+    "notes": "Governance token of Orca, Solana concentrated-liquidity (Whirlpools) DEX.",
     "updatedAt": 1797724800000
   },
   {
@@ -160,11 +194,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/35801/large/Kamino_200x200.png?1767944671",
     "coingeckoId": "kamino",
-    "website": null,
-    "notes": null,
+    "website": "https://kamino.com/",
+    "notes": "Governance token of Kamino Finance, Solana automated liquidity and lending protocol.",
     "updatedAt": 1797724800000
   },
   {
@@ -174,11 +210,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/27344/large/mplx.png?1696526391",
     "coingeckoId": "metaplex",
-    "website": null,
-    "notes": null,
+    "website": "https://www.metaplex.com/",
+    "notes": "Utility and governance token of Metaplex, Solana digital asset standard.",
     "updatedAt": 1797724800000
   },
   {
@@ -188,11 +226,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/69110/large/meteora.png?1757517561",
     "coingeckoId": "meteora",
-    "website": null,
-    "notes": null,
+    "website": "https://www.meteora.ag/",
+    "notes": "Native token of Meteora, Solana DLMM and dynamic liquidity protocol.",
     "updatedAt": 1797724800000
   },
   {
@@ -202,11 +242,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/38019/large/DBR_icon_Color.png?1724708885",
     "coingeckoId": "debridge",
-    "website": null,
-    "notes": null,
+    "website": "https://debridge.com",
+    "notes": "Governance token of deBridge, cross-chain interoperability and liquidity protocol.",
     "updatedAt": 1797724800000
   },
   {
@@ -216,11 +258,13 @@
     "decimals": 11,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/36854/large/IMG_7340.png?1712633659",
     "coingeckoId": "ore",
-    "website": null,
-    "notes": null,
+    "website": "https://ore.supply/",
+    "notes": "Proof-of-work mineable digital commodity token native to Solana.",
     "updatedAt": 1797724800000
   },
   {
@@ -230,11 +274,14 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["defi", "memes"],
+    "lists": [
+      "defi",
+      "memes"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/67164/large/pump.jpg?1751949376",
     "coingeckoId": "pump-fun",
-    "website": null,
-    "notes": null,
+    "website": "https://pump.fun/board",
+    "notes": "Native Token-2022 asset of the Pump.fun Solana token launchpad ecosystem.",
     "updatedAt": 1797724800000
   },
   {
@@ -244,11 +291,13 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/31212/large/PYUSD_Token_Logo_2x.png?1765987788",
     "coingeckoId": "paypal-usd",
-    "website": null,
-    "notes": null,
+    "website": "https://www.paypal.com/us/digital-wallet/manage-money/crypto/pyusd",
+    "notes": "USD-backed stablecoin issued by Paxos for PayPal on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -258,11 +307,13 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/51281/large/GDN_USDG_Token_200x200.png?1730484111",
     "coingeckoId": "global-dollar",
-    "website": null,
-    "notes": null,
+    "website": "https://globaldollar.com",
+    "notes": "Regulated USD stablecoin issued by Paxos (Global Dollar Network) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -272,11 +323,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/54977/large/USD1_1000x1000_transparent.png?1749297002",
     "coingeckoId": "usd1-wlfi",
-    "website": null,
-    "notes": null,
+    "website": "https://www.worldlibertyfinancial.com/",
+    "notes": "Verified fiat-referenced stablecoin (USD1) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -286,11 +339,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/39926/large/usds.webp?1726666683",
     "coingeckoId": "usds",
-    "website": null,
-    "notes": null,
+    "website": "https://sky.money/",
+    "notes": "Sky Protocol decentralized USD stablecoin native on Solana.",
     "updatedAt": 1797724800000
   },
   {
@@ -300,11 +355,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/26045/large/EURC.png?1769615705",
     "coingeckoId": "euro-coin",
-    "website": null,
-    "notes": null,
+    "website": "https://www.circle.com",
+    "notes": "Euro-backed regulated stablecoin issued by Circle on Solana.",
     "updatedAt": 1797724800000
   },
   {
@@ -314,11 +371,13 @@
     "decimals": 8,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors"],
+    "lists": [
+      "majors"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/40143/large/cbbtc.webp?1726136727",
     "coingeckoId": "coinbase-wrapped-btc",
-    "website": null,
-    "notes": null,
+    "website": "https://www.coinbase.com/",
+    "notes": "Coinbase-custodied 1:1 Bitcoin-backed SPL token on Solana.",
     "updatedAt": 1797724800000
   },
   {
@@ -328,11 +387,13 @@
     "decimals": 8,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors"],
+    "lists": [
+      "majors"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/23004/large/WBTC_wh_small.png?1696522299",
     "coingeckoId": "wrapped-btc-wormhole",
-    "website": null,
-    "notes": null,
+    "website": "https://wormholenetwork.com/",
+    "notes": "Canonical wrapped Bitcoin bridged to Solana.",
     "updatedAt": 1797724800000
   },
   {
@@ -342,11 +403,14 @@
     "decimals": 8,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors", "perps"],
+    "lists": [
+      "majors",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/279/large/ethereum.png?1696501628",
     "coingeckoId": "ethereum-wormhole",
-    "website": null,
-    "notes": null,
+    "website": "https://wormholenetwork.com/en/",
+    "notes": "Canonical wrapped Ether bridged to Solana.",
     "updatedAt": 1797724800000
   },
   {
@@ -356,11 +420,13 @@
     "decimals": 8,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors"],
+    "lists": [
+      "majors"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/486/large/Brandmark-Yellow_%281%29.png?1785810558",
     "coingeckoId": "omnibridge-bridged-zcash-solana",
     "website": null,
-    "notes": null,
+    "notes": "Verified canonical major asset (ZEC) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -370,11 +436,15 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors", "defi", "perps"],
+    "lists": [
+      "majors",
+      "defi",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/50882/large/hyperliquid.jpg?1729431300",
     "coingeckoId": "wormhole-bridged-hype",
-    "website": null,
-    "notes": null,
+    "website": "https://hyperfoundation.org/",
+    "notes": "Verified canonical major asset (HYPE) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -384,11 +454,15 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors", "lsts", "defi"],
+    "lists": [
+      "majors",
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/28046/large/JitoSOL_Token_Logo_Green.png?1779807693",
     "coingeckoId": "jito-staked-sol",
-    "website": null,
-    "notes": null,
+    "website": "https://www.jito.network/",
+    "notes": "Jito Network MEV-boosted liquid staked SOL token.",
     "updatedAt": 1797724800000
   },
   {
@@ -398,11 +472,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts", "defi"],
+    "lists": [
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/37482/large/jupsol.png?1714473916",
     "coingeckoId": "jupiter-staked-sol",
-    "website": null,
-    "notes": null,
+    "website": "https://jup.ag/",
+    "notes": "Jupiter validator liquid staked SOL token with 0% validator fee.",
     "updatedAt": 1797724800000
   },
   {
@@ -412,11 +489,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts", "defi"],
+    "lists": [
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/40132/large/bnsol.png?1725968367",
     "coingeckoId": "binance-staked-sol",
-    "website": null,
-    "notes": null,
+    "website": "https://www.binance.com/en/solana-staking",
+    "notes": "Binance liquid staked SOL token on Solana.",
     "updatedAt": 1797724800000
   },
   {
@@ -426,11 +506,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts", "defi"],
+    "lists": [
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/37479/large/solana.png?1714471411",
     "coingeckoId": "drift-staked-sol",
-    "website": null,
-    "notes": null,
+    "website": "https://app.drift.trade/",
+    "notes": "Drift Protocol liquid staked SOL token usable as perps collateral.",
     "updatedAt": 1797724800000
   },
   {
@@ -440,11 +523,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts", "defi"],
+    "lists": [
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/18468/large/infSOL.png?1710325032",
     "coingeckoId": "socean-staked-sol",
-    "website": null,
-    "notes": null,
+    "website": "https://sanctum.so",
+    "notes": "Sanctum Infinity multi-LST liquidity pool and yield-bearing SOL basket token.",
     "updatedAt": 1797724800000
   },
   {
@@ -454,11 +540,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts", "defi"],
+    "lists": [
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/26636/large/blazesolana.png?1696525709",
     "coingeckoId": "blazestake-staked-sol",
-    "website": null,
-    "notes": null,
+    "website": "https://stake.solblaze.org/",
+    "notes": "BlazeStake decentralized liquid staked SOL token.",
     "updatedAt": 1797724800000
   },
   {
@@ -468,11 +557,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["memes", "perps"],
+    "lists": [
+      "memes",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/53746/large/trump.png?1737171561",
     "coingeckoId": "official-trump",
-    "website": null,
-    "notes": null,
+    "website": "https://gettrumpmemes.com/",
+    "notes": "Verified high-liquidity Solana community token (TRUMP) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -482,11 +574,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["memes", "perps"],
+    "lists": [
+      "memes",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/52622/large/PUDGY_PENGUINS_PENGU_PFP.png?1733809110",
     "coingeckoId": "pudgy-penguins",
-    "website": null,
-    "notes": null,
+    "website": "https://pengu.pudgypenguins.com/",
+    "notes": "Verified high-liquidity Solana community token (PENGU) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -496,11 +591,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["memes", "perps"],
+    "lists": [
+      "memes",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/50891/large/fart.jpg?1729503972",
     "coingeckoId": "fartcoin",
-    "website": null,
-    "notes": null,
+    "website": "https://www.infinitebackrooms.com/dreams/conversation-1721540624-scenario-terminal-of-truths-txt",
+    "notes": "Verified high-liquidity Solana community token (FARTCOIN) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -510,11 +608,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55586/large/Ticker_AAPL__Company_Name_Apple_Inc.__size_200x200_2x.png?1746807196",
     "coingeckoId": "apple-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (AAPLx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -524,11 +625,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55630/large/Ticker_MSFT__Company_Name_Microsoft_Inc.__size_200x200_2x.png?1746862508",
     "coingeckoId": "microsoft-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (MSFTx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -538,11 +642,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55610/large/Ticker_GOOG__Company_Name_Alphabet_Inc.__size_200x200_2x.png?1746858803",
     "coingeckoId": "alphabet-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (GOOGLx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -552,11 +659,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55590/large/Ticker_AMZN__Company_Name_Amazon.com_Inc.__size_200x200_2x.png?1746809003",
     "coingeckoId": "amazon-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (AMZNx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -566,11 +676,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55633/large/Ticker_NVDA__Company_Name_NVIDIA_Corp__size_200x200_2x.png?1746862704",
     "coingeckoId": "nvidia-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (NVDAx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -580,11 +693,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55628/large/Ticker_META__Company_Name_Meta_Platforms_Inc.__size_200x200_2x.png?1746862467",
     "coingeckoId": "meta-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (METAx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -594,11 +710,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55638/large/Ticker_TSLA__Company_Name_Tesla_Inc.__size_200x200_2x.png?1746863299",
     "coingeckoId": "tesla-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (TSLAx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -608,11 +727,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/66695/large/Ticker_SPX__Company_Name_SP500__size_200x200_2x.png?1750266819",
     "coingeckoId": "sp500-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (SPYx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -622,11 +744,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/66696/large/QQQx.png?1750266952",
     "coingeckoId": "nasdaq-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (QQQx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -636,11 +761,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/66918/large/CRCLx.png?1751052233",
     "coingeckoId": "circle-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (CRCLx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -650,11 +778,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55631/large/Ticker_MSTR__Company_Name_MicroStrategy__size_200x200_2x.png?1746862528",
     "coingeckoId": "microstrategy-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (MSTRx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -664,11 +795,14 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55607/large/Ticker_GME__Company_Name_gamestop__size_200x200_2x.png?1746858467",
     "coingeckoId": "gamestop-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Backed Finance tokenized equity (GMEx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -678,11 +812,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi", "perps"],
+    "lists": [
+      "defi",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/33094/large/jlp.png?1700631386",
     "coingeckoId": "jupiter-perpetuals-liquidity-provider-token",
-    "website": null,
-    "notes": null,
+    "website": "https://jup.ag/",
+    "notes": "Verified Solana DeFi protocol token (JLP) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -692,11 +829,13 @@
     "decimals": 8,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas"],
+    "lists": [
+      "rwas"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/66699/large/Ticker_GLD__Company_Name_Gold__size_200x200_2x.png?1750267259",
     "coingeckoId": "gold-xstock",
-    "website": null,
-    "notes": null,
+    "website": "https://xstocks.com/",
+    "notes": "Verified tokenized real-world asset (GLDx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -706,11 +845,13 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/69679/large/cash.jpg?1759283906",
     "coingeckoId": "cash-4",
-    "website": null,
-    "notes": null,
+    "website": "https://www.usecash.xyz/",
+    "notes": "Verified fiat-referenced stablecoin (CASH) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -720,11 +861,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["stablecoins", "defi"],
+    "lists": [
+      "stablecoins",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/70636/large/icon.png?1767003505",
     "coingeckoId": "jupusd",
-    "website": null,
-    "notes": null,
+    "website": "https://jup.ag/",
+    "notes": "Verified fiat-referenced stablecoin (JupUSD) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -734,11 +878,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts", "defi"],
+    "lists": [
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55849/large/PSOL.png?1747410026",
     "coingeckoId": "phantom-staked-sol",
-    "website": null,
-    "notes": null,
+    "website": "https://phantom.com/",
+    "notes": "Verified liquid staked SOL token (PSOL) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -748,11 +895,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts", "defi"],
+    "lists": [
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/40095/large/400x400.png?1725628094",
     "coingeckoId": "bybit-staked-sol",
-    "website": null,
-    "notes": null,
+    "website": "https://www.bybit.com/en/web3/staking/BybitSOL",
+    "notes": "Verified liquid staked SOL token (bbSOL) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -762,11 +912,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts", "defi"],
+    "lists": [
+      "lsts",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/37480/large/solana.png?1714472253",
     "coingeckoId": "helius-staked-sol",
-    "website": null,
-    "notes": null,
+    "website": "https://www.helius.dev/",
+    "notes": "Verified liquid staked SOL token (hSOL) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -776,11 +929,13 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102171961/large/image_%285%29.png?1774269858",
     "coingeckoId": "backpack",
-    "website": null,
-    "notes": null,
+    "website": "https://backpack.exchange",
+    "notes": "Verified Solana DeFi protocol token (BP) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -790,11 +945,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["depin"],
+    "lists": [
+      "depin"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/70974/large/seeker-logo.jpg?1764922774",
     "coingeckoId": "seeker",
-    "website": null,
-    "notes": null,
+    "website": "https://solanamobile.com/",
+    "notes": "Verified DePIN network token (SKR) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -804,11 +961,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["ai"],
+    "lists": [
+      "ai"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/52701/large/u312bPNA_400x400.jpg?1734044765",
     "coingeckoId": "ai-rig-complex",
-    "website": null,
-    "notes": null,
+    "website": "https://www.arc.fun/",
+    "notes": "Verified AI infrastructure token (ARC) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -818,11 +977,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["memes"],
+    "lists": [
+      "memes"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55684/large/coingeckoupdate.png?1755203747",
     "coingeckoId": "useless-3",
-    "website": null,
-    "notes": null,
+    "website": "https://letsbonk.fun/token/Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk",
+    "notes": "Verified high-liquidity Solana community token (USELESS) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -832,11 +993,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["memes"],
+    "lists": [
+      "memes"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/54087/large/jellyjelly-logo.webp?1738218050",
     "coingeckoId": "jelly-my-jelly",
-    "website": null,
-    "notes": null,
+    "website": "https://www.jellyjelly.com/",
+    "notes": "Verified high-liquidity Solana community token (jellyjelly) on Solana SPL Token.",
     "updatedAt": 1797724800000
   },
   {
@@ -846,11 +1009,14 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102173747/large/HbrI04tM_400x400.jpg?1781237061",
     "coingeckoId": "spacex-backpack-securities",
-    "website": null,
-    "notes": null,
+    "website": "https://backpack.exchange/stocks/SPCX",
+    "notes": "Backpack Securities tokenized equity (SPCX) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -860,11 +1026,14 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102175225/large/backpack_securities.png?1788858675",
     "coingeckoId": "take-two-interactive-software-backpack-securities",
-    "website": null,
-    "notes": null,
+    "website": "https://backpack.exchange/stocks/TTWO",
+    "notes": "Backpack Securities tokenized equity (TTWO) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -874,11 +1043,14 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102174828/large/NVDA.png?1785008323",
     "coingeckoId": "nvidia-backpack-securities",
-    "website": null,
-    "notes": null,
+    "website": "https://backpack.exchange/stocks/NVDA",
+    "notes": "Backpack Securities tokenized equity (NVDA) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -888,11 +1060,14 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102174829/large/TSLA.png?1785008430",
     "coingeckoId": "tesla-backpack-securities",
-    "website": null,
-    "notes": null,
+    "website": "https://backpack.exchange/stocks/TSLA",
+    "notes": "Backpack Securities tokenized equity (TSLA) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -902,11 +1077,14 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102174773/large/AMZN.png?1784798800",
     "coingeckoId": "amazon-backpack-securities",
-    "website": null,
-    "notes": null,
+    "website": "https://backpack.exchange/stocks/AMZN",
+    "notes": "Backpack Securities tokenized equity (AMZN) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -916,11 +1094,14 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102174772/large/amd.png?1784798714",
     "coingeckoId": "advanced-micro-devices-backpack-securities",
-    "website": null,
-    "notes": null,
+    "website": "https://backpack.exchange/stocks/AMD",
+    "notes": "Backpack Securities tokenized equity (AMD) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -930,11 +1111,14 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102174381/large/images_%281%29.png?1783504523",
     "coingeckoId": "sk-hynix-backpack-securities",
-    "website": null,
-    "notes": null,
+    "website": "https://backpack.exchange/stocks/SKHY",
+    "notes": "Backpack Securities tokenized equity (SKHY) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -944,11 +1128,14 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi", "perps"],
-    "logoUrl": null,
+    "lists": [
+      "defi",
+      "perps"
+    ],
+    "logoUrl": "https://coin-images.coingecko.com/coins/images/37509/large/DRIFT.png?1715842607",
     "coingeckoId": "drift-protocol",
-    "website": null,
-    "notes": null,
+    "website": "https://app.drift.trade/",
+    "notes": "Governance token of Drift Protocol, Solana perpetuals and spot margin DEX.",
     "updatedAt": 1797724800000
   },
   {
@@ -958,11 +1145,14 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["memes", "perps"],
+    "lists": [
+      "memes",
+      "perps"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/33760/large/popcat.png",
     "coingeckoId": "popcat",
-    "website": null,
-    "notes": null,
+    "website": "https://popcatsolana.xyz/",
+    "notes": "High-liquidity Solana community meme token.",
     "updatedAt": 1797724800000
   },
   {
@@ -972,7 +1162,9 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas"],
+    "lists": [
+      "rwas"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/35012/large/Invesco_icon_lg.png?1780816895",
     "coingeckoId": "superstate-short-duration-us-government-securities-fund-ustb",
     "website": "https://superstate.co",
@@ -986,7 +1178,9 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas"],
+    "lists": [
+      "rwas"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/70446/large/jaaa.png?1762078666",
     "coingeckoId": "janus-henderson-anemoy-aaa-clo-fund",
     "website": "https://centrifuge.io",
@@ -1000,10 +1194,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["rwas", "defi"],
+    "lists": [
+      "rwas",
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/71002/large/Frame_427319702.png?1765093510",
     "coingeckoId": "hastra-prime",
-    "website": null,
+    "website": "https://hastra.io/",
     "notes": "On-chain verified Solana RWA yield asset.",
     "updatedAt": 1797724800000
   },
@@ -1014,10 +1211,13 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["rwas", "stablecoins"],
+    "lists": [
+      "rwas",
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/71001/large/wYLDS_Token.png?1765093251",
     "coingeckoId": "hastra-wrapped-ylds",
-    "website": null,
+    "website": "https://hastra.io/",
     "notes": "On-chain verified yield-bearing USD RWA asset on Solana.",
     "updatedAt": 1797724800000
   },
@@ -1028,7 +1228,9 @@
     "decimals": 8,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors"],
+    "lists": [
+      "majors"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/68496/large/17557587474808c2d3f7d34aaa2709dc3e07c62305.png?1755935255",
     "coingeckoId": "gate-wrapped-btc",
     "website": "https://www.gate.io",
@@ -1042,7 +1244,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/53963/large/frxUSD.png?1737792154",
     "coingeckoId": "frax-usd",
     "website": "https://frax.finance",
@@ -1056,7 +1260,9 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas"],
+    "lists": [
+      "rwas"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/54809/large/ACRED.png?1741801356",
     "coingeckoId": "apollo-diversified-credit-securitize-fund",
     "website": "https://securitize.io",
@@ -1070,7 +1276,10 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["stablecoins", "rwas"],
+    "lists": [
+      "stablecoins",
+      "rwas"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55070/large/wm.jpg?1743589588",
     "coingeckoId": "wrappedm-by-m0",
     "website": "https://www.m0.org",
@@ -1084,7 +1293,9 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas"],
+    "lists": [
+      "rwas"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/56023/large/vbill_200.png?1748092620",
     "coingeckoId": "vaneck-treasury-fund",
     "website": "https://www.vaneck.com",
@@ -1098,7 +1309,10 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["ai", "depin"],
+    "lists": [
+      "ai",
+      "depin"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/36179/large/logogram_circle_dark_green_vb_green_%281%29.png?1718232706",
     "coingeckoId": "aethir",
     "website": "https://aethir.com",
@@ -1112,7 +1326,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["majors"],
+    "lists": [
+      "majors"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/30162/large/ordi.png?1696529082",
     "coingeckoId": "ordinals",
     "website": null,
@@ -1126,7 +1342,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts"],
+    "lists": [
+      "lsts"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102175263/large/mxsol.png?1786008274",
     "coingeckoId": "mexc-staked-sol",
     "website": "https://www.mexc.com",
@@ -1140,7 +1358,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["lsts"],
+    "lists": [
+      "lsts"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/54550/large/bgsol-logo.png?1740240271",
     "coingeckoId": "bitget-staked-sol",
     "website": "https://www.bitget.com",
@@ -1154,7 +1374,9 @@
     "decimals": 9,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["ai"],
+    "lists": [
+      "ai"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/68845/large/holo.png?1756787241",
     "coingeckoId": "holoworld",
     "website": "https://www.holoworld.com",
@@ -1168,7 +1390,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["rwas"],
+    "lists": [
+      "rwas"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102175387/large/otfy_logo_small_%281%29.png?1786211597",
     "coingeckoId": "obligate-trade-finance-yield",
     "website": "https://www.obligate.com",
@@ -1182,7 +1406,10 @@
     "decimals": 2,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas", "stocks"],
+    "lists": [
+      "rwas",
+      "stocks"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102173503/large/preopaireal.png?1779848125",
     "coingeckoId": "openai-republic-pre-ipo",
     "website": "https://republic.com",
@@ -1196,7 +1423,9 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["rwas"],
+    "lists": [
+      "rwas"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102175595/large/hinc.png?1787066199",
     "coingeckoId": "neuberger-securitize-high-income-tokenized-fund",
     "website": "https://securitize.io",
@@ -1210,7 +1439,10 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["ai", "depin"],
+    "lists": [
+      "ai",
+      "depin"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/69339/large/Layer_1_%284%29.png?1758523043",
     "coingeckoId": "bless-2",
     "website": "https://bless.network",
@@ -1224,7 +1456,9 @@
     "decimals": 8,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["depin"],
+    "lists": [
+      "depin"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102173394/large/starpower.png?1779343117",
     "coingeckoId": "starpower",
     "website": "https://www.starpower.world",
@@ -1238,7 +1472,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/54873/large/defi-app.png?1742235743",
     "coingeckoId": "home",
     "website": "https://defi.app",
@@ -1252,7 +1488,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/68416/large/sbc-mark.png?1755691990",
     "coingeckoId": "stable-coin-2",
     "website": "https://brale.xyz",
@@ -1266,10 +1504,12 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/71602/large/eUSD.png?1768507474",
     "coingeckoId": "eusd-2",
-    "website": null,
+    "website": "https://bank.telco.in/eUSD",
     "notes": "On-chain verified eUSD stablecoin on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
@@ -1280,10 +1520,12 @@
     "decimals": 6,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["stablecoins"],
+    "lists": [
+      "stablecoins"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/102176926/large/ZARU_Symbol_Primary.png?1789035266",
     "coingeckoId": "zar-universal",
-    "website": null,
+    "website": "https://zaru.network",
     "notes": "On-chain verified South African Rand (ZAR) fiat-referenced stablecoin on Solana.",
     "updatedAt": 1797724800000
   },
@@ -1294,7 +1536,9 @@
     "decimals": 9,
     "program": "token-2022",
     "status": "verified",
-    "lists": ["majors"],
+    "lists": [
+      "majors"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/8183/large/200X200.png?1735246724",
     "coingeckoId": "gatechain-token",
     "website": "https://www.gate.io",
@@ -1308,7 +1552,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/55432/large/wfrax_64.png?1745993624",
     "coingeckoId": "wrapped-frax",
     "website": "https://frax.finance",
@@ -1322,10 +1568,12 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["defi"],
+    "lists": [
+      "defi"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/71531/large/Logo_Mark_200.png?1772722048",
     "coingeckoId": "unitas",
-    "website": null,
+    "website": "https://unitas.so/",
     "notes": "On-chain verified Unitas protocol token on Solana.",
     "updatedAt": 1797724800000
   },
@@ -1336,7 +1584,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["ai"],
+    "lists": [
+      "ai"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/67447/large/asp.jpg?1752813877",
     "coingeckoId": "aspecta",
     "website": "https://aspecta.ai",
@@ -1350,7 +1600,9 @@
     "decimals": 6,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["ai"],
+    "lists": [
+      "ai"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/12931/large/orai.png?1696512718",
     "coingeckoId": "oraichain-token",
     "website": "https://orai.io",
@@ -1364,7 +1616,9 @@
     "decimals": 9,
     "program": "spl-token",
     "status": "verified",
-    "lists": ["ai"],
+    "lists": [
+      "ai"
+    ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/29306/large/200x200.png?1696528257",
     "coingeckoId": "chaingpt",
     "website": "https://www.chaingpt.org",

@@ -32,8 +32,8 @@ export const TOKENS_XYZ_LISTS = [
 const PAGE_LIMIT = 500;
 const MAX_PAGES = 4; // 4 * 500 = 2,000 tokens max
 const VARIANT_BATCH_SIZE = 50;
-const MAX_VARIANT_MINTS = 600;
-const MAX_VARIANT_CONCURRENCY = 4;
+const MAX_VARIANT_MINTS = 1_000;
+const MAX_VARIANT_CONCURRENCY = 6;
 
 export interface TokensXyzTokenRecord {
   mint: string;
@@ -49,10 +49,18 @@ export interface TokensXyzTokenRecord {
   priceUsd: number | null;
   change1hPct: number | null;
   change24hPct: number | null;
+  volume1hUsd?: number | null;
   volume24hUsd: number | null;
+  trades1h?: number | null;
+  traders1h?: number | null;
+  trades24h?: number | null;
+  traders24h?: number | null;
   marketCapUsd: number | null;
   fdvUsd: number | null;
   liquidityUsd: number | null;
+  holders?: number | null;
+  circulatingSupply?: number | null;
+  totalSupply?: number | null;
 }
 
 export interface FetchTokensXyzOptions {
@@ -236,7 +244,7 @@ function extractCoingeckoId(obj: Record<string, unknown>): string | null {
 
 function extractWebsite(obj: Record<string, unknown>): string | null {
   const ext = isRecord(obj.extensions) ? obj.extensions : null;
-  const candidates = [obj.website, ext?.website];
+  const candidates = [obj.website, ext?.website, obj.issuerUrl];
   for (const candidate of candidates) {
     if (isSafeHttpsUrl(candidate)) return candidate;
   }
@@ -247,10 +255,18 @@ function extractMarketFields(obj: Record<string, unknown>): {
   priceUsd: number | null;
   change1hPct: number | null;
   change24hPct: number | null;
+  volume1hUsd: number | null;
   volume24hUsd: number | null;
+  trades1h: number | null;
+  traders1h: number | null;
+  trades24h: number | null;
+  traders24h: number | null;
   marketCapUsd: number | null;
   fdvUsd: number | null;
   liquidityUsd: number | null;
+  holders: number | null;
+  circulatingSupply: number | null;
+  totalSupply: number | null;
 } {
   const stats = isRecord(obj.stats) ? obj.stats : null;
   const market = isRecord(obj.market) ? obj.market : null;
@@ -282,6 +298,11 @@ function extractMarketFields(obj: Record<string, unknown>): {
     finiteNumberOrNull(market?.change24hPct) ??
     finiteNumberOrNull(market?.priceChange24hPercent);
 
+  const volume1hUsd =
+    positiveNumberOrNull(market?.volume1hUSD) ??
+    positiveNumberOrNull(market?.volume1hUsd) ??
+    positiveNumberOrNull(stats?.volume1hUSD);
+
   const volume24hUsd =
     positiveNumberOrNull(obj.volume24hUsd) ??
     positiveNumberOrNull(obj.volume24hUSD) ??
@@ -289,7 +310,17 @@ function extractMarketFields(obj: Record<string, unknown>): {
     positiveNumberOrNull(stats?.volume24hUSD) ??
     positiveNumberOrNull(stats?.volume24hUsd) ??
     positiveNumberOrNull(stats?.volume24h) ??
+    positiveNumberOrNull(market?.volume24hUSD) ??
     positiveNumberOrNull(market?.volume24hUsd);
+
+  const nonNegInt = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : null;
+
+  const trades1h = nonNegInt(market?.trade1h);
+  const traders1h = nonNegInt(market?.uniqueWallet1h);
+  const trades24h = nonNegInt(market?.trade24h);
+  const traders24h = nonNegInt(market?.uniqueWallet24h);
+  const holders = nonNegInt(market?.holder) ?? nonNegInt(obj.holders);
 
   const marketCapUsd =
     positiveNumberOrNull(obj.marketCapUsd) ??
@@ -313,16 +344,28 @@ function extractMarketFields(obj: Record<string, unknown>): {
     positiveNumberOrNull(obj.liquidity) ??
     positiveNumberOrNull(stats?.liquidity) ??
     positiveNumberOrNull(stats?.liquidityUsd) ??
-    positiveNumberOrNull(market?.liquidityUsd);
+    positiveNumberOrNull(market?.liquidityUsd) ??
+    positiveNumberOrNull(market?.liquidity);
+
+  const circulatingSupply = positiveNumberOrNull(market?.circulatingSupply);
+  const totalSupply = positiveNumberOrNull(market?.totalSupply);
 
   return {
     priceUsd,
     change1hPct,
     change24hPct,
+    volume1hUsd,
     volume24hUsd,
+    trades1h,
+    traders1h,
+    trades24h,
+    traders24h,
     marketCapUsd,
     fdvUsd,
     liquidityUsd,
+    holders,
+    circulatingSupply,
+    totalSupply,
   };
 }
 
@@ -397,10 +440,19 @@ function mergeRecord(
     priceUsd: existing.priceUsd ?? incoming.priceUsd,
     change1hPct: existing.change1hPct ?? incoming.change1hPct,
     change24hPct: existing.change24hPct ?? incoming.change24hPct,
+    volume1hUsd: existing.volume1hUsd ?? incoming.volume1hUsd ?? null,
     volume24hUsd: existing.volume24hUsd ?? incoming.volume24hUsd,
+    trades1h: existing.trades1h ?? incoming.trades1h ?? null,
+    traders1h: existing.traders1h ?? incoming.traders1h ?? null,
+    trades24h: existing.trades24h ?? incoming.trades24h ?? null,
+    traders24h: existing.traders24h ?? incoming.traders24h ?? null,
     marketCapUsd: existing.marketCapUsd ?? incoming.marketCapUsd,
     fdvUsd: existing.fdvUsd ?? incoming.fdvUsd,
     liquidityUsd: existing.liquidityUsd ?? incoming.liquidityUsd,
+    holders: existing.holders ?? incoming.holders ?? null,
+    circulatingSupply:
+      existing.circulatingSupply ?? incoming.circulatingSupply ?? null,
+    totalSupply: existing.totalSupply ?? incoming.totalSupply ?? null,
   };
 }
 
@@ -517,6 +569,7 @@ export async function fetchTokensXyzSource(
         const advisory = extractAdvisory(data);
         const logoUrl = extractLogoUrl(data);
         const coingeckoId = extractCoingeckoId(data);
+        const website = extractWebsite(data);
         const decimals = extractDecimals(data);
         const program = extractProgram(data);
 
@@ -526,6 +579,7 @@ export async function fetchTokensXyzSource(
           program: existing.program ?? program,
           logoUrl: existing.logoUrl ?? logoUrl,
           coingeckoId: existing.coingeckoId ?? coingeckoId,
+          website: existing.website ?? website,
           advisory:
             existing.advisory === "flagged" || advisory === "flagged"
               ? "flagged"
@@ -533,10 +587,19 @@ export async function fetchTokensXyzSource(
           priceUsd: existing.priceUsd ?? market.priceUsd,
           change1hPct: existing.change1hPct ?? market.change1hPct,
           change24hPct: existing.change24hPct ?? market.change24hPct,
+          volume1hUsd: existing.volume1hUsd ?? market.volume1hUsd,
           volume24hUsd: existing.volume24hUsd ?? market.volume24hUsd,
+          trades1h: existing.trades1h ?? market.trades1h,
+          traders1h: existing.traders1h ?? market.traders1h,
+          trades24h: existing.trades24h ?? market.trades24h,
+          traders24h: existing.traders24h ?? market.traders24h,
           marketCapUsd: existing.marketCapUsd ?? market.marketCapUsd,
           fdvUsd: existing.fdvUsd ?? market.fdvUsd,
           liquidityUsd: existing.liquidityUsd ?? market.liquidityUsd,
+          holders: existing.holders ?? market.holders,
+          circulatingSupply:
+            existing.circulatingSupply ?? market.circulatingSupply,
+          totalSupply: existing.totalSupply ?? market.totalSupply,
         });
       }
     },
