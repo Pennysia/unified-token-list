@@ -743,7 +743,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
                 <thead>
                   <tr>
                     <th>Pool</th>
-                    <th>DEX</th>
+                    <th class="col-dex">DEX</th>
                     <th class="col-num">Liquidity</th>
                     <th class="col-num">24H Volume</th>
                     <th class="col-num col-trades">24H Trades</th>
@@ -759,10 +759,10 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
                         <td>
                           <a class="pool-link" href="${poolUrl}" target="_blank" rel="noopener noreferrer">
                             <span class="pool-pair">${escapeHtml(p.pairName)}</span>
-                            <span class="pool-addr">${escapeHtml(shortenMint(p.poolAddress))} &#8599;</span>
+                            <span class="pool-addr">${escapeHtml(shortenMint(p.poolAddress))} &#8599;<span class="pool-dex-inline"> &middot; ${escapeHtml(p.dexLabel)}</span></span>
                           </a>
                         </td>
-                        <td><span class="dex-pill">${escapeHtml(p.dexLabel)}</span></td>
+                        <td class="col-dex"><span class="dex-pill">${escapeHtml(p.dexLabel)}</span></td>
                         <td class="col-num tnum">${escapeHtml(formatCompactUsd(p.liquidityUsd))}</td>
                         <td class="col-num tnum">${escapeHtml(formatCompactUsd(p.volume24hUsd))}</td>
                         <td class="col-num col-trades tnum">${escapeHtml(formatInteger(p.trades24h))}</td>
@@ -1337,6 +1337,8 @@ ${SHARED_THEME_CSS}
       color: var(--text-low);
       white-space: nowrap;
     }
+
+    .pool-dex-inline { display: none; font-family: var(--font-sans); }
 
     .dex-pill {
       display: inline-flex;
@@ -1976,6 +1978,11 @@ ${SHARED_THEME_CSS}
       .meta-row { flex-direction: column; gap: 6px; }
       .meta-val { text-align: left; }
       .meta-pills { justify-content: flex-start; }
+    }
+
+    @media (max-width: 560px) {
+      .markets-table .col-dex { display: none; }
+      .pool-dex-inline { display: inline; }
     }
   </style>
 </head>
