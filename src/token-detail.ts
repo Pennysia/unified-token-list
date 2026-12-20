@@ -2545,12 +2545,12 @@ ${SHARED_THEME_CSS}
 
             const priceStr = fmtP(val);
             if (hoverLine) {
-              hoverLine.hidden = false;
+              hoverLine.removeAttribute("hidden");
               hoverLine.setAttribute("x1", pt.x.toFixed(1));
               hoverLine.setAttribute("x2", pt.x.toFixed(1));
             }
             if (hoverDot) {
-              hoverDot.hidden = false;
+              hoverDot.removeAttribute("hidden");
               hoverDot.setAttribute("cx", pt.x.toFixed(1));
               hoverDot.setAttribute("cy", pt.y.toFixed(1));
               hoverDot.setAttribute("fill", activeColor);
@@ -2580,7 +2580,7 @@ ${SHARED_THEME_CSS}
               const by = Math.max(PAD_T + 2, Math.min(BASE_Y - bubbleH - 2, pt.y - bubbleH / 2));
               hoverFo.setAttribute("x", bx.toFixed(1));
               hoverFo.setAttribute("y", by.toFixed(1));
-              hoverFo.hidden = false;
+              hoverFo.removeAttribute("hidden");
               if (hoverVal) hoverVal.textContent = priceStr;
               if (hoverTime) hoverTime.textContent = shortTime;
               if (hoverPct && typeof startVal === "number" && startVal > 0) {
@@ -2591,9 +2591,9 @@ ${SHARED_THEME_CSS}
             }
           });
           chartSvg.addEventListener("pointerleave", () => {
-            if (hoverLine) hoverLine.hidden = true;
-            if (hoverDot) hoverDot.hidden = true;
-            if (hoverFo) hoverFo.hidden = true;
+            if (hoverLine) hoverLine.setAttribute("hidden", "");
+            if (hoverDot) hoverDot.setAttribute("hidden", "");
+            if (hoverFo) hoverFo.setAttribute("hidden", "");
             setPricePill(defaultPillY, defaultPillLabel, activeColor);
             if (heroPriceEl && detailPayload && detailPayload.latestPriceText) {
               heroPriceEl.textContent = detailPayload.latestPriceText;
