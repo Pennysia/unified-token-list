@@ -28,6 +28,8 @@ export interface JupiterTokenRecord {
   program: TokenProgram;
   logoUrl: string | null;
   website: string | null;
+  twitter?: string | null;
+  telegram?: string | null;
   priceUsd: number | null;
   marketCapUsd: number | null;
   fdvUsd: number | null;
@@ -36,8 +38,15 @@ export interface JupiterTokenRecord {
   totalSupply: number | null;
   holders: number | null;
   organicScore: number | null;
+  topHoldersPct?: number | null;
+  change1hPct?: number | null;
   change24hPct: number | null;
+  volume1hUsd?: number | null;
   volume24hUsd: number | null;
+  trades1h?: number | null;
+  traders1h?: number | null;
+  trades24h?: number | null;
+  traders24h?: number | null;
   mintAuthorityRevoked: boolean | null;
   freezeAuthorityRevoked: boolean | null;
   tags: string[];
@@ -110,6 +119,21 @@ export async function fetchJupiterVerifiedSource(
 
     const logoUrl = isSafeHttpsUrl(item.icon) ? item.icon : null;
     const website = isSafeHttpsUrl(item.website) ? item.website : null;
+    const twitter = isSafeHttpsUrl(item.twitter) ? item.twitter : null;
+    const telegram = isSafeHttpsUrl(item.telegram) ? item.telegram : null;
+
+    const stats1h = isRecord(item.stats1h) ? item.stats1h : null;
+    const buyVol1h = nonNegativeNumberOrNull(stats1h?.buyVolume);
+    const sellVol1h = nonNegativeNumberOrNull(stats1h?.sellVolume);
+    const volume1hUsd =
+      buyVol1h !== null || sellVol1h !== null
+        ? (buyVol1h ?? 0) + (sellVol1h ?? 0)
+        : null;
+    const buys1h = nonNegativeIntOrNull(stats1h?.numBuys);
+    const sells1h = nonNegativeIntOrNull(stats1h?.numSells);
+    const trades1h =
+      buys1h !== null || sells1h !== null ? (buys1h ?? 0) + (sells1h ?? 0) : null;
+    const traders1h = nonNegativeIntOrNull(stats1h?.numTraders);
 
     const stats24h = isRecord(item.stats24h) ? item.stats24h : null;
     const buyVol = nonNegativeNumberOrNull(stats24h?.buyVolume);
@@ -118,16 +142,32 @@ export async function fetchJupiterVerifiedSource(
       buyVol !== null || sellVol !== null
         ? (buyVol ?? 0) + (sellVol ?? 0)
         : null;
+    const buys24h = nonNegativeIntOrNull(stats24h?.numBuys);
+    const sells24h = nonNegativeIntOrNull(stats24h?.numSells);
+    const trades24h =
+      buys24h !== null || sells24h !== null
+        ? (buys24h ?? 0) + (sells24h ?? 0)
+        : null;
+    const traders24h = nonNegativeIntOrNull(stats24h?.numTraders);
 
+    // Jupiter v2 puts `audit.mintAuthorityDisabled: true` when revoked, and
+    // omits that boolean while setting top-level `mintAuthority: "<pubkey>"` when active.
     const audit = isRecord(item.audit) ? item.audit : null;
     const mintAuthorityRevoked =
       typeof audit?.mintAuthorityDisabled === "boolean"
         ? audit.mintAuthorityDisabled
-        : null;
+        : typeof item.mintAuthority === "string" &&
+            item.mintAuthority.trim().length > 0
+          ? false
+          : null;
     const freezeAuthorityRevoked =
       typeof audit?.freezeAuthorityDisabled === "boolean"
         ? audit.freezeAuthorityDisabled
-        : null;
+        : typeof item.freezeAuthority === "string" &&
+            item.freezeAuthority.trim().length > 0
+          ? false
+          : null;
+    const topHoldersPct = nonNegativeNumberOrNull(audit?.topHoldersPercentage);
 
     const tags = Array.isArray(item.tags)
       ? item.tags.filter((t): t is string => typeof t === "string")
@@ -141,6 +181,8 @@ export async function fetchJupiterVerifiedSource(
       program,
       logoUrl,
       website,
+      twitter,
+      telegram,
       priceUsd: positiveNumberOrNull(item.usdPrice),
       marketCapUsd: positiveNumberOrNull(item.mcap),
       fdvUsd: positiveNumberOrNull(item.fdv),
@@ -149,8 +191,18 @@ export async function fetchJupiterVerifiedSource(
       totalSupply: positiveNumberOrNull(item.totalSupply),
       holders: nonNegativeIntOrNull(item.holderCount),
       organicScore: finiteNumberOrNull(item.organicScore),
+      topHoldersPct:
+        topHoldersPct !== null && topHoldersPct <= 100 ? topHoldersPct : null,
+      change1hPct: finiteNumberOrNull(stats1h?.priceChange),
       change24hPct: finiteNumberOrNull(stats24h?.priceChange),
-      volume24hUsd: volume24hUsd !== null && volume24hUsd > 0 ? volume24hUsd : null,
+      volume1hUsd:
+        volume1hUsd !== null && volume1hUsd > 0 ? volume1hUsd : null,
+      volume24hUsd:
+        volume24hUsd !== null && volume24hUsd > 0 ? volume24hUsd : null,
+      trades1h,
+      traders1h,
+      trades24h,
+      traders24h,
       mintAuthorityRevoked,
       freezeAuthorityRevoked,
       tags,

@@ -3,7 +3,10 @@ import {
   isSafeHttpsUrl,
   type RegistryToken,
   resolveUpbAppUrl,
+  SOL_NATIVE_MINT,
+  type SolanaPoolMarket,
   TOKEN_2022_PROGRAM_ID,
+  type TokenProfileDetails,
 } from "./types.js";
 import {
   buildStrictCsp,
@@ -32,6 +35,8 @@ const SPL_TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export interface TokenDetailRenderInput {
   token: RegistryToken;
   searchTokens?: readonly RegistryToken[];
+  pools?: readonly SolanaPoolMarket[];
+  profile?: TokenProfileDetails | null;
   updatedAt: number;
   nonce: string;
   upbAppUrl?: string;
@@ -45,6 +50,163 @@ export interface TokenNotFoundRenderInput {
 
 export function buildTokenDetailCsp(nonce: string): string {
   return buildStrictCsp(nonce);
+}
+
+const BTC_SYMBOLS = new Set([
+  "WBTC",
+  "CBBTC",
+  "TBTC",
+  "ZBTC",
+  "GTBTC",
+  "21BTC",
+  "LBTC",
+  "SBTC",
+  "XBTC",
+]);
+const ETH_SYMBOLS = new Set([
+  "WETH",
+  "ETH",
+  "STETH",
+  "WSTETH",
+  "CBETH",
+  "RETH",
+  "WEETH",
+]);
+
+function normalizeStockBaseTicker(symbol: string): string {
+  const s = symbol.trim();
+  if (s.endsWith("x") && s.length > 2) return s.slice(0, -1).toUpperCase();
+  if (s.endsWith("on") && s.length > 3) return s.slice(0, -2).toUpperCase();
+  if (s.endsWith("X") && s.length > 2) return s.slice(0, -1).toUpperCase();
+  return s.toUpperCase();
+}
+
+function selectRelatedVariants(
+  token: RegistryToken,
+  catalog: readonly RegistryToken[] | undefined,
+): { title: string; items: readonly RegistryToken[] } {
+  if (!catalog || catalog.length <= 1) {
+    return { title: "Related Variants", items: [] };
+  }
+
+  const others = catalog.filter((t) => t.mint !== token.mint);
+  const upperSym = token.symbol.toUpperCase();
+
+  // 1. SOL + Liquid Staked SOL family
+  if (token.mint === SOL_NATIVE_MINT || token.lists.includes("lsts")) {
+    const solFamily = others
+      .filter(
+        (t) =>
+          t.mint === SOL_NATIVE_MINT ||
+          t.lists.includes("lsts") ||
+          t.symbol.toUpperCase().endsWith("SOL"),
+      )
+      .filter((t) => t.status === "verified")
+      .slice(0, 6);
+    if (solFamily.length > 0) {
+      return { title: "Solana Variants & LSTs", items: solFamily };
+    }
+  }
+
+  // 2. Stablecoins / Currencies family
+  if (token.lists.includes("stablecoins")) {
+    const stables = others
+      .filter((t) => t.lists.includes("stablecoins"))
+      .slice(0, 6);
+    if (stables.length > 0) {
+      return { title: "Currency Variants", items: stables };
+    }
+  }
+
+  // 3. Bitcoin family
+  if (BTC_SYMBOLS.has(upperSym)) {
+    const btcs = others
+      .filter((t) => BTC_SYMBOLS.has(t.symbol.toUpperCase()))
+      .slice(0, 6);
+    if (btcs.length > 0) {
+      return { title: "Bitcoin Variants on Solana", items: btcs };
+    }
+  }
+
+  // 4. Ethereum family
+  if (ETH_SYMBOLS.has(upperSym)) {
+    const eths = others
+      .filter((t) => ETH_SYMBOLS.has(t.symbol.toUpperCase()))
+      .slice(0, 6);
+    if (eths.length > 0) {
+      return { title: "Ethereum Variants on Solana", items: eths };
+    }
+  }
+
+  // 5. Same-ticker tokenized stocks/ETFs (e.g., NVDAx / NVDAon / NVDA)
+  if (token.lists.includes("stocks")) {
+    const base = normalizeStockBaseTicker(token.symbol);
+    const sameStock = others
+      .filter(
+        (t) =>
+          t.lists.includes("stocks") &&
+          normalizeStockBaseTicker(t.symbol) === base,
+      )
+      .slice(0, 6);
+    if (sameStock.length > 0) {
+      return { title: `${base} Tokenized Variants`, items: sameStock };
+    }
+    const peerStocks = others
+      .filter(
+        (t) =>
+          t.lists.includes("stocks") &&
+          t.status === "verified" &&
+          (t.market.volume24hUsd ?? 0) > 0,
+      )
+      .slice(0, 6);
+    if (peerStocks.length > 0) {
+      return { title: "Related Tokenized Equities", items: peerStocks };
+    }
+  }
+
+  // 6. Same primary curated category peers
+  const primaryList = token.lists[0];
+  if (primaryList) {
+    const spec = CURATED_LIST_SPECS.find((s) => s.id === primaryList);
+    const peers = others
+      .filter(
+        (t) =>
+          t.lists.includes(primaryList) &&
+          t.status === "verified" &&
+          t.market.priceUsd !== null,
+      )
+      .slice(0, 6);
+    if (peers.length > 0) {
+      return {
+        title: `Related ${spec ? spec.label : "Assets"}`,
+        items: peers,
+      };
+    }
+  }
+
+  return { title: "Related Variants", items: [] };
+}
+
+function buildXAxisDateLabels(
+  updatedAt: number,
+  range: "7d" | "24h",
+): [string, string, string, string] {
+  const endMs = Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : Date.now();
+  if (range === "24h") {
+    return ["-24h", "-16h", "-8h", "Now"];
+  }
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const dayMs = 24 * 60 * 60 * 1000;
+  return [
+    fmt.format(new Date(endMs - 6 * dayMs)),
+    fmt.format(new Date(endMs - 4 * dayMs)),
+    fmt.format(new Date(endMs - 2 * dayMs)),
+    fmt.format(new Date(endMs)),
+  ];
 }
 
 interface AreaChartGeometry {
@@ -67,7 +229,7 @@ function buildAreaChartGeometry(
   const left = 8;
   const right = 594;
   const top = 16;
-  const bottom = 204;
+  const bottom = 196;
   const plotW = right - left;
   const plotH = bottom - top;
 
@@ -250,10 +412,18 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const dexScreenerHref = escapeHtml(
     `https://dexscreener.com/solana/${encodeURIComponent(token.mint)}`,
   );
+  const websiteRaw = token.website ?? input.profile?.website ?? null;
   const websiteHref =
-    token.website && isSafeHttpsUrl(token.website)
-      ? escapeHtml(token.website)
-      : null;
+    websiteRaw && isSafeHttpsUrl(websiteRaw) ? escapeHtml(websiteRaw) : null;
+  const twitterRaw = token.socials?.twitter ?? input.profile?.twitter ?? null;
+  const twitterHref =
+    twitterRaw && isSafeHttpsUrl(twitterRaw) ? escapeHtml(twitterRaw) : null;
+  const telegramRaw = token.socials?.telegram ?? input.profile?.telegram ?? null;
+  const telegramHref =
+    telegramRaw && isSafeHttpsUrl(telegramRaw) ? escapeHtml(telegramRaw) : null;
+
+  const related = selectRelatedVariants(token, input.searchTokens);
+  const pools = input.pools ?? [];
 
   const avatarMarkup =
     token.logoUrl && isSafeHttpsUrl(token.logoUrl)
@@ -336,22 +506,32 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
             ? "neg"
             : "flat";
     const geo = buildAreaChartGeometry(spark7d, defaultTone);
+    const xTicks = buildXAxisDateLabels(updatedAt, "7d");
     chartSectionHtml = `<div class="chart-wrap">
-      <svg id="detail-chart-svg" class="area-chart-svg ${geo.toneClass}" viewBox="0 0 680 220" width="100%" height="220" fill="none" role="img" aria-label="${safeName} price history chart">
+      <svg id="detail-chart-svg" class="area-chart-svg ${geo.toneClass}" viewBox="0 0 680 226" width="100%" height="226" fill="none" role="img" aria-label="${safeName} price history chart">
         <defs>
           <linearGradient id="price-area-grad" x1="0" y1="0" x2="0" y2="1">
             <stop id="chart-grad-stop-top" offset="0%" stop-color="${geo.gradColor}" stop-opacity="0.16"/>
             <stop id="chart-grad-stop-bot" offset="100%" stop-color="${geo.gradColor}" stop-opacity="0"/>
           </linearGradient>
         </defs>
+        <line x1="8" y1="16" x2="594" y2="16" stroke="rgba(31,31,33,0.06)" stroke-width="1"/>
+        <line x1="8" y1="106" x2="594" y2="106" stroke="rgba(31,31,33,0.06)" stroke-width="1"/>
+        <line x1="8" y1="196" x2="594" y2="196" stroke="rgba(31,31,33,0.06)" stroke-width="1"/>
         <line id="chart-ref-line" x1="8" y1="${geo.lastY}" x2="594" y2="${geo.lastY}" stroke="rgba(31,31,33,0.18)" stroke-width="1" stroke-dasharray="3 4"/>
         <path id="chart-area-path" d="${geo.areaD}" fill="url(#price-area-grad)"/>
         <path id="chart-line-path" d="${geo.lineD}" stroke="${geo.strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <line id="chart-hover-line" x1="8" y1="16" x2="8" y2="196" stroke="rgba(14,14,15,0.28)" stroke-width="1" stroke-dasharray="2 3" hidden/>
+        <circle id="chart-hover-dot" cx="8" cy="106" r="4" fill="${geo.strokeColor}" stroke="#ffffff" stroke-width="2" hidden/>
         <circle id="chart-dot-halo" cx="${geo.lastX}" cy="${geo.lastY}" r="6.5" fill="${geo.strokeColor}" fill-opacity="0.18"/>
         <circle id="chart-dot" cx="${geo.lastX}" cy="${geo.lastY}" r="3.2" fill="${geo.strokeColor}"/>
         <text id="chart-tick-top" x="604" y="20" class="chart-tick">${escapeHtml(geo.topLabel)}</text>
-        <text id="chart-tick-mid" x="604" y="114" class="chart-tick">${escapeHtml(geo.midLabel)}</text>
-        <text id="chart-tick-bot" x="604" y="206" class="chart-tick">${escapeHtml(geo.botLabel)}</text>
+        <text id="chart-tick-mid" x="604" y="110" class="chart-tick">${escapeHtml(geo.midLabel)}</text>
+        <text id="chart-tick-bot" x="604" y="200" class="chart-tick">${escapeHtml(geo.botLabel)}</text>
+        <text id="chart-x-0" x="8" y="218" class="chart-tick">${escapeHtml(xTicks[0])}</text>
+        <text id="chart-x-1" x="203" y="218" text-anchor="middle" class="chart-tick">${escapeHtml(xTicks[1])}</text>
+        <text id="chart-x-2" x="398" y="218" text-anchor="middle" class="chart-tick">${escapeHtml(xTicks[2])}</text>
+        <text id="chart-x-3" x="594" y="218" text-anchor="end" class="chart-tick">${escapeHtml(xTicks[3])}</text>
       </svg>
       <div class="chart-controls">
         <div class="range-switch" role="group" aria-label="Chart timeframe">
@@ -368,12 +548,18 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
     </div>`;
   }
 
-  // Stats Row 3 visibility check
+  // Stats Row 3 & Row 4 visibility checks
   const hasRow3Stats =
     token.market.change1hPct !== null ||
     token.market.change7dPct !== null ||
     token.market.holders !== null ||
     token.market.marketCapRank !== null;
+
+  const hasRow4Stats =
+    (token.market.volume1hUsd ?? null) !== null ||
+    (token.market.trades1h ?? null) !== null ||
+    (token.market.trades24h ?? null) !== null ||
+    (token.market.traders24h ?? null) !== null;
 
   const rankText =
     token.market.marketCapRank !== null
@@ -443,6 +629,19 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         }
       : { icon: "neutral" as const, value: "—", cls: "sec-val-muted" };
 
+  const topHoldersPct = token.risk.topHoldersPct ?? null;
+  const distRow =
+    topHoldersPct !== null && Number.isFinite(topHoldersPct)
+      ? {
+          icon:
+            topHoldersPct <= 30
+              ? ("ok" as const)
+              : ("warn" as const),
+          value: `${topHoldersPct.toFixed(1)}% top 10`,
+          cls: topHoldersPct <= 30 ? "sec-val-ok" : "sec-val-warn",
+        }
+      : { icon: "neutral" as const, value: "—", cls: "sec-val-muted" };
+
   // Security Right Card: Semi-Circular Arc Gauge + 4-Source Attestation Checklist
   const gauge = buildSemiCircleGaugeSvg(token.risk.organicScore);
   const attestations = [
@@ -496,16 +695,120 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
     ? `<span class="override-tag">Operator override active</span>`
     : "";
 
-  const aboutText = escapeHtml(buildAboutText(token));
+  const rawAbout = input.profile?.description ?? buildAboutText(token);
+  const aboutText = escapeHtml(rawAbout);
+  const isLongAbout = rawAbout.length > 340;
+
+  // Build Solana Markets table HTML (when live GeckoTerminal pools exist)
+  const marketsSectionHtml =
+    pools.length > 0
+      ? `<section class="detail-section" aria-label="Solana DEX markets">
+          <div class="section-head-row">
+            <h2 class="section-heading">Solana Markets</h2>
+            <span class="section-sub">Top live DEX pools</span>
+          </div>
+          <div class="markets-card">
+            <div class="markets-scroll">
+              <table class="markets-table">
+                <thead>
+                  <tr>
+                    <th>Pool</th>
+                    <th>DEX</th>
+                    <th class="col-num">Liquidity</th>
+                    <th class="col-num">24H Volume</th>
+                    <th class="col-num">24H Trades</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${pools
+                    .map((p) => {
+                      const poolUrl = escapeHtml(
+                        `https://solscan.io/account/${encodeURIComponent(p.poolAddress)}`,
+                      );
+                      return `<tr>
+                        <td>
+                          <a class="pool-link" href="${poolUrl}" target="_blank" rel="noopener noreferrer">
+                            <span class="pool-pair">${escapeHtml(p.pairName)}</span>
+                            <span class="pool-addr">${escapeHtml(shortenMint(p.poolAddress))} &#8599;</span>
+                          </a>
+                        </td>
+                        <td><span class="dex-pill">${escapeHtml(p.dexLabel)}</span></td>
+                        <td class="col-num tnum">${escapeHtml(formatCompactUsd(p.liquidityUsd))}</td>
+                        <td class="col-num tnum">${escapeHtml(formatCompactUsd(p.volume24hUsd))}</td>
+                        <td class="col-num tnum">${escapeHtml(formatInteger(p.trades24h))}</td>
+                      </tr>`;
+                    })
+                    .join("\n")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>`
+      : "";
+
+  // Build Related Variants grid HTML (matching tokens.xyz Variants cards)
+  const variantsSectionHtml =
+    related.items.length > 0
+      ? `<section class="detail-section" id="variants-section" aria-label="Related token variants">
+          <div class="section-head-row">
+            <h2 class="section-heading">${escapeHtml(related.title)}</h2>
+            <span class="section-sub">${related.items.length} ${related.items.length === 1 ? "asset" : "assets"}</span>
+          </div>
+          <div class="variants-grid">
+            ${related.items
+              .map((v) => {
+                const vHref = `/token/${encodeURIComponent(v.mint)}`;
+                const vMono = escapeHtml(v.symbol.slice(0, 2).toUpperCase());
+                const vAvatar =
+                  v.logoUrl && isSafeHttpsUrl(v.logoUrl)
+                    ? `<span class="tok-avatar" data-avatar><img class="tok-img" src="${escapeHtml(v.logoUrl)}" alt="${escapeHtml(v.symbol)} icon" width="28" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer" /><span class="tok-mono" hidden>${vMono}</span></span>`
+                    : `<span class="tok-avatar"><span class="tok-mono">${vMono}</span></span>`;
+                const vDelta = formatChangePct(v.market.change24hPct);
+                return `<a class="variant-card" href="${vHref}">
+                  <div class="variant-top">
+                    ${vAvatar}
+                    <div class="variant-id">
+                      <div class="variant-name-row">
+                        <span class="variant-name">${escapeHtml(v.name)}</span>
+                        ${v.status === "verified" ? VERIFIED_CHECK_SVG : ""}
+                      </div>
+                      <div class="variant-sym">$${escapeHtml(v.symbol)}</div>
+                    </div>
+                  </div>
+                  <div class="variant-metrics">
+                    <div>
+                      <div class="variant-mlabel">Price</div>
+                      <div class="variant-mval tnum">${escapeHtml(formatPriceUsd(v.market.priceUsd))}</div>
+                    </div>
+                    <div class="variant-mright">
+                      <div class="variant-mlabel">24H Vol</div>
+                      <div class="variant-mval tnum">${escapeHtml(formatCompactUsd(v.market.volume24hUsd))}</div>
+                    </div>
+                    <div class="variant-mright">
+                      <div class="variant-mlabel">1D</div>
+                      <div class="variant-mval tnum tone-${vDelta.tone}">${escapeHtml(vDelta.text)}</div>
+                    </div>
+                  </div>
+                </a>`;
+              })
+              .join("\n")}
+          </div>
+        </section>`
+      : "";
 
   const detailClientData = safeJsonForScript({
     paletteTokens: (input.searchTokens ?? [token]).map(toCompactPaletteToken),
+    updatedAt,
+    latestPriceText: formatPriceUsd(token.market.priceUsd),
+    latestDateText: `Observed ${updatedDate} UTC`,
     chart: spark7d
       ? {
           full: spark7d,
           day: spark24h ?? spark7d,
           change24h: token.market.change24hPct,
           change7d: token.market.change7dPct,
+          xLabels7d: buildXAxisDateLabels(updatedAt, "7d"),
+          xLabels24h: buildXAxisDateLabels(updatedAt, "24h"),
         }
       : null,
   });
@@ -833,6 +1136,255 @@ ${SHARED_THEME_CSS}
       color: var(--text-extra-high);
       letter-spacing: -0.015em;
     }
+
+    .stat-val.tone-pos { color: var(--pos); }
+    .stat-val.tone-neg { color: var(--neg); }
+    .stat-val.tone-flat { color: var(--text-low); }
+
+    .stat-info {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
+      margin-left: 4px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-medium);
+      color: var(--text-extra-low);
+      font-size: 9.5px;
+      font-weight: 600;
+      vertical-align: middle;
+      cursor: help;
+    }
+
+    .section-head-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .section-head-row .section-heading { margin: 0; }
+
+    .section-sub {
+      font-size: 12.5px;
+      color: var(--text-low);
+    }
+
+    /* Solana Markets Table */
+    .markets-card {
+      border: 1px solid var(--border-light);
+      border-radius: 14px;
+      background: var(--card);
+      overflow: hidden;
+    }
+
+    .markets-scroll {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .markets-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    .markets-table thead th {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted-head);
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border-light);
+      background: #fafafc;
+      white-space: nowrap;
+    }
+
+    .markets-table tbody tr {
+      border-bottom: 1px solid var(--border-light);
+      transition: background-color 100ms ease;
+    }
+
+    .markets-table tbody tr:last-child { border-bottom: none; }
+    .markets-table tbody tr:hover { background: #fafafc; }
+
+    .markets-table td {
+      padding: 12px 16px;
+      font-size: 13.5px;
+      color: var(--text-high);
+      vertical-align: middle;
+    }
+
+    .markets-table th.col-num,
+    .markets-table td.col-num {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .pool-link {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      text-decoration: none;
+      color: var(--text-extra-high);
+    }
+
+    .pool-pair {
+      font-weight: 600;
+      font-size: 13.5px;
+    }
+
+    .pool-link:hover .pool-pair { text-decoration: underline; }
+
+    .pool-addr {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-low);
+    }
+
+    .dex-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 9999px;
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-high);
+      white-space: nowrap;
+    }
+
+    /* Related Variants Cards Grid */
+    .variants-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .variant-card {
+      border: 1px solid var(--border-light);
+      border-radius: 14px;
+      background: var(--card);
+      padding: 14px 16px;
+      text-decoration: none;
+      color: var(--text-extra-high);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+
+    .variant-card:hover {
+      border-color: var(--border-medium);
+      box-shadow: 0 4px 14px rgba(14, 14, 15, 0.05);
+    }
+
+    .variant-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .variant-id { min-width: 0; }
+
+    .variant-name-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .variant-name {
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .variant-sym {
+      font-size: 12px;
+      color: var(--text-low);
+    }
+
+    .variant-metrics {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-light);
+    }
+
+    .variant-mright { text-align: right; }
+
+    .variant-mlabel {
+      font-size: 11px;
+      color: var(--text-low);
+      margin-bottom: 2px;
+    }
+
+    .variant-mval {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-high);
+    }
+
+    .variant-mval.tone-pos { color: var(--pos); }
+    .variant-mval.tone-neg { color: var(--neg); }
+    .variant-mval.tone-flat { color: var(--text-low); }
+
+    .variants-jump-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: #ffffff;
+      color: var(--text-high);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-decoration: none;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .variants-jump-pill:hover {
+      background: var(--surface);
+      border-color: var(--border-medium);
+    }
+
+    .gauge-card-sub {
+      font-size: 11.5px;
+      color: var(--text-low);
+      margin-bottom: 4px;
+    }
+
+    .about-body.is-clamped {
+      display: -webkit-box;
+      -webkit-line-clamp: 5;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .about-toggle-btn {
+      margin-top: 10px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--text-extra-high);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .about-toggle-btn:hover { text-decoration: underline; }
 
     /* Security 2-Card Layout */
     .security-grid {
@@ -1295,6 +1847,7 @@ ${SHARED_THEME_CSS}
       .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .stat-cell:nth-child(2n) { border-right: none; }
       .security-grid { grid-template-columns: 1fr; }
+      .variants-grid { grid-template-columns: 1fr; }
       .meta-row { flex-direction: column; gap: 6px; }
       .meta-val { text-align: left; }
       .meta-pills { justify-content: flex-start; }
@@ -1330,6 +1883,11 @@ ${SHARED_THEME_CSS}
             <span class="id-pill">${escapeHtml(programLabel)}</span>
             <span class="id-pill tnum">${escapeHtml(decimalsPill)}</span>
             <span class="id-pill id-pill-sources" title="${sourcesTooltip}">${escapeHtml(sourcesCountLabel)}</span>
+            ${
+              related.items.length > 0
+                ? `<a class="variants-jump-pill" href="#variants-section">${related.items.length} VARIANTS &#8595;</a>`
+                : ""
+            }
           </div>
         </div>
       </div>
@@ -1350,6 +1908,24 @@ ${SHARED_THEME_CSS}
         </a>`
             : ""
         }
+        ${
+          twitterHref
+            ? `<a class="icon-circle-btn" href="${twitterHref}" target="_blank" rel="noopener noreferrer" title="X (Twitter)" aria-label="Official X account">
+          <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true">
+            <path d="M3.5 3.5L14.5 14.5M14.5 3.5L3.5 14.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </a>`
+            : ""
+        }
+        ${
+          telegramHref
+            ? `<a class="icon-circle-btn" href="${telegramHref}" target="_blank" rel="noopener noreferrer" title="Telegram" aria-label="Official Telegram">
+          <svg viewBox="0 0 18 18" width="15" height="15" fill="none" aria-hidden="true">
+            <path d="M15.2 3.4L2.6 8.3L7.2 10L13.1 5.6L8.8 11.1L12.9 14.2L15.2 3.4Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+          </svg>
+        </a>`
+            : ""
+        }
       </div>
     </section>
 
@@ -1358,10 +1934,10 @@ ${SHARED_THEME_CSS}
         <section aria-label="Spot price and chart">
           <div class="price-block">
             <div class="price-row">
-              <span class="price-hero tnum">${escapeHtml(formatPriceUsd(token.market.priceUsd))}</span>
+              <span id="price-hero-display" class="price-hero tnum">${escapeHtml(formatPriceUsd(token.market.priceUsd))}</span>
               <span id="price-delta-display" class="price-delta tnum tone-${change24h.tone}">${escapeHtml(change24h.text)}</span>
             </div>
-            <div class="price-date">Observed ${updatedDate} UTC</div>
+            <div id="price-date-display" class="price-date">Observed ${updatedDate} UTC</div>
           </div>
           ${chartSectionHtml}
         </section>
@@ -1370,59 +1946,81 @@ ${SHARED_THEME_CSS}
           <h2 class="section-heading">Stats</h2>
           <div class="stats-grid">
             <div class="stat-cell">
-              <div class="stat-label">Market Cap</div>
+              <div class="stat-label">Market Cap <span class="stat-info" title="Circulating supply multiplied by current spot price">i</span></div>
               <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.marketCapUsd))}</div>
             </div>
             <div class="stat-cell">
-              <div class="stat-label">Liquidity</div>
+              <div class="stat-label">Liquidity <span class="stat-info" title="Total available Solana DEX pool liquidity">i</span></div>
               <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.liquidityUsd))}</div>
             </div>
             <div class="stat-cell">
-              <div class="stat-label">24H Volume</div>
+              <div class="stat-label">24H Volume <span class="stat-info" title="Observed 24-hour trading volume">i</span></div>
               <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.volume24hUsd))}</div>
             </div>
             <div class="stat-cell">
               <div class="stat-label">Circulating Supply</div>
               <div class="stat-val tnum">${escapeHtml(formatCompactNumber(token.market.circulatingSupply))}</div>
             </div>
-            <div class="stat-cell${hasRow3Stats ? "" : " stat-cell-last-row"}">
+            <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">Price</div>
               <div class="stat-val tnum">${escapeHtml(formatPriceUsd(token.market.priceUsd))}</div>
             </div>
-            <div class="stat-cell${hasRow3Stats ? "" : " stat-cell-last-row"}">
+            <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">24H Change</div>
               <div class="stat-val tnum tone-${change24h.tone}">${escapeHtml(change24h.text)}</div>
             </div>
-            <div class="stat-cell${hasRow3Stats ? "" : " stat-cell-last-row"}">
-              <div class="stat-label">FDV</div>
+            <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
+              <div class="stat-label">FDV <span class="stat-info" title="Fully diluted valuation based on total token supply">i</span></div>
               <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.fdvUsd))}</div>
             </div>
-            <div class="stat-cell${hasRow3Stats ? "" : " stat-cell-last-row"}">
+            <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">Total Supply</div>
               <div class="stat-val tnum">${escapeHtml(formatCompactNumber(token.market.totalSupply))}</div>
             </div>
             ${
               hasRow3Stats
-                ? `<div class="stat-cell stat-cell-last-row">
+                ? `<div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">1H Change</div>
               <div class="stat-val tnum tone-${change1h.tone}">${escapeHtml(change1h.text)}</div>
             </div>
-            <div class="stat-cell stat-cell-last-row">
+            <div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">7D Change</div>
               <div class="stat-val tnum tone-${change7d.tone}">${escapeHtml(change7d.text)}</div>
             </div>
-            <div class="stat-cell stat-cell-last-row">
+            <div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">Holders</div>
               <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.holders))}</div>
             </div>
-            <div class="stat-cell stat-cell-last-row">
+            <div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">Market Cap Rank</div>
               <div class="stat-val tnum">${escapeHtml(rankText)}</div>
             </div>`
                 : ""
             }
+            ${
+              hasRow4Stats
+                ? `<div class="stat-cell stat-cell-last-row">
+              <div class="stat-label">1H Volume</div>
+              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.volume1hUsd ?? null))}</div>
+            </div>
+            <div class="stat-cell stat-cell-last-row">
+              <div class="stat-label">1H Trades</div>
+              <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.trades1h ?? null))}</div>
+            </div>
+            <div class="stat-cell stat-cell-last-row">
+              <div class="stat-label">24H Trades</div>
+              <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.trades24h ?? null))}</div>
+            </div>
+            <div class="stat-cell stat-cell-last-row">
+              <div class="stat-label">24H Traders</div>
+              <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.traders24h ?? null))}</div>
+            </div>`
+                : ""
+            }
           </div>
         </section>
+
+        ${marketsSectionHtml}
 
         <section class="detail-section" aria-label="Security and attestations">
           <h2 class="section-heading">Security</h2>
@@ -1437,6 +2035,10 @@ ${SHARED_THEME_CSS}
                 <div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(freezeAuthRow.icon)}<span>Freeze Authority</span></span>
                   <span class="${freezeAuthRow.cls}">${freezeAuthRow.value}</span>
+                </div>
+                <div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon(distRow.icon)}<span>Distribution</span></span>
+                  <span class="${distRow.cls} tnum">${escapeHtml(distRow.value)}</span>
                 </div>
                 <div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(advisoryRow.icon)}<span>Operator Advisory</span></span>
@@ -1455,6 +2057,7 @@ ${SHARED_THEME_CSS}
 
             <div class="sec-card">
               <div class="gauge-card-title">Structural &amp; Trust Score</div>
+              <div class="gauge-card-sub">Jupiter organic liquidity &amp; trading health</div>
               <div class="gauge-wrap">${gauge.svgHtml}</div>
               <div class="attest-list">
                 ${attestationRowsHtml}
@@ -1462,6 +2065,8 @@ ${SHARED_THEME_CSS}
             </div>
           </div>
         </section>
+
+        ${variantsSectionHtml}
 
         <section class="detail-section" aria-label="Token metadata and lists">
           <h2 class="section-heading">Token Metadata &amp; Lists</h2>
@@ -1575,7 +2180,12 @@ ${SHARED_THEME_CSS}
 
         <div class="side-card">
           <h2 class="about-title">About ${safeName}</h2>
-          <p class="about-body">${aboutText}</p>
+          <p id="about-body-text" class="about-body${isLongAbout ? " is-clamped" : ""}">${aboutText}</p>
+          ${
+            isLongAbout
+              ? `<button type="button" class="about-toggle-btn" id="about-toggle-btn" aria-expanded="false">Read more</button>`
+              : ""
+          }
         </div>
       </aside>
     </div>
@@ -1639,12 +2249,26 @@ ${SHARED_THEME_CSS}
         });
       }
 
-      // Interactive 24H / 7D area chart switch (real sparkline points only)
+      // About Read more / Show less toggle
+      const aboutBody = document.getElementById("about-body-text");
+      const aboutToggle = document.getElementById("about-toggle-btn");
+      if (aboutBody && aboutToggle) {
+        aboutToggle.addEventListener("click", () => {
+          const clamped = aboutBody.classList.toggle("is-clamped");
+          aboutToggle.textContent = clamped ? "Read more" : "Show less";
+          aboutToggle.setAttribute("aria-expanded", clamped ? "false" : "true");
+        });
+      }
+
+      // Interactive 24H / 7D area chart switch + hover crosshair readout (real sparkline points only)
       if (chartData) {
+        const chartSvg = document.getElementById("detail-chart-svg");
         const rangeBtns = Array.from(document.querySelectorAll("[data-chart-range]"));
         const linePath = document.getElementById("chart-line-path");
         const areaPath = document.getElementById("chart-area-path");
         const refLine = document.getElementById("chart-ref-line");
+        const hoverLine = document.getElementById("chart-hover-line");
+        const hoverDot = document.getElementById("chart-hover-dot");
         const dot = document.getElementById("chart-dot");
         const dotHalo = document.getElementById("chart-dot-halo");
         const stopTop = document.getElementById("chart-grad-stop-top");
@@ -1652,13 +2276,26 @@ ${SHARED_THEME_CSS}
         const tickTop = document.getElementById("chart-tick-top");
         const tickMid = document.getElementById("chart-tick-mid");
         const tickBot = document.getElementById("chart-tick-bot");
+        const xTicks = [
+          document.getElementById("chart-x-0"),
+          document.getElementById("chart-x-1"),
+          document.getElementById("chart-x-2"),
+          document.getElementById("chart-x-3"),
+        ];
+        const heroPriceEl = document.getElementById("price-hero-display");
+        const heroDateEl = document.getElementById("price-date-display");
         const deltaEl = document.getElementById("price-delta-display");
+
+        let activeRange = "7d";
+        let activeCoords = [];
+        let activePoints = [];
+        let activeStroke = "#00884c";
 
         function fmtP(v) {
           if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
           if (v === 0) return "$0.00";
           const a = Math.abs(v);
-          if (a >= 1000) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          if (a >= 10) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
           if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
           if (a >= 0.01) return "$" + v.toFixed(4);
           if (a >= 0.0001) return "$" + v.toFixed(6);
@@ -1668,6 +2305,7 @@ ${SHARED_THEME_CSS}
         function fmtDelta(v) {
           if (typeof v !== "number" || !Number.isFinite(v)) return { text: "\u2014", tone: "flat" };
           const a = Math.abs(v);
+          if (a < 0.005) return { text: "0.00%", tone: "flat" };
           const s = a >= 100 ? a.toFixed(1) : a.toFixed(2);
           if (v > 0) return { text: "\u25b2 " + s + "%", tone: "pos" };
           if (v < 0) return { text: "\u25bc " + s + "%", tone: "neg" };
@@ -1675,6 +2313,7 @@ ${SHARED_THEME_CSS}
         }
 
         function updateChart(range) {
+          activeRange = range;
           const pts = range === "24h" ? chartData.day : chartData.full;
           if (!Array.isArray(pts) || pts.length < 2) return;
           const pct = range === "24h" ? chartData.change24h : chartData.change7d;
@@ -1691,7 +2330,7 @@ ${SHARED_THEME_CSS}
           const left = 8;
           const right = 594;
           const top = 16;
-          const bottom = 204;
+          const bottom = 196;
           const plotW = right - left;
           const plotH = bottom - top;
 
@@ -1709,22 +2348,27 @@ ${SHARED_THEME_CSS}
 
           const lastIdx = pts.length - 1;
           const parts = [];
+          const coords = [];
           let firstX = left;
           let lastX = right;
           let lastY = bottom;
           for (let i = 0; i < pts.length; i += 1) {
             const x = left + (i / lastIdx) * plotW;
             const y = top + plotH - ((pts[i] - lo) / span) * plotH;
+            coords.push({ x, y });
             parts.push((i === 0 ? "M" : "L") + x.toFixed(1) + "," + y.toFixed(1));
             if (i === 0) firstX = x;
             lastX = x;
             lastY = y;
           }
 
+          activeCoords = coords;
+          activePoints = pts;
           const lineD = parts.join(" ");
           const areaD = lineD + " L" + lastX.toFixed(1) + "," + bottom + " L" + firstX.toFixed(1) + "," + bottom + " Z";
           const stroke = tone === "pos" ? "#00884c" : tone === "neg" ? "#9f0712" : "#2d2d2d";
           const grad = tone === "pos" ? "#00a544" : tone === "neg" ? "#e11d48" : "#67656f";
+          activeStroke = stroke;
 
           if (linePath) {
             linePath.setAttribute("d", lineD);
@@ -1745,15 +2389,68 @@ ${SHARED_THEME_CSS}
             dotHalo.setAttribute("cy", lastY.toFixed(1));
             dotHalo.setAttribute("fill", stroke);
           }
+          if (hoverDot) hoverDot.setAttribute("fill", stroke);
           if (stopTop) stopTop.setAttribute("stop-color", grad);
           if (stopBot) stopBot.setAttribute("stop-color", grad);
           if (tickTop) tickTop.textContent = fmtP(max);
           if (tickMid) tickMid.textContent = fmtP((max + min) / 2);
           if (tickBot) tickBot.textContent = fmtP(min);
+          const xl = range === "24h" ? chartData.xLabels24h : chartData.xLabels7d;
+          if (Array.isArray(xl)) {
+            for (let k = 0; k < 4; k += 1) {
+              if (xTicks[k] && xl[k]) xTicks[k].textContent = xl[k];
+            }
+          }
           if (deltaEl) {
             deltaEl.textContent = delta.text;
             deltaEl.className = "price-delta tnum tone-" + delta.tone;
           }
+        }
+
+        // Seed initial coordinate array for hover crosshair
+        updateChart("7d");
+
+        if (chartSvg) {
+          chartSvg.addEventListener("pointermove", (ev) => {
+            if (activeCoords.length < 2) return;
+            const rect = chartSvg.getBoundingClientRect();
+            if (!rect.width) return;
+            const svgX = ((ev.clientX - rect.left) / rect.width) * 680;
+            const clampedX = Math.max(8, Math.min(594, svgX));
+            const ratio = (clampedX - 8) / (594 - 8);
+            const idx = Math.max(0, Math.min(activeCoords.length - 1, Math.round(ratio * (activeCoords.length - 1))));
+            const pt = activeCoords[idx];
+            const val = activePoints[idx];
+            if (!pt || typeof val !== "number") return;
+            if (hoverLine) {
+              hoverLine.hidden = false;
+              hoverLine.setAttribute("x1", pt.x.toFixed(1));
+              hoverLine.setAttribute("x2", pt.x.toFixed(1));
+            }
+            if (hoverDot) {
+              hoverDot.hidden = false;
+              hoverDot.setAttribute("cx", pt.x.toFixed(1));
+              hoverDot.setAttribute("cy", pt.y.toFixed(1));
+              hoverDot.setAttribute("fill", activeStroke);
+            }
+            if (heroPriceEl) heroPriceEl.textContent = fmtP(val);
+            if (heroDateEl && detailPayload && typeof detailPayload.updatedAt === "number") {
+              const spanMs = activeRange === "24h" ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+              const ts = detailPayload.updatedAt - spanMs * (1 - idx / (activeCoords.length - 1));
+              const d = new Date(ts);
+              heroDateEl.textContent = d.toUTCString().replace("GMT", "UTC");
+            }
+          });
+          chartSvg.addEventListener("pointerleave", () => {
+            if (hoverLine) hoverLine.hidden = true;
+            if (hoverDot) hoverDot.hidden = true;
+            if (heroPriceEl && detailPayload && detailPayload.latestPriceText) {
+              heroPriceEl.textContent = detailPayload.latestPriceText;
+            }
+            if (heroDateEl && detailPayload && detailPayload.latestDateText) {
+              heroDateEl.textContent = detailPayload.latestDateText;
+            }
+          });
         }
 
         for (const btn of rangeBtns) {

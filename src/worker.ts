@@ -13,6 +13,8 @@ import {
   toPrivateApiSnapshot,
   upsertKvOverride,
 } from "./registry.js";
+import { fetchCoinGeckoTokenProfile } from "./sources/coingecko.js";
+import { fetchSolanaTokenPools } from "./sources/geckoterminal.js";
 import { buildShowcaseCsp, renderShowcaseHtml } from "./showcase.js";
 import {
   buildTokenDetailCsp,
@@ -198,9 +200,26 @@ export async function handleRequest(
       });
     }
 
+    const [pools, profile] = await Promise.all([
+      fetchSolanaTokenPools(token.mint, {
+        fetchImpl: registryOptions.fetchImpl,
+        nowMs: registryOptions.nowMs,
+        bypassCache: registryOptions.bypassCache,
+      }),
+      fetchCoinGeckoTokenProfile(token.coingeckoId, {
+        apiKey: env.COINGECKO_API_KEY,
+        plan: env.COINGECKO_PLAN,
+        fetchImpl: registryOptions.fetchImpl,
+        nowMs: registryOptions.nowMs,
+        bypassCache: registryOptions.bypassCache,
+      }),
+    ]);
+
     const html = renderTokenDetailHtml({
       token,
       searchTokens: selectShowcaseTokens(snapshot),
+      pools,
+      profile,
       updatedAt: snapshot.updatedAt,
       nonce,
       upbAppUrl: env.UPB_APP_URL,

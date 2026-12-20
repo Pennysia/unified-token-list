@@ -103,6 +103,12 @@ function buildLogoMarkup(token: RegistryToken): string {
   return `<span class="tok-avatar"><span class="tok-mono">${monogram}</span></span>`;
 }
 
+function hasSparkline(token: RegistryToken): boolean {
+  return Boolean(
+    token.market.sparkline7d && token.market.sparkline7d.length >= 2,
+  );
+}
+
 function pickHighlightCards(tokens: readonly RegistryToken[]): {
   featured: RegistryToken | null;
   highestVolume: RegistryToken | null;
@@ -112,41 +118,78 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
     return { featured: null, highestVolume: null, biggestGainer: null };
   }
 
-  // 1. Featured Asset: prefer canonical SOL, else top verified asset with a live price
+  const verifiedTokens = tokens.filter((t) => t.status === "verified");
+  const pool = verifiedTokens.length > 0 ? verifiedTokens : tokens;
+
+  // 1. Featured Asset: prefer canonical SOL, else top verified asset with sparkline + price
   const featured =
-    tokens.find((t) => t.mint === SOL_NATIVE_MINT) ??
-    tokens.find((t) => t.status === "verified" && t.market.priceUsd !== null) ??
-    tokens[0] ??
+    pool.find((t) => t.mint === SOL_NATIVE_MINT) ??
+    pool.find((t) => hasSparkline(t) && t.market.priceUsd !== null) ??
+    pool.find((t) => t.market.priceUsd !== null) ??
+    pool[0] ??
     null;
 
-  // 2. Highest Volume (24H): strictly highest real volume24hUsd
+  // 2. Highest Volume (24H): strictly highest verified volume24hUsd (preferring tokens with real sparklines)
+  const volWithSpark = pool.filter(
+    (t) =>
+      t.market.volume24hUsd !== null &&
+      t.market.volume24hUsd > 0 &&
+      hasSparkline(t),
+  );
+  const volPool =
+    volWithSpark.length > 0
+      ? volWithSpark
+      : pool.filter(
+          (t) => t.market.volume24hUsd !== null && t.market.volume24hUsd > 0,
+        );
+
   let highestVolume: RegistryToken | null = null;
-  for (const t of tokens) {
-    if (t.market.volume24hUsd === null) continue;
+  for (const t of volPool) {
     if (
       highestVolume === null ||
-      t.market.volume24hUsd > (highestVolume.market.volume24hUsd ?? -1)
+      (t.market.volume24hUsd ?? -1) > (highestVolume.market.volume24hUsd ?? -1)
     ) {
       highestVolume = t;
     }
   }
   if (!highestVolume) {
-    highestVolume = tokens.find((t) => t.mint !== featured?.mint) ?? featured;
+    highestVolume = pool.find((t) => t.mint !== featured?.mint) ?? featured;
   }
 
-  // 3. Biggest Gainer (24H): highest positive change24hPct (preferring liquid/active tokens >= $100K vol)
-  const liquidGainers = tokens.filter(
+  // 3. Biggest Gainer (24H): highest positive verified change24hPct (preferring liquid tokens >= $500K vol with real sparkline)
+  const sparkLiquidGainers = pool.filter(
+    (t) =>
+      t.mint !== featured?.mint &&
+      t.mint !== highestVolume?.mint &&
+      t.market.change24hPct !== null &&
+      t.market.change24hPct > 0.05 &&
+      (t.market.volume24hUsd ?? 0) >= 500_000 &&
+      hasSparkline(t),
+  );
+  const sparkAnyGainers = pool.filter(
+    (t) =>
+      t.market.change24hPct !== null &&
+      t.market.change24hPct > 0.05 &&
+      (t.market.volume24hUsd ?? 0) >= 100_000 &&
+      hasSparkline(t),
+  );
+  const liquidGainers = pool.filter(
     (t) =>
       t.market.change24hPct !== null &&
       t.market.change24hPct > 0 &&
       (t.market.volume24hUsd ?? 0) >= 100_000,
   );
   const gainerPool =
-    liquidGainers.length > 0
-      ? liquidGainers
-      : tokens.filter(
-          (t) => t.market.change24hPct !== null && t.market.change24hPct > 0,
-        );
+    sparkLiquidGainers.length > 0
+      ? sparkLiquidGainers
+      : sparkAnyGainers.length > 0
+        ? sparkAnyGainers
+        : liquidGainers.length > 0
+          ? liquidGainers
+          : pool.filter(
+              (t) =>
+                t.market.change24hPct !== null && t.market.change24hPct > 0,
+            );
 
   let biggestGainer: RegistryToken | null = null;
   for (const t of gainerPool) {
@@ -160,7 +203,7 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
   }
   if (!biggestGainer) {
     biggestGainer =
-      tokens.find(
+      pool.find(
         (t) => t.mint !== featured?.mint && t.mint !== highestVolume?.mint,
       ) ?? featured;
   }
@@ -237,7 +280,7 @@ function buildHighlightCardHtml(options: {
   </div>`;
 }
 
-function buildTokenRow(token: RegistryToken): string {
+function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   const safeSymbol = escapeHtml(token.symbol);
   const safeName = escapeHtml(token.name);
   const detailHref = `/token/${encodeURIComponent(token.mint)}`;
@@ -262,6 +305,8 @@ function buildTokenRow(token: RegistryToken): string {
     height: 30,
     tone: change24.tone,
     className: "row-spark-svg",
+    showArea: true,
+    gradId: `row-sp-${rowIdx}`,
   });
 
   let liqMcapHtml: string;
@@ -339,7 +384,9 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   ).join("\n          ");
 
   const initialTokens = tokens.slice(0, PAGE_SIZE);
-  const rowsHtml = initialTokens.map((token) => buildTokenRow(token)).join("\n");
+  const rowsHtml = initialTokens
+    .map((token, idx) => buildTokenRow(token, idx))
+    .join("\n");
   const remainingInitial = Math.max(0, tokens.length - initialTokens.length);
   const nextBatch = Math.min(PAGE_SIZE, remainingInitial);
 
@@ -596,8 +643,9 @@ ${SHARED_THEME_CSS}
     }
 
     .cat-tab.is-active {
-      background: var(--text-extra-high);
-      color: #ffffff;
+      background: var(--surface);
+      color: var(--text-extra-high);
+      font-weight: 600;
     }
 
     .filter-right {
@@ -659,29 +707,37 @@ ${SHARED_THEME_CSS}
       border: 1px solid var(--border-light);
       border-radius: 14px;
       background: var(--card);
-      overflow: hidden;
     }
 
     .table-scroll {
       width: 100%;
-      overflow-x: auto;
+      overflow-x: clip;
     }
 
     table {
       width: 100%;
-      border-collapse: collapse;
+      border-collapse: separate;
+      border-spacing: 0;
       text-align: left;
     }
 
     thead th {
+      position: sticky;
+      top: 64px;
+      z-index: 15;
       font-size: 12px;
       font-weight: 500;
       color: var(--muted-head);
       padding: 13px 18px;
       border-bottom: 1px solid var(--border-light);
-      background: #ffffff;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       white-space: nowrap;
     }
+
+    thead th:first-child { border-top-left-radius: 14px; }
+    thead th:last-child { border-top-right-radius: 14px; }
 
     thead th.col-num,
     td.col-num {
@@ -691,7 +747,7 @@ ${SHARED_THEME_CSS}
 
     thead th.col-spark,
     td.col-spark {
-      text-align: right;
+      text-align: center;
       width: 138px;
     }
 
@@ -722,13 +778,16 @@ ${SHARED_THEME_CSS}
 
     tbody tr.dir-row {
       height: 64px;
-      border-bottom: 1px solid var(--border-light);
       cursor: pointer;
       transition: background-color 100ms ease;
     }
 
-    tbody tr.dir-row:last-child { border-bottom: none; }
-    tbody tr.dir-row:hover { background: #fafafc; }
+    tbody tr.dir-row td {
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    tbody tr.dir-row:last-child td { border-bottom: none; }
+    tbody tr.dir-row:hover td { background: #fafafc; }
 
     td {
       padding: 0 18px;
@@ -976,7 +1035,7 @@ ${rowsHtml}
         if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
         if (v === 0) return "$0.00";
         const a = Math.abs(v);
-        if (a >= 1000) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (a >= 10) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
         if (a >= 0.01) return "$" + v.toFixed(4);
         if (a >= 0.0001) return "$" + v.toFixed(6);
@@ -986,6 +1045,7 @@ ${rowsHtml}
       function fmtPct(v) {
         if (typeof v !== "number" || !Number.isFinite(v)) return { text: "\u2014", tone: "flat" };
         const a = Math.abs(v);
+        if (a < 0.005) return { text: "0.00%", tone: "flat" };
         const s = a >= 100 ? a.toFixed(1) : a.toFixed(2);
         if (v > 0) return { text: "\u25b2 " + s + "%", tone: "pos" };
         if (v < 0) return { text: "\u25bc " + s + "%", tone: "neg" };

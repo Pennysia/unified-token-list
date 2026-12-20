@@ -3,6 +3,7 @@ import {
   isValidCoingeckoId,
   isValidSolanaMint,
   SOL_NATIVE_MINT,
+  type TokenProfileDetails,
 } from "../types.js";
 import {
   DEFAULT_UPSTREAM_TIMEOUT_MS,
@@ -25,7 +26,10 @@ export const COINGECKO_PUBLIC_BASE_URL = "https://api.coingecko.com/api/v3";
 export const COINGECKO_CACHE_TTL_MS = 5 * 60 * 1000;
 export const MAX_COINGECKO_CACHE_TTL_MS = 15 * 60 * 1000;
 
-export const COINGECKO_SPARKLINE_POINTS = 36;
+export const COINGECKO_SPARKLINE_POINTS = 84;
+export const COINGECKO_PROFILE_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CACHED_PROFILES = 200;
+const PROFILE_TIMEOUT_MS = 3_000;
 
 export interface CoinGeckoMarketRecord {
   coingeckoId: string;
@@ -71,10 +75,124 @@ let inMemoryCoinGeckoCache: CoinGeckoCacheEntry | null = null;
 let inFlightCoinGeckoFetch: Promise<CoinGeckoSourceData> | null = null;
 let inFlightFingerprint: string | null = null;
 
+interface ProfileCacheEntry {
+  fetchedAt: number;
+  profile: TokenProfileDetails | null;
+}
+
+const inMemoryProfileCache = new Map<string, ProfileCacheEntry>();
+
 export function clearCoinGeckoCache(): void {
   inMemoryCoinGeckoCache = null;
   inFlightCoinGeckoFetch = null;
   inFlightFingerprint = null;
+  inMemoryProfileCache.clear();
+}
+
+function stripHtmlToPlainText(raw: string): string | null {
+  const cleaned = raw
+    .replace(/<[^>]*>/g, " ")
+    .replaceAll("&nbsp;", " ")
+    .replaceAll("&amp;", "&")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replace(/\r?\n\s*\r?\n/g, "\n\n")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+  if (cleaned.length === 0) return null;
+  return cleaned.length > 2_000 ? `${cleaned.slice(0, 1_997)}...` : cleaned;
+}
+
+/**
+ * Fetches rich project description & official links for a viewed token detail page.
+ * Strictly cached in-memory only (<= 10 min TTL) — NEVER written to KV or disk.
+ * Fails closed silently to null on error or HTTP 429.
+ */
+export async function fetchCoinGeckoTokenProfile(
+  coingeckoId: string | null | undefined,
+  options: FetchCoinGeckoOptions = {},
+): Promise<TokenProfileDetails | null> {
+  if (!coingeckoId || !isValidCoingeckoId(coingeckoId)) return null;
+
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const now = options.nowMs ?? Date.now();
+
+  if (useCache) {
+    const cached = inMemoryProfileCache.get(coingeckoId);
+    if (
+      cached &&
+      now - cached.fetchedAt >= 0 &&
+      now - cached.fetchedAt < COINGECKO_PROFILE_CACHE_TTL_MS
+    ) {
+      return cached.profile;
+    }
+  }
+
+  const { baseUrl, headers } = resolveCoinGeckoEndpoint(
+    options.apiKey,
+    options.plan,
+  );
+  const url = `${baseUrl}/coins/${encodeURIComponent(coingeckoId)}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false&sparkline=false`;
+
+  const payload = await fetchJsonWithTimeout(url, {
+    headers,
+    timeoutMs: options.timeoutMs ?? PROFILE_TIMEOUT_MS,
+    fetchImpl: options.fetchImpl,
+  });
+
+  if (!isRecord(payload)) return null;
+
+  const rawDesc =
+    isRecord(payload.description) && typeof payload.description.en === "string"
+      ? payload.description.en
+      : "";
+  const description = stripHtmlToPlainText(rawDesc);
+
+  const links = isRecord(payload.links) ? payload.links : null;
+  let website: string | null = null;
+  if (links && Array.isArray(links.homepage)) {
+    for (const h of links.homepage) {
+      if (isSafeHttpsUrl(h)) {
+        website = h;
+        break;
+      }
+    }
+  }
+
+  const twitterHandle =
+    links && typeof links.twitter_screen_name === "string"
+      ? links.twitter_screen_name.trim().replace(/^@+/, "")
+      : "";
+  const twitter =
+    /^[A-Za-z0-9_]{1,30}$/.test(twitterHandle)
+      ? `https://x.com/${twitterHandle}`
+      : null;
+
+  const tgHandle =
+    links && typeof links.telegram_channel_identifier === "string"
+      ? links.telegram_channel_identifier.trim().replace(/^@+/, "")
+      : "";
+  const telegram =
+    /^[A-Za-z0-9_]{3,64}$/.test(tgHandle) ? `https://t.me/${tgHandle}` : null;
+
+  const profile: TokenProfileDetails = {
+    description,
+    website,
+    twitter,
+    telegram,
+  };
+
+  if (useCache) {
+    if (inMemoryProfileCache.size >= MAX_CACHED_PROFILES) {
+      const oldestKey = inMemoryProfileCache.keys().next().value;
+      if (oldestKey !== undefined) inMemoryProfileCache.delete(oldestKey);
+    }
+    inMemoryProfileCache.set(coingeckoId, { fetchedAt: now, profile });
+  }
+
+  return profile;
 }
 
 export function resolveCoinGeckoEndpoint(

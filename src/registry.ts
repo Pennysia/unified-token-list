@@ -5,6 +5,7 @@ import {
   type CoinGeckoSourceData,
   fetchCoinGeckoSource,
 } from "./sources/coingecko.js";
+import { clearSolanaPoolsCache } from "./sources/geckoterminal.js";
 import {
   fetchJupiterVerifiedSource,
   type JupiterTokenRecord,
@@ -342,7 +343,10 @@ export function buildRegistrySnapshot(
     }
   }
 
-  // Collect all candidate mints across all sources
+  // Collect candidate mints ONLY from curated/verified authorities:
+  // Pennysia curated seed, KV overrides, Solana Foundation tokens.xyz, and Jupiter Verified.
+  // CoinGecko enriches these verified mints with live market intelligence & sparklines
+  // without ever injecting unverified CoinGecko-only / ghost-bridged / spam mints.
   const allMints = new Set<string>();
   for (const mint of seedByMint.keys()) allMints.add(mint);
   for (const mint of overrideByMint.keys()) allMints.add(mint);
@@ -351,9 +355,6 @@ export function buildRegistrySnapshot(
   }
   if (jupiter) {
     for (const mint of jupiter.keys()) allMints.add(mint);
-  }
-  if (coingecko) {
-    for (const mint of coingecko.byMint.keys()) allMints.add(mint);
   }
 
   const blockedSet = new Set<string>();
@@ -429,14 +430,28 @@ export function buildRegistrySnapshot(
       status = "listed";
     }
 
-    // Curated list memberships
-    const jupLists: CuratedListId[] | undefined =
-      jup && jup.tags.some((t) => t.toLowerCase() === "lst")
-        ? ["lsts"]
-        : undefined;
+    // Curated list memberships (map Jupiter verified tags cleanly)
+    const jupLists: CuratedListId[] = [];
+    if (jup) {
+      const lowerTags = new Set(jup.tags.map((t) => t.toLowerCase()));
+      if (lowerTags.has("lst")) jupLists.push("lsts");
+      if (
+        lowerTags.has("xstocks") ||
+        lowerTags.has("stocks") ||
+        lowerTags.has("equities")
+      ) {
+        jupLists.push("stocks");
+      }
+      if (lowerTags.has("rwa")) jupLists.push("rwas");
+      if (lowerTags.has("stable")) jupLists.push("stablecoins");
+    }
     const lists: CuratedListId[] = override?.lists
       ? [...override.lists]
-      : mergeCuratedLists(seedItem?.lists, txyz?.lists, jupLists);
+      : mergeCuratedLists(
+          seedItem?.lists,
+          txyz?.lists,
+          jupLists.length > 0 ? jupLists : undefined,
+        );
 
     // Sources provenance
     const sources: string[] = [];
@@ -478,28 +493,78 @@ export function buildRegistrySnapshot(
       mintAuthorityRevoked: jup?.mintAuthorityRevoked ?? null,
       freezeAuthorityRevoked: jup?.freezeAuthorityRevoked ?? null,
       organicScore: jup?.organicScore ?? null,
+      topHoldersPct: jup?.topHoldersPct ?? null,
     };
+
+    // Fail-closed metric sanity checks on Jupiter DEX stats:
+    // 1. Tokenized equities/ETFs often pre-mint treasury inventory on Token-2022, causing
+    //    Jupiter `mcap`/`fdv` to report $80B–$110B on $0-liquidity wrappers. Only trust
+    //    CoinGecko or tokens.xyz circulating market cap for `stocks`.
+    const isStockLike = lists.includes("stocks");
+    const safeJupMcap = isStockLike ? null : (jup?.marketCapUsd ?? null);
+    const safeJupFdv = isStockLike ? null : (jup?.fdvUsd ?? null);
+
+    // 2. Spoofed liquidity/wash-volume pools (e.g. tiny $600K coin reporting $91B vol or $24B liq):
+    //    fail closed to null when Jupiter stats are astronomically disproportionate to mcap.
+    const refMcap = cg?.marketCapUsd ?? jup?.marketCapUsd ?? null;
+    const rawJupVol24 = jup?.volume24hUsd ?? null;
+    const safeJupVol24 =
+      rawJupVol24 !== null &&
+      rawJupVol24 > 100_000_000 &&
+      refMcap !== null &&
+      refMcap > 0 &&
+      rawJupVol24 > refMcap * 50
+        ? null
+        : rawJupVol24;
+    const rawJupVol1h = jup?.volume1hUsd ?? null;
+    const safeJupVol1h =
+      rawJupVol1h !== null &&
+      rawJupVol1h > 50_000_000 &&
+      refMcap !== null &&
+      refMcap > 0 &&
+      rawJupVol1h > refMcap * 25
+        ? null
+        : rawJupVol1h;
+    const rawJupLiq = jup?.liquidityUsd ?? null;
+    const safeJupLiq =
+      rawJupLiq !== null &&
+      rawJupLiq > 100_000_000 &&
+      refMcap !== null &&
+      refMcap > 0 &&
+      rawJupLiq > refMcap * 20
+        ? null
+        : rawJupLiq;
 
     const market: TokenMarket = {
       priceUsd: cg?.priceUsd ?? txyz?.priceUsd ?? jup?.priceUsd ?? null,
-      change1hPct: cg?.change1hPct ?? txyz?.change1hPct ?? null,
+      change1hPct:
+        cg?.change1hPct ?? txyz?.change1hPct ?? jup?.change1hPct ?? null,
       change24hPct:
         cg?.change24hPct ?? txyz?.change24hPct ?? jup?.change24hPct ?? null,
       change7dPct: cg?.change7dPct ?? null,
-      marketCapUsd:
-        cg?.marketCapUsd ?? txyz?.marketCapUsd ?? jup?.marketCapUsd ?? null,
-      fdvUsd: cg?.fdvUsd ?? txyz?.fdvUsd ?? jup?.fdvUsd ?? null,
+      marketCapUsd: cg?.marketCapUsd ?? txyz?.marketCapUsd ?? safeJupMcap,
+      fdvUsd: cg?.fdvUsd ?? txyz?.fdvUsd ?? safeJupFdv,
       marketCapRank: cg?.marketCapRank ?? null,
       volume24hUsd:
-        cg?.volume24hUsd ?? txyz?.volume24hUsd ?? jup?.volume24hUsd ?? null,
+        cg?.volume24hUsd ?? txyz?.volume24hUsd ?? safeJupVol24 ?? null,
       circulatingSupply:
         cg?.circulatingSupply ?? jup?.circulatingSupply ?? null,
       totalSupply: cg?.totalSupply ?? jup?.totalSupply ?? null,
       maxSupply: cg?.maxSupply ?? null,
-      liquidityUsd: jup?.liquidityUsd ?? txyz?.liquidityUsd ?? null,
+      liquidityUsd: safeJupLiq ?? txyz?.liquidityUsd ?? null,
       holders: jup?.holders ?? null,
+      volume1hUsd: safeJupVol1h,
+      trades1h: jup?.trades1h ?? null,
+      traders1h: jup?.traders1h ?? null,
+      trades24h: jup?.trades24h ?? null,
+      traders24h: jup?.traders24h ?? null,
       sparkline7d: cg?.sparkline7d ?? null,
     };
+
+    const twitter = jup?.twitter ?? null;
+    const telegram = jup?.telegram ?? null;
+    const socials =
+      twitter || telegram ? { twitter, telegram } : null;
 
     tokens.push({
       mint,
@@ -517,6 +582,7 @@ export function buildRegistrySnapshot(
       advisory,
       risk,
       market,
+      socials,
     });
   }
 
@@ -633,8 +699,9 @@ export function selectShowcaseTokens(
 }
 
 /**
- * Strips UI-only `sparkline7d` arrays from `token.market` for `/private/v1/tokens`
- * and Worker RPC callers so UPB's wire payload stays lean and backward-compatible.
+ * Strips UI-only detail fields from `token`, `token.risk`, and `token.market`
+ * for `/private/v1/tokens` and Worker RPC callers so UPB's wire payload stays
+ * lean and 100% backward-compatible.
  */
 export function toPrivateApiSnapshot(
   snapshot: PennysiaPrivateRegistryPayload,
@@ -642,9 +709,20 @@ export function toPrivateApiSnapshot(
   return {
     ...snapshot,
     tokens: snapshot.tokens.map((token) => {
-      const { sparkline7d: _omitted, ...compactMarket } = token.market;
+      const {
+        sparkline7d: _s,
+        volume1hUsd: _v1,
+        trades1h: _t1,
+        traders1h: _u1,
+        trades24h: _t24,
+        traders24h: _u24,
+        ...compactMarket
+      } = token.market;
+      const { topHoldersPct: _th, ...compactRisk } = token.risk;
+      const { socials: _soc, ...compactToken } = token;
       return {
-        ...token,
+        ...compactToken,
+        risk: compactRisk,
         market: compactMarket,
       };
     }),
@@ -692,6 +770,7 @@ export function clearAllRegistryCaches(): void {
   noKvSnapshotCache = null;
   noKvInFlight = null;
   clearCoinGeckoCache();
+  clearSolanaPoolsCache();
 }
 
 export interface GetPrivateRegistryOptions {

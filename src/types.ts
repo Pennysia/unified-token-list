@@ -95,6 +95,32 @@ export interface TokenRisk {
   mintAuthorityRevoked: boolean | null;
   freezeAuthorityRevoked: boolean | null;
   organicScore: number | null;
+  /** UI-only: Top 10 holder concentration % from Jupiter audit (stripped from /private/v1/tokens). */
+  topHoldersPct?: number | null;
+}
+
+export interface TokenSocials {
+  twitter: string | null;
+  telegram: string | null;
+  discord?: string | null;
+}
+
+export interface SolanaPoolMarket {
+  poolAddress: string;
+  pairName: string;
+  dexId: string;
+  dexLabel: string;
+  liquidityUsd: number | null;
+  volume24hUsd: number | null;
+  trades24h: number | null;
+  priceChange24hPct: number | null;
+}
+
+export interface TokenProfileDetails {
+  description: string | null;
+  website: string | null;
+  twitter: string | null;
+  telegram: string | null;
 }
 
 export interface TokenMarket {
@@ -111,6 +137,12 @@ export interface TokenMarket {
   maxSupply: number | null;
   liquidityUsd: number | null;
   holders: number | null;
+  /** UI-only fields stripped from /private/v1/tokens to keep UPB wire contract lean & exact. */
+  volume1hUsd?: number | null;
+  trades1h?: number | null;
+  traders1h?: number | null;
+  trades24h?: number | null;
+  traders24h?: number | null;
   sparkline7d?: readonly number[] | null;
 }
 
@@ -130,6 +162,8 @@ export interface RegistryToken {
   advisory: TokenAdvisory;
   risk: TokenRisk;
   market: TokenMarket;
+  /** UI-only social links stripped from /private/v1/tokens. */
+  socials?: TokenSocials | null;
 }
 
 export interface RegistryListInfo {

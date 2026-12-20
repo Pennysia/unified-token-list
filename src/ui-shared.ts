@@ -73,7 +73,7 @@ export function formatPriceUsd(price: number | null): string {
   if (price === null || !Number.isFinite(price)) return "—";
   if (price === 0) return "$0.00";
   const abs = Math.abs(price);
-  if (abs >= 1000) {
+  if (abs >= 10) {
     return `$${price.toLocaleString("en-US", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
@@ -102,6 +102,9 @@ export function formatChangePct(pct: number | null): {
     return { text: "—", tone: "flat" };
   }
   const absVal = Math.abs(pct);
+  if (absVal < 0.005) {
+    return { text: "0.00%", tone: "flat" };
+  }
   const rounded = absVal >= 100 ? absVal.toFixed(1) : absVal.toFixed(2);
   if (pct > 0) {
     return { text: `▲ ${rounded}%`, tone: "pos" };
@@ -147,8 +150,8 @@ export function sliceSparkline24h(
   sparkline7d: readonly number[] | null | undefined,
 ): readonly number[] | null {
   if (!sparkline7d || sparkline7d.length < 2) return null;
-  if (sparkline7d.length <= 7) return sparkline7d;
-  const count = Math.max(6, Math.round(sparkline7d.length / 7) + 2);
+  if (sparkline7d.length <= 12) return sparkline7d;
+  const count = Math.max(12, Math.round(sparkline7d.length / 7) + 2);
   return sparkline7d.slice(-count);
 }
 
@@ -371,7 +374,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
           if (v === 0) return "$0.00";
           const a = Math.abs(v);
-          if (a >= 1000) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          if (a >= 10) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
           if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
           if (a >= 0.01) return "$" + v.toFixed(4);
           if (a >= 0.0001) return "$" + v.toFixed(6);
@@ -391,6 +394,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
         function fmtDelta(v) {
           if (typeof v !== "number" || !Number.isFinite(v)) return { text: "\u2014", cls: "tone-flat" };
           const a = Math.abs(v);
+          if (a < 0.005) return { text: "0.00%", cls: "tone-flat" };
           const s = a >= 100 ? a.toFixed(1) : a.toFixed(2);
           if (v > 0) return { text: "\u25b2 " + s + "%", cls: "tone-pos" };
           if (v < 0) return { text: "\u25bc " + s + "%", cls: "tone-neg" };

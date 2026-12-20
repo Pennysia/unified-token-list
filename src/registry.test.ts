@@ -408,6 +408,44 @@ function createMultiSourceFixtureFetch(
       return Response.json([]);
     }
 
+    // CoinGecko /coins/{id} profile (on-demand for /token/:mint)
+    if (url.includes("/coins/solana?")) {
+      return Response.json({
+        id: "solana",
+        description: {
+          en: "Solana is a high-throughput Layer 1 blockchain designed for global finance and decentralized applications.",
+        },
+        links: {
+          homepage: ["https://solana.com"],
+          twitter_screen_name: "solana",
+          telegram_channel_identifier: "solana",
+        },
+      });
+    }
+
+    // GeckoTerminal Solana pools (on-demand for /token/:mint)
+    if (url.includes("api.geckoterminal.com/api/v2/networks/solana/tokens/")) {
+      if (url.includes(SOL_MINT)) {
+        return Response.json({
+          data: [
+            {
+              id: "solana_Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+              attributes: {
+                name: "SOL / USDC",
+                address: "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+                reserve_in_usd: "14980000",
+                volume_usd: { h24: "47750000" },
+                transactions: { h24: { buys: 28000, sells: 28400 } },
+                price_change_percentage: { h24: "5.24" },
+              },
+              relationships: { dex: { data: { id: "orca" } } },
+            },
+          ],
+        });
+      }
+      return Response.json({ data: [] });
+    }
+
     return new Response("Not Found", { status: 404 });
   };
 }
@@ -426,9 +464,9 @@ afterEach(() => {
 });
 
 describe("data/curated.json integrity", () => {
-  it("contains 69 unique, strictly valid canonical Solana mainnet mints", () => {
+  it("contains 98 unique, strictly valid canonical Solana mainnet mints", () => {
     expect(Array.isArray(rawCuratedData)).toBe(true);
-    expect(rawCuratedData.length).toBe(69);
+    expect(rawCuratedData.length).toBe(98);
 
     const seenMints = new Set<string>();
     for (let i = 0; i < rawCuratedData.length; i += 1) {
@@ -446,7 +484,7 @@ describe("data/curated.json integrity", () => {
       }
     }
 
-    expect(getCuratedSeed().length).toBe(69);
+    expect(getCuratedSeed().length).toBe(98);
   });
 
   it("rejects non-Solana addresses and unsafe URLs", () => {
@@ -678,12 +716,12 @@ describe("upstream source fetchers & fail-closed behavior", () => {
     expect(data.byMint.get(USDC_MINT)?.marketCapUsd).toBe(58_000_000_000);
     expect(data.byMint.get(CG_ONLY_MINT)?.symbol).toBe("CGONLY");
 
-    // Real sparkline downsampling: 168 points -> 36 points preserving endpoints; missing -> null
+    // Real sparkline downsampling: 168 points -> 84 points preserving endpoints; missing -> null
     const solSpark = data.byMint.get(SOL_MINT)?.sparkline7d ?? null;
     expect(solSpark).not.toBeNull();
-    expect(solSpark?.length).toBe(36);
+    expect(solSpark?.length).toBe(84);
     expect(solSpark?.[0]).toBeCloseTo(165.0, 6);
-    expect(solSpark?.[35]).toBeCloseTo(165.0 + 167 * 0.128, 6);
+    expect(solSpark?.[83]).toBeCloseTo(165.0 + 167 * 0.128, 6);
     expect(data.byMint.get(CG_ONLY_MINT)?.sparkline7d).toBeNull();
 
     // Fail-closed sparkline parser: never synthesizes missing or 1-point arrays
@@ -746,9 +784,9 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       "jupiter",
       "coingecko",
     ]);
-    // 69 curated + NVDAx + FLAG + JUP22 + wOBSCURE + CGONLY = 74
-    expect(body.totalCount).toBe(74);
-    expect(body.tokens).toHaveLength(74);
+    // 98 curated + NVDAx + FLAG + JUP22 + wOBSCURE = 102 (CG_ONLY_MINT excluded!)
+    expect(body.totalCount).toBe(102);
+    expect(body.tokens).toHaveLength(102);
     expect(body.blockedMints).toEqual([]);
 
     // Sorting check: Pennysia-verified majors (USDT, SOL, USDC, JUP) appear right at the top
@@ -762,7 +800,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const obscureIdx = body.tokens.findIndex(
       (t) => t.mint === WRAPPED_RANK1_MINT,
     );
-    expect(obscureIdx).toBeGreaterThanOrEqual(69);
+    expect(obscureIdx).toBeGreaterThanOrEqual(98);
 
     // Exact token shape check on SOL (merged across all 4 sources)
     const sol = body.tokens.find((t) => t.mint === SOL_MINT);
@@ -839,11 +877,9 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     expect(flagged?.status).toBe("listed");
     expect(body.verifiedMints).not.toContain(TXYZ_FLAGGED_MINT);
 
-    // CoinGecko-only token is "listed" (not "verified") and never synthesizes decimals
+    // Unverified CoinGecko-only token is excluded from the curated directory (enrichment only)
     const cgOnly = body.tokens.find((t) => t.mint === CG_ONLY_MINT);
-    expect(cgOnly?.status).toBe("listed");
-    expect(cgOnly?.decimals).toBeNull();
-    expect(cgOnly?.sources).toEqual(["coingecko"]);
+    expect(cgOnly).toBeUndefined();
     expect(body.verifiedMints).not.toContain(CG_ONLY_MINT);
 
     // Jupiter Token-2022 LST token gets verified status + lsts list + Token-2022 program
@@ -859,8 +895,8 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const worker = new PennysiaTokensWorker(createFakeExecutionContext(), env);
 
     const rpcPayload = await worker.getPrivateRegistry();
-    expect(rpcPayload.totalCount).toBe(69);
-    expect(rpcPayload.verifiedCount).toBe(69);
+    expect(rpcPayload.totalCount).toBe(98);
+    expect(rpcPayload.verifiedCount).toBe(98);
     expect(rpcPayload.verifiedMints).toContain(SOL_MINT);
     expect(rpcPayload.blockedMints).toEqual([]);
 
@@ -888,7 +924,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       getPrivateRegistry(env, { nowMs: 1_800_000_000_000 }),
     ]);
 
-    expect(a.totalCount).toBe(74);
+    expect(a.totalCount).toBe(102);
     expect(b).toBe(a);
     expect(c).toBe(a);
     const callsAfterFirst = fetchCount;
@@ -912,8 +948,8 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual({
       ok: true,
-      count: 69,
-      totalCount: 69,
+      count: 98,
+      totalCount: 98,
       sourcesActive: ["pennysia"],
     });
   });
@@ -1091,6 +1127,83 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
     expect(snapshot.blockedMints).toContain(SOL_MINT);
     expect(snapshot.verifiedMints).not.toContain(SOL_MINT);
   });
+
+  it("sanitizes spoofed Jupiter volume/liquidity, inflated xStock mcap, and parses active authority addresses", async () => {
+    const spoofMint = LIVE_NEW_MINT;
+    const xstockMint = TXYZ_STOCK_MINT;
+    const usdcLikeMint = JUP_ONLY_MINT;
+
+    const jup = await fetchJupiterVerifiedSource({
+      fetchImpl: async () =>
+        Response.json([
+          {
+            id: usdcLikeMint,
+            symbol: "REGUSD",
+            name: "Regulated USD",
+            decimals: 6,
+            tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            mintAuthority: "BJE5MMbqXjVwjAF7oxwPYXnTXDyspzZyt4vwenNw5ruG",
+            freezeAuthority: "7dGbd2QZcCKcTndnHcTL8q7SMVXAkp688NTQYwrRCrar",
+            audit: { topHoldersPercentage: 25.9 },
+            stats1h: {
+              buyVolume: 1_000_000,
+              sellVolume: 500_000,
+              numBuys: 1200,
+              numSells: 1300,
+              numTraders: 400,
+            },
+            tags: ["verified", "stable"],
+          },
+          {
+            id: spoofMint,
+            symbol: "SPOOF",
+            name: "Spoofed Pool Coin",
+            decimals: 6,
+            tokenProgram: TOKEN_2022_PROGRAM_ID,
+            usdPrice: 0.001,
+            mcap: 627_000,
+            fdv: 627_000,
+            liquidity: 24_600_000_000,
+            stats24h: {
+              buyVolume: 42_000_000_000,
+              sellVolume: 49_000_000_000,
+            },
+            tags: ["verified"],
+          },
+          {
+            id: xstockMint,
+            symbol: "MPCx",
+            name: "Marathon Petroleum xStock",
+            decimals: 8,
+            tokenProgram: TOKEN_2022_PROGRAM_ID,
+            usdPrice: 150,
+            mcap: 109_000_000_000,
+            fdv: 109_000_000_000,
+            liquidity: 0,
+            tags: ["verified", "xstocks", "stocks", "rwa"],
+          },
+        ]),
+    });
+
+    const snapshot = buildRegistrySnapshot({ jupiter: jup });
+
+    const reg = snapshot.tokens.find((t) => t.mint === usdcLikeMint);
+    expect(reg?.risk.mintAuthorityRevoked).toBe(false);
+    expect(reg?.risk.freezeAuthorityRevoked).toBe(false);
+    expect(reg?.risk.topHoldersPct).toBeCloseTo(25.9, 4);
+    expect(reg?.market.volume1hUsd).toBe(1_500_000);
+    expect(reg?.market.trades1h).toBe(2500);
+    expect(reg?.lists).toContain("stablecoins");
+
+    const spoof = snapshot.tokens.find((t) => t.mint === spoofMint);
+    expect(spoof?.market.volume24hUsd).toBeNull();
+    expect(spoof?.market.liquidityUsd).toBeNull();
+
+    const xstock = snapshot.tokens.find((t) => t.mint === xstockMint);
+    expect(xstock?.lists).toContain("stocks");
+    expect(xstock?.market.marketCapUsd).toBeNull();
+    expect(xstock?.market.fdvUsd).toBeNull();
+  });
 });
 
 describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", () => {
@@ -1147,14 +1260,14 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("ETFs &amp; Stocks");
     expect(html).toContain("AI &amp; DePIN");
     expect(html).toContain("Verified only");
-    expect(html).toContain("74 tokens · 4 sources");
+    expect(html).toContain("102 tokens · 4 sources");
     expect(html).toContain("Token Name");
     expect(html).toContain("Last 24h");
     expect(html).toContain("24h Volume");
     expect(html).toContain("Liquidity / MCap");
     expect(html).toContain(`href="/token/${SOL_MINT}"`);
     expect(html).toContain("row-spark-svg");
-    expect(html).toContain("Show 24 more");
+    expect(html).toContain("Show 50 more");
     expect(html).toContain("Managed by");
     expect(html).toContain("PENNYSIA");
 
@@ -1239,7 +1352,14 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Solana Foundation (tokens.xyz)");
     expect(html).toContain("Jupiter Verified");
     expect(html).toContain("CoinGecko");
+    expect(html).toContain("Solana Markets");
+    expect(html).toContain("SOL / USDC");
+    expect(html).toContain("Orca");
+    expect(html).toContain("Solana Variants &amp; LSTs");
     expect(html).toContain("About Solana");
+    expect(html).toContain("high-throughput Layer 1 blockchain");
+    expect(html).toContain("https://solana.com");
+    expect(html).toContain("https://x.com/solana");
     expect(html).not.toContain('<div class="caution-banner"');
 
     // Zero secrets or private endpoints
