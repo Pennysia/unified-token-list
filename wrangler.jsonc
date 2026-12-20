@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pennysia-tokens",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "vars": {
+    "UPB_APP_URL": "https://upb.pennysia.com"
+  }
+
+  // Production custom domain for the public showcase & private API:
+  // "routes": [
+  //   { "pattern": "tokens.pennysia.com", "custom_domain": true }
+  // ],
+
+  // Optional Cloudflare KV namespace for live operator overrides without redeployment
+  // (enables GET/POST/DELETE /private/v1/overrides):
+  // "kv_namespaces": [
+  //   { "binding": "OVERRIDES_KV", "id": "<REPLACE_WITH_KV_NAMESPACE_ID>" }
+  // ]
+
+  // Never put secrets in "vars". Configure production secrets via:
+  //   wrangler secret put PENNYSIA_TOKENS_API_KEY
+  //   wrangler secret put ADMIN_TOKEN
+}

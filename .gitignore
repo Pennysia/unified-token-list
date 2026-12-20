@@ -1,0 +1,17 @@
+# Environment files & local secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+
+# Dependencies & build artifacts
+node_modules/
+dist/
+.wrangler/
+coverage/
+*.tsbuildinfo
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

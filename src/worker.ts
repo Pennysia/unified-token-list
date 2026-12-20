@@ -1,0 +1,256 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import {
+  generateCspNonce,
+  opaqueNotFound,
+  verifyBearerSecret,
+} from "./auth.js";
+import {
+  deleteKvOverride,
+  getPrivateRegistry,
+  listKvOverrides,
+  selectShowcaseTokens,
+  upsertKvOverride,
+} from "./registry.js";
+import { buildShowcaseCsp, renderShowcaseHtml } from "./showcase.js";
+import {
+  isValidSolanaMint,
+  type PrivateRegistryResponse,
+  type WorkerEnv,
+} from "./types.js";
+
+const MAX_OVERRIDE_BODY_BYTES = 16_384;
+
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>,
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "x-robots-tag": "noindex, nofollow",
+      ...extraHeaders,
+    },
+  });
+}
+
+async function readJsonBodyBounded(
+  request: Request,
+): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength) {
+    const parsedLength = Number(contentLength);
+    if (Number.isFinite(parsedLength) && parsedLength > MAX_OVERRIDE_BODY_BYTES) {
+      return { ok: false, status: 413, error: "Request body exceeds size limit" };
+    }
+  }
+
+  let text: string;
+  try {
+    text = await request.text();
+  } catch {
+    return { ok: false, status: 400, error: "Failed to read request body" };
+  }
+
+  if (new TextEncoder().encode(text).byteLength > MAX_OVERRIDE_BODY_BYTES) {
+    return { ok: false, status: 413, error: "Request body exceeds size limit" };
+  }
+
+  try {
+    return { ok: true, data: JSON.parse(text) };
+  } catch {
+    return { ok: false, status: 400, error: "Request body must be valid JSON" };
+  }
+}
+
+export async function handleRequest(
+  request: Request,
+  env: WorkerEnv,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const method = request.method.toUpperCase();
+
+  // 1. Public Showcase: GET / (and HEAD /)
+  if (pathname === "/" && (method === "GET" || method === "HEAD")) {
+    const snapshot = await getPrivateRegistry(env.OVERRIDES_KV);
+    const publicTokens = selectShowcaseTokens(snapshot);
+    const nonce = generateCspNonce();
+    const html = renderShowcaseHtml({
+      tokens: publicTokens,
+      updatedAt: snapshot.updatedAt,
+      nonce,
+      upbAppUrl: env.UPB_APP_URL,
+    });
+
+    const headers = {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": buildShowcaseCsp(nonce),
+      "cache-control": "public, max-age=60, stale-while-revalidate=300",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "referrer-policy": "no-referrer",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+    };
+
+    return new Response(method === "HEAD" ? null : html, {
+      status: 200,
+      headers,
+    });
+  }
+
+  // 2. Minimal health check: GET /health (no tokens, mints, or secrets leaked)
+  if (pathname === "/health" && (method === "GET" || method === "HEAD")) {
+    const snapshot = await getPrivateRegistry(env.OVERRIDES_KV);
+    return new Response(
+      method === "HEAD"
+        ? null
+        : JSON.stringify({
+            ok: true,
+            count: snapshot.verifiedMints.length,
+          }),
+      {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      },
+    );
+  }
+
+  // 3. Strictly private token registry endpoint: GET /private/v1/tokens
+  if (pathname === "/private/v1/tokens" && method === "GET") {
+    const authorized = await verifyBearerSecret(
+      request,
+      env.PENNYSIA_TOKENS_API_KEY,
+    );
+    if (!authorized) {
+      return opaqueNotFound();
+    }
+
+    const snapshot = await getPrivateRegistry(env.OVERRIDES_KV);
+    return jsonResponse(snapshot, 200);
+  }
+
+  // 4. Strictly private admin override endpoints: /private/v1/overrides[/:mint]
+  if (
+    pathname === "/private/v1/overrides" ||
+    pathname.startsWith("/private/v1/overrides/")
+  ) {
+    const authorized = await verifyBearerSecret(request, env.ADMIN_TOKEN);
+    if (!authorized) {
+      return opaqueNotFound();
+    }
+
+    if (!env.OVERRIDES_KV) {
+      return jsonResponse(
+        { error: "OVERRIDES_KV binding is not configured" },
+        503,
+      );
+    }
+
+    if (pathname === "/private/v1/overrides" && method === "GET") {
+      const overrides = await listKvOverrides(env.OVERRIDES_KV);
+      return jsonResponse({ overrides, count: overrides.length }, 200);
+    }
+
+    if (pathname === "/private/v1/overrides" && method === "POST") {
+      const parsed = await readJsonBodyBounded(request);
+      if (!parsed.ok) {
+        return jsonResponse({ error: parsed.error }, parsed.status);
+      }
+
+      const result = await upsertKvOverride(env.OVERRIDES_KV, parsed.data);
+      if (!result.ok) {
+        return jsonResponse(
+          { error: "Invalid override payload", details: result.errors },
+          400,
+        );
+      }
+
+      console.log(
+        JSON.stringify({
+          message: "override upserted",
+          mint: result.override.mint,
+          status: result.override.status,
+        }),
+      );
+      return jsonResponse({ ok: true, override: result.override }, 200);
+    }
+
+    if (pathname.startsWith("/private/v1/overrides/") && method === "DELETE") {
+      const rawMint = pathname.slice("/private/v1/overrides/".length);
+      let mint: string;
+      try {
+        mint = decodeURIComponent(rawMint);
+      } catch {
+        return jsonResponse({ error: "Invalid mint path encoding" }, 400);
+      }
+
+      if (!isValidSolanaMint(mint)) {
+        return jsonResponse(
+          { error: "mint must be a valid 32-byte Base58 Solana address" },
+          400,
+        );
+      }
+
+      const deleted = await deleteKvOverride(env.OVERRIDES_KV, mint);
+      console.log(
+        JSON.stringify({
+          message: "override deleted",
+          mint,
+          deleted,
+        }),
+      );
+      return jsonResponse({ ok: true, mint, deleted }, 200);
+    }
+
+    return opaqueNotFound();
+  }
+
+  // 5. All other routes (including any public JSON paths) return opaque 404
+  return opaqueNotFound();
+}
+
+/**
+ * Cloudflare Worker entrypoint serving:
+ * - Public SSR showcase on GET /
+ * - Private Bearer-authenticated HTTP API on /private/v1/*
+ * - Direct Worker RPC via Service Binding (`getPrivateRegistry()`)
+ */
+export class PennysiaTokensWorker extends WorkerEntrypoint<WorkerEnv> {
+  override async fetch(request: Request): Promise<Response> {
+    try {
+      return await handleRequest(request, this.env);
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          message: "unhandled worker error",
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return new Response("Internal Server Error", {
+        status: 500,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+  }
+
+  /**
+   * Service Binding RPC method for trusted Pennysia Workers (zero internet hop).
+   */
+  async getPrivateRegistry(): Promise<PrivateRegistryResponse> {
+    return getPrivateRegistry(this.env.OVERRIDES_KV);
+  }
+}
+
+export default PennysiaTokensWorker;
