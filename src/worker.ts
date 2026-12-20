@@ -4,7 +4,11 @@ import {
   opaqueNotFound,
   verifyBearerSecret,
 } from "./auth.js";
-import { PENNYSIA_FAVICON_SVG, PENNYSIA_LOGO_LIGHT_SVG } from "./brand.js";
+import {
+  PENNYSIA_FAVICON_SVG,
+  PENNYSIA_LOGO_DARK_SVG,
+  PENNYSIA_LOGO_LIGHT_SVG,
+} from "./brand.js";
 import {
   deleteKvOverride,
   type GetPrivateRegistryOptions,
@@ -27,6 +31,7 @@ import {
   type PennysiaPrivateRegistryPayload,
   type WorkerEnv,
 } from "./types.js";
+import { parseThemeFromCookieHeader } from "./ui-shared.js";
 
 const MAX_OVERRIDE_BODY_BYTES = 16_384;
 
@@ -55,6 +60,7 @@ function htmlSecurityHeaders(
     "content-type": "text/html; charset=utf-8",
     "content-security-policy": csp,
     "cache-control": cacheControl,
+    vary: "Cookie",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
     "referrer-policy": "no-referrer",
@@ -142,6 +148,24 @@ export async function handleRequest(
     });
   }
 
+  if (
+    pathname === "/brand/logo-on-dark.svg" &&
+    (method === "GET" || method === "HEAD")
+  ) {
+    return new Response(method === "HEAD" ? null : PENNYSIA_LOGO_DARK_SVG, {
+      status: 200,
+      headers: {
+        "content-type": "image/svg+xml; charset=utf-8",
+        "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+
+  const initialTheme = parseThemeFromCookieHeader(
+    request.headers.get("cookie"),
+  );
+
   // 1. Public Asset Directory: GET / (and HEAD /)
   if (pathname === "/" && (method === "GET" || method === "HEAD")) {
     const snapshot = await getPrivateRegistry(env, registryOptions);
@@ -154,6 +178,7 @@ export async function handleRequest(
       nonce,
       upbAppUrl: env.UPB_APP_URL,
       snapshot,
+      theme: initialTheme,
     });
 
     return new Response(method === "HEAD" ? null : html, {
@@ -179,6 +204,7 @@ export async function handleRequest(
       const html = renderTokenNotFoundHtml({
         nonce,
         upbAppUrl: env.UPB_APP_URL,
+        theme: initialTheme,
       });
       return new Response(method === "HEAD" ? null : html, {
         status: 404,
@@ -193,6 +219,7 @@ export async function handleRequest(
       const html = renderTokenNotFoundHtml({
         nonce,
         upbAppUrl: env.UPB_APP_URL,
+        theme: initialTheme,
       });
       return new Response(method === "HEAD" ? null : html, {
         status: 404,
@@ -205,6 +232,7 @@ export async function handleRequest(
         mint,
         nonce,
         upbAppUrl: env.UPB_APP_URL,
+        theme: initialTheme,
       });
       return new Response(method === "HEAD" ? null : html, {
         status: 404,
@@ -223,6 +251,7 @@ export async function handleRequest(
         mint,
         nonce,
         upbAppUrl: env.UPB_APP_URL,
+        theme: initialTheme,
       });
       return new Response(method === "HEAD" ? null : html, {
         status: 404,
@@ -253,6 +282,7 @@ export async function handleRequest(
       updatedAt: snapshot.updatedAt,
       nonce,
       upbAppUrl: env.UPB_APP_URL,
+      theme: initialTheme,
     });
 
     return new Response(method === "HEAD" ? null : html, {

@@ -1295,7 +1295,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Managed by");
     expect(html).toContain("PENNYSIA");
 
-    // Pennysia brand SVG assets served cleanly
+    // Pennysia brand SVG assets served cleanly (both light & dark logos)
     const logoRes = await handleRequest(
       new Request("https://tokens.pennysia.com/brand/logo-on-light.svg"),
       env,
@@ -1306,6 +1306,16 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     );
     expect(await logoRes.text()).toContain("<title>Pennysia</title>");
 
+    const darkLogoRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/brand/logo-on-dark.svg"),
+      env,
+    );
+    expect(darkLogoRes.status).toBe(200);
+    expect(darkLogoRes.headers.get("content-type")).toBe(
+      "image/svg+xml; charset=utf-8",
+    );
+    expect(await darkLogoRes.text()).toContain("<title>Pennysia</title>");
+
     const favRes = await handleRequest(
       new Request("https://tokens.pennysia.com/favicon.svg"),
       env,
@@ -1314,6 +1324,27 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(favRes.headers.get("content-type")).toBe(
       "image/svg+xml; charset=utf-8",
     );
+
+    // Navbar theme toggle & zero per-token verified checkmark badges
+    expect(res1.headers.get("vary")).toBe("Cookie");
+    expect(html).toContain("data-theme-toggle");
+    expect(html).toContain("/brand/logo-on-light.svg");
+    expect(html).toContain("/brand/logo-on-dark.svg");
+    expect(html).not.toContain("verified-icon");
+    expect(html).not.toContain("v-mark");
+    expect(html).not.toContain("tc-verified");
+    expect(html).not.toContain("palette-v-dot");
+
+    // SSR cookie-driven dark mode (zero hydration flash)
+    const darkRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/", {
+        headers: { cookie: "upb_theme=dark" },
+      }),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+    expect(darkRes.status).toBe(200);
+    expect(await darkRes.text()).toContain('<html lang="en" data-theme="dark">');
 
     // Zero leaked secrets or private routes
     expect(html).not.toContain(TEST_API_KEY);
@@ -1405,6 +1436,22 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("https://solana.com");
     expect(html).toContain("https://x.com/solana");
     expect(html).not.toContain('<div class="caution-banner"');
+    expect(html).toContain("data-theme-toggle");
+    expect(html).not.toContain("verified-icon");
+    expect(html).not.toContain("id-verified");
+
+    // SSR cookie-driven dark mode on /token/:mint
+    const darkDetailRes = await handleRequest(
+      new Request(`https://tokens.pennysia.com/token/${SOL_MINT}`, {
+        headers: { cookie: "upb_theme=dark" },
+      }),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+    expect(darkDetailRes.status).toBe(200);
+    expect(await darkDetailRes.text()).toContain(
+      '<html lang="en" data-theme="dark">',
+    );
 
     // Zero secrets or private endpoints
     expect(html).not.toContain(TEST_API_KEY);
@@ -1472,8 +1519,10 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
       const html = await res.text();
       expect(html).toContain("Token Not Found");
       expect(html).toContain("Back to Tokens");
-      expect(html).not.toMatch(/\sstyle\s*=/i);
-      expect(html).not.toMatch(/\son[a-z]+\s*=/i);
+      expect(html).toContain("data-theme-toggle");
+      const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
+      expect(htmlWithoutScripts).not.toMatch(/\sstyle\s*=/i);
+      expect(htmlWithoutScripts).not.toMatch(/\son[a-z]+\s*=/i);
     }
   });
 

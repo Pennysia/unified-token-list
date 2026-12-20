@@ -28,14 +28,16 @@ import {
   formatUpdatedDate,
   PENNYSIA_BRAND_HEAD_LINKS,
   renderCommandPaletteHtml,
+  renderHtmlTagOpen,
   renderSiteFooterHtml,
   renderStickyHeaderHtml,
   safeJsonForScript,
   SHARED_THEME_CSS,
   shortenMint,
   sliceSparkline24h,
+  THEME_TOGGLE_CLIENT_JS,
+  type ThemePreference,
   toCompactPaletteToken,
-  VERIFIED_CHECK_SVG,
 } from "./ui-shared.js";
 
 const SPL_TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -48,12 +50,14 @@ export interface TokenDetailRenderInput {
   updatedAt: number;
   nonce: string;
   upbAppUrl?: string;
+  theme?: ThemePreference | null;
 }
 
 export interface TokenNotFoundRenderInput {
   mint?: string;
   nonce: string;
   upbAppUrl?: string;
+  theme?: ThemePreference | null;
 }
 
 export function buildTokenDetailCsp(nonce: string): string {
@@ -311,7 +315,7 @@ function buildSemiCircleGaugeSvg(score: number | null): {
 
   if (score === null || !Number.isFinite(score)) {
     const svgHtml = `<svg class="gauge-svg" viewBox="0 0 220 122" width="220" height="122" fill="none" aria-label="Structural score unscored">
-      <path d="${trackD}" stroke="#efeff4" stroke-width="14" stroke-linecap="round"/>
+      <path d="${trackD}" stroke="var(--gauge-track)" stroke-width="14" stroke-linecap="round"/>
       <text x="${cx}" y="86" text-anchor="middle" class="gauge-val gauge-val-none">&mdash;</text>
       <text x="${cx}" y="106" text-anchor="middle" class="gauge-sub">Unscored</text>
     </svg>`;
@@ -326,7 +330,7 @@ function buildSemiCircleGaugeSvg(score: number | null): {
         ? "Moderate"
         : "Weak Metrics";
   const strokeColor =
-    clamped >= 80 ? "#00884c" : clamped >= 50 ? "#d97706" : "#9f0712";
+    clamped >= 80 ? "var(--pos)" : clamped >= 50 ? "var(--warn)" : "var(--neg)";
   const tierClass =
     clamped >= 80
       ? "gauge-tier-high"
@@ -348,7 +352,7 @@ function buildSemiCircleGaugeSvg(score: number | null): {
       : clamped.toFixed(1);
 
   const svgHtml = `<svg class="gauge-svg" viewBox="0 0 220 122" width="220" height="122" fill="none" aria-label="Organic score ${escapeHtml(displayScore)} out of 100 (${tierLabel})">
-    <path d="${trackD}" stroke="#efeff4" stroke-width="14" stroke-linecap="round"/>
+    <path d="${trackD}" stroke="var(--gauge-track)" stroke-width="14" stroke-linecap="round"/>
     ${valueArc}
     <text x="${cx}" y="84" text-anchor="middle" class="gauge-val">${escapeHtml(displayScore)}<tspan class="gauge-denom"> / 100</tspan></text>
     <text x="${cx}" y="106" text-anchor="middle" class="gauge-sub ${tierClass}">${escapeHtml(tierLabel)}</text>
@@ -449,11 +453,6 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       ? `<span class="tok-avatar tok-avatar-lg" data-avatar><img class="tok-img" src="${escapeHtml(token.logoUrl)}" alt="${safeSymbol} icon" width="48" height="48" decoding="async" referrerpolicy="no-referrer" /><span class="tok-mono" hidden>${monogram}</span></span>`
       : `<span class="tok-avatar tok-avatar-lg"><span class="tok-mono">${monogram}</span></span>`;
 
-  const verifiedBadge =
-    token.status === "verified"
-      ? `<span class="id-verified" title="Verified token">${VERIFIED_CHECK_SVG}</span>`
-      : "";
-
   const programLabel =
     token.program === "token-2022" ? "Token-2022" : "SPL Token";
   const programIdStr =
@@ -544,7 +543,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         ${gridLinesHtml}
         <g id="detail-dot-field">${geo.pathsMarkup}</g>
         <line id="chart-hover-line" x1="${DETAIL_PAD_L}" y1="${DETAIL_PAD_T}" x2="${DETAIL_PAD_L}" y2="${DETAIL_BASE_Y}" stroke="var(--chart-cursor)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" hidden/>
-        <circle id="chart-hover-dot" cx="${DETAIL_PAD_L}" cy="${DETAIL_PAD_T}" r="4.5" fill="${geo.toneColor}" stroke="#ffffff" stroke-width="2" hidden/>
+        <circle id="chart-hover-dot" cx="${DETAIL_PAD_L}" cy="${DETAIL_PAD_T}" r="4.5" fill="${geo.toneColor}" stroke="var(--card)" stroke-width="2" hidden/>
         <foreignObject id="chart-hover-fo" x="${DETAIL_PAD_L + 12}" y="${DETAIL_PAD_T + 12}" width="154" height="46" pointer-events="none" hidden>
           <div class="chart-hover-bubble">
             <div id="chart-hover-val" class="chart-hover-val"></div>
@@ -800,7 +799,6 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
                     <div class="variant-id">
                       <div class="variant-name-row">
                         <span class="variant-name">${escapeHtml(v.name)}</span>
-                        ${v.status === "verified" ? VERIFIED_CHECK_SVG : ""}
                       </div>
                       <div class="variant-sym">$${escapeHtml(v.symbol)}</div>
                     </div>
@@ -844,14 +842,14 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   });
 
   return `<!doctype html>
-<html lang="en">
+${renderHtmlTagOpen(input.theme)}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${safeName} ($${safeSymbol}) — Pennysia Tokens</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
   <meta name="description" content="${safeName} ($${safeSymbol}) Solana mint metrics, live chart, security signals, and 4-source attestations on Pennysia Tokens." />
-  <meta name="color-scheme" content="light" />
+  <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
     /* Breadcrumb */
@@ -929,11 +927,6 @@ ${SHARED_THEME_CSS}
       color: var(--text-extra-high);
     }
 
-    .id-verified {
-      display: inline-flex;
-      align-items: center;
-    }
-
     .id-pills {
       display: flex;
       flex-wrap: wrap;
@@ -979,7 +972,7 @@ ${SHARED_THEME_CSS}
       height: 36px;
       border-radius: 9999px;
       border: 1px solid var(--border-light);
-      background: #ffffff;
+      background: var(--card);
       color: var(--text-medium);
       display: inline-flex;
       align-items: center;
@@ -1072,8 +1065,8 @@ ${SHARED_THEME_CSS}
       padding: 6px 8px;
       border: 1px solid var(--border-medium);
       border-radius: 6px;
-      background: #ffffff;
-      box-shadow: 0 2px 10px rgba(14, 14, 15, 0.08);
+      background: var(--card);
+      box-shadow: var(--shadow-2);
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
@@ -1143,10 +1136,10 @@ ${SHARED_THEME_CSS}
     .range-btn:hover { color: var(--text-extra-high); }
 
     .range-btn.is-active {
-      background: #ffffff;
+      background: var(--selected);
       color: var(--text-extra-high);
       font-weight: 600;
-      box-shadow: 0 1px 2px rgba(18, 18, 18, 0.06);
+      box-shadow: var(--shadow-1);
     }
 
     .chart-source-note {
@@ -1159,7 +1152,7 @@ ${SHARED_THEME_CSS}
       height: 176px;
       border-radius: 14px;
       border: 1px solid var(--border-light);
-      background: #fafafc;
+      background: var(--card);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1279,7 +1272,7 @@ ${SHARED_THEME_CSS}
       color: var(--muted-head);
       padding: 11px 16px;
       border-bottom: 1px solid var(--border-light);
-      background: #fafafc;
+      background: var(--surface);
       white-space: nowrap;
     }
 
@@ -1289,7 +1282,7 @@ ${SHARED_THEME_CSS}
     }
 
     .markets-table tbody tr:last-child { border-bottom: none; }
-    .markets-table tbody tr:hover { background: #fafafc; }
+    .markets-table tbody tr:hover { background: var(--row-hover); }
 
     .markets-table td {
       padding: 12px 16px;
@@ -1361,7 +1354,7 @@ ${SHARED_THEME_CSS}
 
     .variant-card:hover {
       border-color: var(--border-medium);
-      box-shadow: 0 4px 14px rgba(14, 14, 15, 0.05);
+      box-shadow: var(--shadow-2);
     }
 
     .variant-top {
@@ -1427,7 +1420,7 @@ ${SHARED_THEME_CSS}
       padding: 0 10px;
       border-radius: 9999px;
       border: 1px solid var(--border-light);
-      background: #ffffff;
+      background: var(--card);
       color: var(--text-high);
       font-size: 11.5px;
       font-weight: 600;
@@ -1622,29 +1615,29 @@ ${SHARED_THEME_CSS}
       font-family: var(--font-sans);
       font-size: 26px;
       font-weight: 700;
-      fill: #0e0e0f;
+      fill: var(--text-extra-high);
       font-variant-numeric: tabular-nums;
     }
 
-    .gauge-val-none { fill: rgba(14, 14, 15, 0.35); }
+    .gauge-val-none { fill: var(--text-extra-low); }
 
     .gauge-denom {
       font-size: 13px;
       font-weight: 500;
-      fill: rgba(14, 14, 15, 0.45);
+      fill: var(--text-low);
     }
 
     .gauge-sub {
       font-family: var(--font-sans);
       font-size: 12.5px;
       font-weight: 600;
-      fill: rgba(14, 14, 15, 0.52);
+      fill: var(--text-low);
     }
 
-    .gauge-tier-high { fill: #00884c; }
-    .gauge-tier-mid { fill: #b45309; }
-    .gauge-tier-low { fill: #9f0712; }
-    .gauge-tier-none { fill: rgba(14, 14, 15, 0.45); }
+    .gauge-tier-high { fill: var(--pos); }
+    .gauge-tier-mid { fill: var(--warn); }
+    .gauge-tier-low { fill: var(--neg); }
+    .gauge-tier-none { fill: var(--text-low); }
 
     .attest-list {
       border-top: 1px solid var(--border-light);
@@ -1788,9 +1781,9 @@ ${SHARED_THEME_CSS}
     .side-tab:hover { color: var(--text-extra-high); }
 
     .side-tab.is-active {
-      background: #ffffff;
+      background: var(--selected);
       color: var(--text-extra-high);
-      box-shadow: 0 1px 3px rgba(14, 14, 15, 0.08);
+      box-shadow: var(--shadow-1);
     }
 
     .venue-list {
@@ -1867,8 +1860,8 @@ ${SHARED_THEME_CSS}
       width: 100%;
       height: 42px;
       border-radius: 9999px;
-      background: var(--brand-ink);
-      color: #ffffff;
+      background: var(--primary);
+      color: var(--on-primary);
       font-size: 13.5px;
       font-weight: 600;
       text-decoration: none;
@@ -1879,7 +1872,7 @@ ${SHARED_THEME_CSS}
       transition: background-color 140ms ease;
     }
 
-    .side-primary-cta:hover { background: var(--brand-ink-hover); }
+    .side-primary-cta:hover { background: var(--primary-hover); }
 
     .inspect-list {
       display: flex;
@@ -1962,7 +1955,6 @@ ${SHARED_THEME_CSS}
         <div class="id-body">
           <div class="id-title-row">
             <h1>${safeName}</h1>
-            ${verifiedBadge}
           </div>
           <div class="id-pills">
             <span class="id-pill id-pill-sym">$${safeSymbol}</span>
@@ -2627,6 +2619,8 @@ ${SHARED_THEME_CSS}
         }
       }
 
+${THEME_TOGGLE_CLIENT_JS}
+      initThemeToggle();
 ${COMMAND_PALETTE_CLIENT_JS}
       initCommandPalette(paletteTokens);
     })();
@@ -2642,13 +2636,13 @@ export function renderTokenNotFoundHtml(
   const tradeBaseUrl = resolveUpbAppUrl(input.upbAppUrl);
 
   return `<!doctype html>
-<html lang="en">
+${renderHtmlTagOpen(input.theme)}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Token Not Found — Pennysia Tokens</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
-  <meta name="color-scheme" content="light" />
+  <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
     .not-found {
@@ -2656,7 +2650,7 @@ ${SHARED_THEME_CSS}
       max-width: 480px;
       border: 1px solid var(--border-light);
       border-radius: 16px;
-      background: #ffffff;
+      background: var(--card);
       padding: 36px 28px;
       text-align: center;
     }
@@ -2686,14 +2680,14 @@ ${SHARED_THEME_CSS}
       height: 38px;
       padding: 0 18px;
       border-radius: 9999px;
-      background: var(--brand-ink);
-      color: #ffffff;
+      background: var(--primary);
+      color: var(--on-primary);
       font-size: 13.5px;
       font-weight: 500;
       text-decoration: none;
       transition: background-color 140ms ease;
     }
-    .back-pill:hover { background: var(--brand-ink-hover); }
+    .back-pill:hover { background: var(--primary-hover); }
   </style>
 </head>
 <body>
@@ -2709,6 +2703,12 @@ ${SHARED_THEME_CSS}
   </div>
 
   ${renderSiteFooterHtml(tradeBaseUrl)}
+  <script nonce="${safeNonce}">
+    (() => {
+${THEME_TOGGLE_CLIENT_JS}
+      initThemeToggle();
+    })();
+  </script>
 </body>
 </html>`;
 }

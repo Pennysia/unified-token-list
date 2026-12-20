@@ -16,13 +16,15 @@ import {
   formatSourceLabel,
   PENNYSIA_BRAND_HEAD_LINKS,
   renderCommandPaletteHtml,
+  renderHtmlTagOpen,
   renderMiniSparklineSvg,
   renderSiteFooterHtml,
   renderStickyHeaderHtml,
   safeJsonForScript,
   SHARED_THEME_CSS,
   sliceSparkline24h,
-  VERIFIED_CHECK_SVG,
+  THEME_TOGGLE_CLIENT_JS,
+  type ThemePreference,
 } from "./ui-shared.js";
 
 const PAGE_SIZE = 50;
@@ -34,6 +36,7 @@ export interface ShowcaseRenderInput {
   nonce: string;
   upbAppUrl?: string;
   snapshot?: PennysiaPrivateRegistryPayload;
+  theme?: ThemePreference | null;
 }
 
 export { escapeHtml };
@@ -312,10 +315,6 @@ function buildHighlightCardHtml(options: {
   const mcapText = escapeHtml(formatCompactUsd(token.market.marketCapUsd));
   const volText = escapeHtml(formatCompactUsd(token.market.volume24hUsd));
   const holdersText = escapeHtml(formatCompactNumber(token.market.holders));
-  const verifiedMark =
-    token.status === "verified"
-      ? `<span class="tc-verified" title="Verified token">${VERIFIED_CHECK_SVG}</span>`
-      : "";
 
   const spark24 = sliceSparkline24h(token.market.sparkline7d);
   const sparkPoints =
@@ -351,7 +350,6 @@ function buildHighlightCardHtml(options: {
         <span class="tc-id">
           <span class="tc-name-row">
             <span class="tc-name">${safeName}</span>
-            ${verifiedMark}
           </span>
           <span class="tc-sym">${safeSymbol}</span>
         </span>
@@ -388,11 +386,6 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   const safeName = escapeHtml(token.name);
   const detailHref = `/token/${encodeURIComponent(token.mint)}`;
 
-  const verifiedMark =
-    token.status === "verified"
-      ? `<span class="v-mark" title="Verified token">${VERIFIED_CHECK_SVG}</span>`
-      : "";
-
   const flaggedMark =
     token.advisory === "flagged"
       ? `<span class="flag-pill" title="Operator advisory flagged">Caution</span>`
@@ -428,7 +421,6 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
       <span class="row-token-text">
         <span class="row-name">${safeName}</span>
         <span class="row-sym">$${safeSymbol}</span>
-        ${verifiedMark}
         ${flaggedMark}
       </span>
     </a>
@@ -543,14 +535,14 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   });
 
   return `<!doctype html>
-<html lang="en">
+${renderHtmlTagOpen(input.theme)}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Pennysia Tokens — Curated Solana Token Directory</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
   <meta name="description" content="Curated Solana mainnet token directory aggregating Pennysia Curated, Solana Foundation tokens.xyz, Jupiter Verified, and live CoinGecko market intelligence." />
-  <meta name="color-scheme" content="light" />
+  <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
     /* Registry Stats Hero Strip */
@@ -645,7 +637,7 @@ ${SHARED_THEME_CSS}
 
     .tc-card:hover {
       border-color: var(--border-medium);
-      box-shadow: 0 1px 2px rgba(18, 18, 18, 0.04), 0 8px 28px rgba(18, 18, 18, 0.06);
+      box-shadow: var(--shadow-2);
     }
 
     .tc-card-empty {
@@ -689,12 +681,6 @@ ${SHARED_THEME_CSS}
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-
-    .tc-verified {
-      flex: none;
-      display: inline-flex;
-      align-items: center;
     }
 
     .tc-sym {
@@ -850,9 +836,10 @@ ${SHARED_THEME_CSS}
     }
 
     .cat-tab.is-active {
-      background: var(--surface);
+      background: var(--selected);
       color: var(--text-extra-high);
       font-weight: 600;
+      box-shadow: var(--shadow-1);
     }
 
     .filter-right {
@@ -870,7 +857,7 @@ ${SHARED_THEME_CSS}
       padding: 0 11px;
       border-radius: 9999px;
       border: 1px solid var(--border-light);
-      background: #ffffff;
+      background: var(--card);
       color: var(--text-medium);
       font-family: inherit;
       font-size: 12.5px;
@@ -937,7 +924,7 @@ ${SHARED_THEME_CSS}
       color: var(--muted-head);
       padding: 13px 18px;
       border-bottom: 1px solid var(--border-light);
-      background: rgba(255, 255, 255, 0.96);
+      background: var(--thead-bg);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
       white-space: nowrap;
@@ -994,7 +981,7 @@ ${SHARED_THEME_CSS}
     }
 
     tbody tr.dir-row:last-child td { border-bottom: none; }
-    tbody tr.dir-row:hover td { background: #fafafc; }
+    tbody tr.dir-row:hover td { background: var(--row-hover); }
 
     td {
       padding: 0 18px;
@@ -1029,11 +1016,6 @@ ${SHARED_THEME_CSS}
       font-size: 14px;
       font-weight: 400;
       color: var(--text-low);
-    }
-
-    .v-mark {
-      display: inline-flex;
-      align-items: center;
     }
 
     .flag-pill {
@@ -1096,7 +1078,9 @@ ${SHARED_THEME_CSS}
       justify-content: center;
       padding: 18px;
       border-top: 1px solid var(--border-light);
-      background: #ffffff;
+      border-bottom-left-radius: 14px;
+      border-bottom-right-radius: 14px;
+      background: var(--card);
     }
 
     .show-more-btn {
@@ -1104,7 +1088,7 @@ ${SHARED_THEME_CSS}
       padding: 0 20px;
       border-radius: 9999px;
       border: 1px solid var(--border-medium);
-      background: #ffffff;
+      background: var(--well);
       color: var(--text-extra-high);
       font-family: inherit;
       font-size: 13.5px;
@@ -1114,7 +1098,7 @@ ${SHARED_THEME_CSS}
     }
 
     .show-more-btn:hover {
-      background: var(--surface);
+      background: var(--surface-hover);
       border-color: var(--text-extra-high);
     }
 
@@ -1300,30 +1284,6 @@ ${rowsHtml}
         return node;
       }
 
-      function createVerifiedSvg() {
-        const svg = document.createElementNS(SVG_NS, "svg");
-        svg.setAttribute("class", "verified-icon");
-        svg.setAttribute("viewBox", "0 0 16 16");
-        svg.setAttribute("width", "14");
-        svg.setAttribute("height", "14");
-        svg.setAttribute("fill", "none");
-        svg.setAttribute("aria-hidden", "true");
-        const c = document.createElementNS(SVG_NS, "circle");
-        c.setAttribute("cx", "8");
-        c.setAttribute("cy", "8");
-        c.setAttribute("r", "7");
-        c.setAttribute("fill", "#d9fae3");
-        const p = document.createElementNS(SVG_NS, "path");
-        p.setAttribute("d", "M5.1 8.2L7.1 10.2L11 6.1");
-        p.setAttribute("stroke", "#00884c");
-        p.setAttribute("stroke-width", "1.6");
-        p.setAttribute("stroke-linecap", "round");
-        p.setAttribute("stroke-linejoin", "round");
-        svg.appendChild(c);
-        svg.appendChild(p);
-        return svg;
-      }
-
       function createSparklineNode(points, tone) {
         if (!Array.isArray(points) || points.length < 2) {
           return el("span", "spark-empty", "\u2014");
@@ -1448,12 +1408,6 @@ ${rowsHtml}
         const textWrap = el("span", "row-token-text");
         textWrap.appendChild(el("span", "row-name", t.n));
         textWrap.appendChild(el("span", "row-sym", "$" + t.s));
-        if (t.st === "verified") {
-          const v = el("span", "v-mark");
-          v.title = "Verified token";
-          v.appendChild(createVerifiedSvg());
-          textWrap.appendChild(v);
-        }
         if (t.a === "flagged") {
           const fl = el("span", "flag-pill", "Caution");
           fl.title = "Operator advisory flagged";
@@ -1647,6 +1601,8 @@ ${rowsHtml}
         });
       }
 
+${THEME_TOGGLE_CLIENT_JS}
+      initThemeToggle();
 ${COMMAND_PALETTE_CLIENT_JS}
       initCommandPalette(allTokens);
     })();
