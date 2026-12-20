@@ -12,6 +12,8 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "validate": "tsx scripts/validate-curated.ts",
+    "audit:registry": "tsx scripts/audit-registry.ts",
+    "curate": "tsx scripts/curate.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

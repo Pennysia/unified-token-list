@@ -1624,5 +1624,375 @@
     "website": "https://www.chaingpt.org",
     "notes": "On-chain verified ChainGPT token on Solana.",
     "updatedAt": 1797724800000
+  },
+  {
+    "mint": "LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L",
+    "symbol": "LINK",
+    "name": "Chainlink Token",
+    "decimals": 9,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "majors",
+      "defi"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/9eccb0fc53e764ca9b879561093ea9bbb014b45e5b1c37b225204c3b6fe86889.webp",
+    "coingeckoId": "chainlink",
+    "website": "https://chain.link",
+    "notes": "Canonical Chainlink (CCIP) oracle network token on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sEto6",
+    "symbol": "USDY",
+    "name": "Ondo US Dollar Yield",
+    "decimals": 6,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "stablecoins",
+      "rwas"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/066081e438be2917db329bf0b9322af1ad6cd098ff3ee7c403648e152f29e29b.webp",
+    "coingeckoId": "ondo-us-dollar-yield",
+    "website": "https://ondo.finance",
+    "notes": "Ondo Finance tokenized US Treasuries yield-bearing dollar note on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "Eh6XEPhSwoLv5wFApukmnaVSHQ6sAnoD9BmgmwQoN2sN",
+    "symbol": "sUSDe",
+    "name": "Staked USDe",
+    "decimals": 9,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "stablecoins",
+      "defi"
+    ],
+    "logoUrl": "https://arweave.net/iY7Aj5iwHKDIDL0m7QxeQN2URRrphWRpdKPJjE8fcaQ",
+    "coingeckoId": "ethena-staked-usde",
+    "website": "https://ethena.fi",
+    "notes": "Ethena yield-bearing Staked USDe synthetic dollar on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "AvZZF1YaZDziPY2RCK4oJrRVrbN3mTD9NL24hPeaZeUj",
+    "symbol": "syrupUSDC",
+    "name": "Syrup USDC",
+    "decimals": 6,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "stablecoins",
+      "defi"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/a4463ba5c3406775b687fd7c2a25d4bcb6dec8a31b62fbf6d9357ada7569d713.webp",
+    "coingeckoId": "syrupusdc",
+    "website": "https://syrup.fi",
+    "notes": "Maple Finance institutional yield-bearing Syrup USDC on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof",
+    "symbol": "RENDER",
+    "name": "Render Token",
+    "decimals": 8,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "majors",
+      "ai",
+      "depin"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/aca530a6e0393e07e52c06c30a61cf29367377a6dc8c70abcf75cbcc42996c98.webp",
+    "coingeckoId": "render-token",
+    "website": "https://rendernetwork.com",
+    "notes": "Render Network decentralized GPU compute & AI rendering token on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "1NJMqVM4PadjuzYmeB7zV7q7DV8oB3ExaQCd9x6KsLz",
+    "symbol": "INJ",
+    "name": "Injective",
+    "decimals": 9,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "majors",
+      "defi"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/e0d8c3f48debb8e188cb7cbffdf6f26a8d9562e0b42cd0d2c5839f3a92164eed.webp",
+    "coingeckoId": "injective-protocol",
+    "website": "https://injective.com",
+    "notes": "Canonical Injective Protocol cross-chain asset on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "Grass7B4RdKfBCjTKgSqnXkqjwiGvQyFbuSCUJr3XXjs",
+    "symbol": "GRASS",
+    "name": "Grass",
+    "decimals": 9,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "ai",
+      "depin"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/09039fb552ac7e321d6e578a256cf4fa27608c89939548718de592ee79a3eeef.webp",
+    "coingeckoId": "grass",
+    "website": "https://getgrass.io",
+    "notes": "Grass decentralized AI web data & bandwidth DePIN network on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "7JA5eZdCzztSfQbJvS8aVVxMFfd81Rs9VvwnocV1mKHu",
+    "symbol": "GEOD",
+    "name": "Geodnet Token",
+    "decimals": 9,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "depin"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/1db14b6a0f5380354ef850bff09d4e5861f7c0678983bd65e211eda4c8c073f0.webp",
+    "coingeckoId": "geodnet",
+    "website": "https://geodnet.com",
+    "notes": "GEODNET decentralized RTK geospatial & positioning DePIN network on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux",
+    "symbol": "HNT",
+    "name": "Helium Network Token",
+    "decimals": 8,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "depin"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/fd5b33a3b7de86b741034fee63fcb323405b0f2091e8e1175d5f748f584f9b69.webp",
+    "coingeckoId": "helium",
+    "website": "https://helium.com",
+    "notes": "Helium decentralized wireless IoT & 5G mobile network token on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "BZLbGTNCSFfoth2GYDtwr7e4imWzpR5jqcUuGEwr646K",
+    "symbol": "IO",
+    "name": "IO",
+    "decimals": 8,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "ai",
+      "depin"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/3d65d3ff67cc6ec857f306eaa4b50ee0431008bf222b5a9d57b363c8a2509c32.webp",
+    "coingeckoId": "io",
+    "website": "https://io.net",
+    "notes": "io.net decentralized AI GPU cloud compute network token on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "nosXBVoaCTtYdLvKY6Csb4AC8JCdQKKAaWYtx2ZMoo7",
+    "symbol": "NOS",
+    "name": "Nosana",
+    "decimals": 6,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "ai",
+      "depin"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/e4bc76a38b327177b0b4fa3ef0dee512c966544cc404db46ed66405191f91f63.webp",
+    "coingeckoId": "nosana",
+    "website": "https://nosana.com",
+    "notes": "Nosana decentralized GPU inference grid for AI workloads on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "J6pQQ3FAcJQeWPPGppWRb4nM8jU3wLyYbRrLh7feMfvd",
+    "symbol": "2Z",
+    "name": "DoubleZero",
+    "decimals": 8,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "depin"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/7820288e5e30283a94bdaeab826a57129c003b5b8692f018c4082634b84033ea.webp",
+    "coingeckoId": "doublezero",
+    "website": "https://doublezero.xyz",
+    "notes": "DoubleZero high-performance fiber network infrastructure token on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "5Y8NV33Vv7WbnLfq3zBcKSdYPrk7g2KoiQoe7M2tcxp5",
+    "symbol": "ONyc",
+    "name": "OnRe Tokenized Reinsurance",
+    "decimals": 9,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "rwas",
+      "defi"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/3c6a20af942c77cb06698d10a9a70947d33fbffb76d6dc98555798fd0cafd5e7.webp",
+    "coingeckoId": "onyc",
+    "website": "https://www.onre.finance",
+    "notes": "OnRe Finance institutional tokenized reinsurance yield asset on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "SoLvHDFVstC74Jr9eNLTDoG4goSUsn1RENmjNtFKZvW",
+    "symbol": "SolvBTC",
+    "name": "SolvBTC",
+    "decimals": 8,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "majors",
+      "defi"
+    ],
+    "logoUrl": "https://res1.sft-api.com/token/SolvBTC.png",
+    "coingeckoId": "solv-btc",
+    "website": "https://solana.solv.finance",
+    "notes": "Solv Protocol Bitcoin reserve & DeFi liquidity token on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "3orqhCKM5admbcHkHQhRAEKbXhUT5VPgsQqz7fBa6QdF",
+    "symbol": "FBTC",
+    "name": "FunctionBTC",
+    "decimals": 8,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "majors",
+      "defi"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/c3f1fd14eb80aed440b3cc625ed1e58e92250b5e475e377ad65b994636a6803c.webp",
+    "coingeckoId": "ignition-fbtc",
+    "website": "https://www.fxn.xyz",
+    "notes": "Function (Ignition) 1:1 omnichain Bitcoin asset on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "euro5sNHrZC2wu2RoLvy6xxoVMc3Qnd1vjxoWf4MftA",
+    "symbol": "EUROP",
+    "name": "EURØP",
+    "decimals": 6,
+    "program": "token-2022",
+    "status": "verified",
+    "lists": [
+      "stablecoins"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/9e0d16e408fbd97f23b1af005952ce1f1a58e5df588d56ea628998e574d682fc.webp",
+    "coingeckoId": "schuman-europ",
+    "website": "https://schuman.io",
+    "notes": "Schuman Financial MiCA-compliant Euro stablecoin on Solana Token-2022.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "sUSDai6Y3GxysDEtA9BVcEFTaog6UZpYUVxJiMhAKYE",
+    "symbol": "sUSDai",
+    "name": "Staked USDai",
+    "decimals": 6,
+    "program": "token-2022",
+    "status": "verified",
+    "lists": [
+      "stablecoins",
+      "defi",
+      "ai"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/72ae39efa81b0503ef8a14570b8125564d5fa3cce86cd79cd974de81fdf813f6.webp",
+    "coingeckoId": "susdai",
+    "website": "https://usd.ai",
+    "notes": "Yield-bearing Staked USDai backed by AI hardware infrastructure credit on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "2uxaYT1fVrp6Fg2BrxQcyKSW91hefM6dG9krpbeDiirT",
+    "symbol": "reUSD",
+    "name": "Re Protocol reUSD",
+    "decimals": 9,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "stablecoins",
+      "rwas"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/90cb102dd63ddc83c4be245d0afdab947ec526d3463e7514a6c1ddfdd2c657d6.webp",
+    "coingeckoId": "re-protocol-reusd",
+    "website": "https://re.xyz",
+    "notes": "Re Protocol institutional reinsurance-backed yield dollar on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "59obFNBzyTBGowrkif5uK7ojS58vsuWz3ZCvg6tfZAGw",
+    "symbol": "PST",
+    "name": "PayFi Strategy Token USDC",
+    "decimals": 6,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "stablecoins",
+      "defi"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/24bca961992331000062516b624718908d83011e53a2fd8d24a8f7b622193dbc.webp",
+    "coingeckoId": "payfi-strategy-token-usdc",
+    "website": "https://huma.finance",
+    "notes": "Huma Finance PayFi yield-bearing USDC strategy token on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "HAYQtfJEQ9DbDbaHEhxfGsWbSZ3ywthdsVB3PuB72DYe",
+    "symbol": "apxUSD",
+    "name": "apxUSD",
+    "decimals": 6,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "stablecoins",
+      "defi"
+    ],
+    "logoUrl": "https://apyx-token-logos.apxusd-supply-1337.workers.dev/apxusd-256.png",
+    "coingeckoId": "apxusd",
+    "website": "https://apyx.fi",
+    "notes": "Apyx yield-bearing USD stablecoin on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "HNg5PYJmtqcmzXrv6S9zP1CDKk5BgDuyFBxbvNApump",
+    "symbol": "ALCH",
+    "name": "Alchemist AI",
+    "decimals": 6,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "ai"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/8a88c6db61864e2f66afb3353fb4ba989f61c3ec189b414b4659f086ab2d3c82.webp",
+    "coingeckoId": "alchemist-ai",
+    "website": "https://alchemistai.app",
+    "notes": "Alchemist AI no-code AI application generation platform token on Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "PEAQjk7SRS6rXHVFFmpRr7zrC4g5ZuEebpwTxvaLr3b",
+    "symbol": "PEAQ",
+    "name": "peaq",
+    "decimals": 9,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": [
+      "depin"
+    ],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/589f168f30641a684cc9477e6893ab783beb7f1ff0458a66ec13f6b102c3ba09.webp",
+    "coingeckoId": "peaq-2",
+    "website": "https://www.peaq.xyz",
+    "notes": "peaq DePIN & machine economy infrastructure token bridged to Solana.",
+    "updatedAt": 1797724800000
   }
 ]

@@ -13,6 +13,7 @@ import {
   deleteKvOverride,
   type GetPrivateRegistryOptions,
   getPrivateRegistry,
+  getRegistryCacheTelemetry,
   listKvOverrides,
   selectShowcaseTokens,
   toPrivateApiSnapshot,
@@ -31,7 +32,7 @@ import {
   type PennysiaPrivateRegistryPayload,
   type WorkerEnv,
 } from "./types.js";
-import { parseThemeFromCookieHeader } from "./ui-shared.js";
+import { escapeHtml, parseThemeFromCookieHeader } from "./ui-shared.js";
 
 const MAX_OVERRIDE_BODY_BYTES = 16_384;
 
@@ -157,6 +158,51 @@ export async function handleRequest(
       headers: {
         "content-type": "image/svg+xml; charset=utf-8",
         "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+
+  // 0b. SEO & crawler endpoints (/robots.txt, /sitemap.xml)
+  if (pathname === "/robots.txt" && (method === "GET" || method === "HEAD")) {
+    const robots = [
+      "User-agent: *",
+      "Allow: /",
+      "Disallow: /private/",
+      `Sitemap: ${url.origin}/sitemap.xml`,
+      "",
+    ].join("\n");
+    return new Response(method === "HEAD" ? null : robots, {
+      status: 200,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "public, max-age=3600",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+
+  if (pathname === "/sitemap.xml" && (method === "GET" || method === "HEAD")) {
+    const snapshot = await getPrivateRegistry(env, registryOptions);
+    const publicTokens = selectShowcaseTokens(snapshot).slice(0, 500);
+    const lastMod = new Date(
+      snapshot.updatedAt > 0 ? snapshot.updatedAt : Date.now(),
+    )
+      .toISOString()
+      .slice(0, 10);
+    const urls = [
+      `  <url><loc>${escapeHtml(url.origin)}/</loc><lastmod>${lastMod}</lastmod><changefreq>hourly</changefreq><priority>1.0</priority></url>`,
+      ...publicTokens.map(
+        (t) =>
+          `  <url><loc>${escapeHtml(url.origin)}/token/${encodeURIComponent(t.mint)}</loc><lastmod>${lastMod}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>`,
+      ),
+    ].join("\n");
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+    return new Response(method === "HEAD" ? null : xml, {
+      status: 200,
+      headers: {
+        "content-type": "application/xml; charset=utf-8",
+        "cache-control": "public, max-age=3600",
         "x-content-type-options": "nosniff",
       },
     });
@@ -294,9 +340,16 @@ export async function handleRequest(
     });
   }
 
-  // 3. Minimal health check: GET /health (no tokens, mints, or secrets leaked)
+  // 3. Health & observability probe: GET /health (no tokens, mints, or secrets leaked)
   if (pathname === "/health" && (method === "GET" || method === "HEAD")) {
     const snapshot = await getPrivateRegistry(env, registryOptions);
+    const telemetry = getRegistryCacheTelemetry(env, registryOptions.nowMs);
+    let pricedCount = 0;
+    let categorizedCount = 0;
+    for (const token of snapshot.tokens) {
+      if (token.market.priceUsd !== null) pricedCount += 1;
+      if (token.lists.length > 0) categorizedCount += 1;
+    }
     return new Response(
       method === "HEAD"
         ? null
@@ -304,6 +357,9 @@ export async function handleRequest(
             ok: true,
             count: snapshot.verifiedCount,
             totalCount: snapshot.totalCount,
+            pricedCount,
+            categorizedCount,
+            cacheState: telemetry.cacheState,
             sourcesActive: snapshot.sourcesActive,
           }),
       {
@@ -420,7 +476,9 @@ export async function handleRequest(
 export class PennysiaTokensWorker extends WorkerEntrypoint<WorkerEnv> {
   override async fetch(request: Request): Promise<Response> {
     try {
-      return await handleRequest(request, this.env);
+      return await handleRequest(request, this.env, {
+        waitUntil: (promise) => this.ctx.waitUntil(promise),
+      });
     } catch (err) {
       console.error(
         JSON.stringify({
@@ -443,7 +501,9 @@ export class PennysiaTokensWorker extends WorkerEntrypoint<WorkerEnv> {
    * Service Binding RPC method for trusted Pennysia Workers (zero internet hop).
    */
   async getPrivateRegistry(): Promise<PennysiaPrivateRegistryPayload> {
-    const snapshot = await getPrivateRegistry(this.env);
+    const snapshot = await getPrivateRegistry(this.env, {
+      waitUntil: (promise) => this.ctx.waitUntil(promise),
+    });
     return toPrivateApiSnapshot(snapshot);
   }
 }

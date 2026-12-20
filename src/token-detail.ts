@@ -849,6 +849,10 @@ ${renderHtmlTagOpen(input.theme)}
   <title>${safeName} ($${safeSymbol}) — Pennysia Tokens</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
   <meta name="description" content="${safeName} ($${safeSymbol}) Solana mint metrics, live chart, security signals, and 4-source attestations on Pennysia Tokens." />
+  <meta property="og:title" content="${safeSymbol} (${safeName}) — Pennysia Tokens" />
+  <meta property="og:description" content="Spot price ${escapeHtml(formatPriceUsd(token.market.priceUsd))}, on-chain security signals, live Solana DEX pools, and 4-source attestations for ${safeName}." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary" />
   <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}

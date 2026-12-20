@@ -1,0 +1,108 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  CURATED_LIST_IDS,
+  type CuratedListId,
+  type CuratedSeedToken,
+  isValidSolanaMint,
+  validateCuratedSeedToken,
+} from "../src/types.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const CURATED_PATH = resolve(__dirname, "../data/curated.json");
+
+function parseFlags(argv: readonly string[]): Map<string, string> {
+  const flags = new Map<string, string>();
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (!arg.startsWith("--")) continue;
+    const key = arg.slice(2);
+    const val = argv[i + 1];
+    if (val !== undefined && !val.startsWith("--")) {
+      flags.set(key, val);
+      i += 1;
+    } else {
+      flags.set(key, "true");
+    }
+  }
+  return flags;
+}
+
+function usage(): never {
+  console.error(`Usage:
+  pnpm curate add --mint <addr> --symbol <SYM> --name "<Name>" --decimals <0..18> --program <spl-token|token-2022> --lists <a,b> [--status verified|listed] [--logo https://...] [--coingecko id] [--website https://...] [--notes "..."]
+  pnpm curate remove --mint <addr>`);
+  process.exit(1);
+}
+
+function main(): void {
+  const [cmd, ...rest] = process.argv.slice(2);
+  if (!cmd || (cmd !== "add" && cmd !== "remove")) usage();
+
+  const flags = parseFlags(rest);
+  const mint = flags.get("mint")?.trim() ?? "";
+  if (!isValidSolanaMint(mint)) {
+    console.error("Error: --mint must be a valid 32-byte Base58 Solana address.");
+    process.exit(1);
+  }
+
+  const raw = JSON.parse(readFileSync(CURATED_PATH, "utf8")) as CuratedSeedToken[];
+  if (!Array.isArray(raw)) {
+    console.error("data/curated.json must be a JSON array.");
+    process.exit(1);
+  }
+
+  if (cmd === "remove") {
+    const next = raw.filter((t) => t.mint !== mint);
+    if (next.length === raw.length) {
+      console.error(`Mint not found in data/curated.json: ${mint}`);
+      process.exit(1);
+    }
+    writeFileSync(CURATED_PATH, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+    console.log(`Removed ${mint}. Curated count: ${next.length}`);
+    return;
+  }
+
+  const rawLists = (flags.get("lists") ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const canonicalLists = CURATED_LIST_IDS.filter((id) =>
+    rawLists.includes(id),
+  ) as CuratedListId[];
+
+  const candidate = {
+    mint,
+    symbol: flags.get("symbol")?.trim(),
+    name: flags.get("name")?.trim(),
+    decimals: Number(flags.get("decimals")),
+    program: flags.get("program")?.trim() ?? "spl-token",
+    status: flags.get("status")?.trim() ?? "verified",
+    lists: canonicalLists,
+    logoUrl: flags.get("logo") ?? null,
+    coingeckoId: flags.get("coingecko") ?? null,
+    website: flags.get("website") ?? null,
+    notes: flags.get("notes") ?? null,
+    updatedAt: Date.now(),
+  };
+
+  const validated = validateCuratedSeedToken(candidate);
+  if (!validated.ok) {
+    console.error(`Validation failed:\n  - ${validated.errors.join("\n  - ")}`);
+    process.exit(1);
+  }
+
+  const idx = raw.findIndex((t) => t.mint === mint);
+  if (idx >= 0) {
+    raw[idx] = validated.value;
+    console.log(`Updated ${validated.value.symbol} (${mint}) in data/curated.json.`);
+  } else {
+    raw.push(validated.value);
+    console.log(`Added ${validated.value.symbol} (${mint}) to data/curated.json (total: ${raw.length}).`);
+  }
+
+  writeFileSync(CURATED_PATH, `${JSON.stringify(raw, null, 2)}\n`, "utf8");
+}
+
+main();

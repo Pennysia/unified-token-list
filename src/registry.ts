@@ -1,5 +1,10 @@
 import rawCuratedData from "../data/curated.json";
 import {
+  classifyJupiterTags,
+  inferSecondaryLists,
+  sanitizeJupiterMarketMetrics,
+} from "./classifier.js";
+import {
   clearCoinGeckoCache,
   type CoinGeckoMarketRecord,
   type CoinGeckoSourceData,
@@ -38,10 +43,12 @@ import {
 const OVERRIDE_KEY_PREFIX = "override:";
 
 /**
- * In-memory fresh TTL for the aggregated multi-source registry snapshot (3 minutes).
+ * In-memory fresh TTL (3 min) and stale-while-revalidate ceiling (15 min) for
+ * the aggregated multi-source registry snapshot.
  * Never persisted to KV or disk (CoinGecko compliance).
  */
 export const REGISTRY_CACHE_TTL_MS = 3 * 60 * 1000;
+export const REGISTRY_STALE_TTL_MS = 15 * 60 * 1000;
 
 /**
  * Returns the validated canonical seed tokens from data/curated.json.
@@ -431,55 +438,37 @@ export function buildRegistrySnapshot(
       status = "listed";
     }
 
-    // Curated list memberships (map all Jupiter verified category tags cleanly)
-    const jupLists: CuratedListId[] = [];
-    let jupExcluded = false;
-    if (jup) {
-      const lowerTags = new Set(jup.tags.map((t) => t.toLowerCase()));
-      if (
-        lowerTags.has("deprecated") ||
-        lowerTags.has("duplicate") ||
-        lowerTags.has("internal")
-      ) {
-        jupExcluded = true;
-      }
-      if (lowerTags.has("major")) jupLists.push("majors");
-      if (lowerTags.has("stable")) jupLists.push("stablecoins");
-      if (lowerTags.has("lst") || lowerTags.has("original-lst")) {
-        jupLists.push("lsts");
-      }
-      if (lowerTags.has("defi") || lowerTags.has("jup-lend-earn")) {
-        jupLists.push("defi");
-      }
-      if (lowerTags.has("rwa") || lowerTags.has("commodities")) {
-        jupLists.push("rwas");
-      }
-      if (
-        lowerTags.has("xstocks") ||
-        lowerTags.has("stocks") ||
-        lowerTags.has("equities") ||
-        lowerTags.has("ondo") ||
-        lowerTags.has("backpack") ||
-        lowerTags.has("pre-ipo") ||
-        lowerTags.has("prestocks")
-      ) {
-        jupLists.push("stocks");
-      }
-      if (lowerTags.has("meme")) jupLists.push("memes");
-    }
+    // Curated list memberships (deterministic Jupiter tag mapping + fail-closed exclusions)
+    const jupClass = jup
+      ? classifyJupiterTags(jup.tags, symbol, name)
+      : { lists: [], excluded: false };
 
     const isCoreCurated = Boolean(override || seedItem);
-    if (!isCoreCurated && jupExcluded) {
+    if (!isCoreCurated && jupClass.excluded) {
       continue;
     }
 
-    const lists: CuratedListId[] = override?.lists
+    const preliminaryLists: CuratedListId[] = override?.lists
       ? [...override.lists]
       : mergeCuratedLists(
           seedItem?.lists,
           txyz?.lists,
-          jupLists.length > 0 ? jupLists : undefined,
+          jupClass.lists.length > 0 ? jupClass.lists : undefined,
         );
+
+    const observedPriceUsd = cg?.priceUsd ?? txyz?.priceUsd ?? jup?.priceUsd ?? null;
+    const lists: CuratedListId[] =
+      preliminaryLists.length > 0 || override?.lists !== undefined
+        ? preliminaryLists
+        : mergeCuratedLists(
+            inferSecondaryLists({
+              mint,
+              symbol,
+              name,
+              priceUsd: observedPriceUsd,
+              jupTags: jup?.tags,
+            }),
+          );
 
     // Sources provenance
     const sources: string[] = [];
@@ -525,57 +514,32 @@ export function buildRegistrySnapshot(
       topHoldersPct: jup?.topHoldersPct ?? null,
     };
 
-    // Fail-closed metric sanity checks on Jupiter DEX stats:
-    // 1. Tokenized equities/ETFs often pre-mint treasury inventory on Token-2022, causing
-    //    Jupiter `mcap`/`fdv` to report $80B–$110B on $0-liquidity wrappers. Only trust
-    //    CoinGecko or tokens.xyz circulating market cap for `stocks`.
-    const isStockLike = lists.includes("stocks");
-    const safeJupMcap = isStockLike ? null : (jup?.marketCapUsd ?? null);
-    const safeJupFdv = isStockLike ? null : (jup?.fdvUsd ?? null);
-
-    // 2. Spoofed liquidity/wash-volume pools (e.g. tiny $600K coin reporting $91B vol or $24B liq):
-    //    fail closed to null when Jupiter stats are astronomically disproportionate to mcap.
-    const refMcap = cg?.marketCapUsd ?? jup?.marketCapUsd ?? null;
-    const rawJupVol24 = jup?.volume24hUsd ?? null;
-    const safeJupVol24 =
-      rawJupVol24 !== null &&
-      rawJupVol24 > 100_000_000 &&
-      refMcap !== null &&
-      refMcap > 0 &&
-      rawJupVol24 > refMcap * 50
-        ? null
-        : rawJupVol24;
-    const rawJupVol1h = jup?.volume1hUsd ?? null;
-    const safeJupVol1h =
-      rawJupVol1h !== null &&
-      rawJupVol1h > 50_000_000 &&
-      refMcap !== null &&
-      refMcap > 0 &&
-      rawJupVol1h > refMcap * 25
-        ? null
-        : rawJupVol1h;
-    const rawJupLiq = jup?.liquidityUsd ?? null;
-    const safeJupLiq =
-      rawJupLiq !== null &&
-      rawJupLiq > 100_000_000 &&
-      refMcap !== null &&
-      refMcap > 0 &&
-      rawJupLiq > refMcap * 20
-        ? null
-        : rawJupLiq;
+    // Fail-closed metric sanity checks on Jupiter DEX stats (stocks, uncorroborated
+    // pre-minted mcap outliers like tSAT, spoofed wash volume / liquidity pools).
+    const safeJup = sanitizeJupiterMarketMetrics({
+      isStockLike: lists.includes("stocks"),
+      isCoreCurated,
+      hasTokensXyz: Boolean(txyz),
+      cgMarketCapUsd: cg?.marketCapUsd ?? null,
+      jupMarketCapUsd: jup?.marketCapUsd ?? null,
+      jupFdvUsd: jup?.fdvUsd ?? null,
+      jupVolume24hUsd: jup?.volume24hUsd ?? null,
+      jupVolume1hUsd: jup?.volume1hUsd ?? null,
+      jupLiquidityUsd: jup?.liquidityUsd ?? null,
+    });
 
     const market: TokenMarket = {
-      priceUsd: cg?.priceUsd ?? txyz?.priceUsd ?? jup?.priceUsd ?? null,
+      priceUsd: observedPriceUsd,
       change1hPct:
         cg?.change1hPct ?? txyz?.change1hPct ?? jup?.change1hPct ?? null,
       change24hPct:
         cg?.change24hPct ?? txyz?.change24hPct ?? jup?.change24hPct ?? null,
       change7dPct: cg?.change7dPct ?? null,
-      marketCapUsd: cg?.marketCapUsd ?? txyz?.marketCapUsd ?? safeJupMcap,
-      fdvUsd: cg?.fdvUsd ?? txyz?.fdvUsd ?? safeJupFdv,
+      marketCapUsd: cg?.marketCapUsd ?? txyz?.marketCapUsd ?? safeJup.marketCapUsd,
+      fdvUsd: cg?.fdvUsd ?? txyz?.fdvUsd ?? safeJup.fdvUsd,
       marketCapRank: cg?.marketCapRank ?? null,
       volume24hUsd:
-        cg?.volume24hUsd ?? txyz?.volume24hUsd ?? safeJupVol24 ?? null,
+        cg?.volume24hUsd ?? txyz?.volume24hUsd ?? safeJup.volume24hUsd ?? null,
       circulatingSupply:
         cg?.circulatingSupply ??
         jup?.circulatingSupply ??
@@ -584,9 +548,9 @@ export function buildRegistrySnapshot(
       totalSupply:
         cg?.totalSupply ?? jup?.totalSupply ?? txyz?.totalSupply ?? null,
       maxSupply: cg?.maxSupply ?? null,
-      liquidityUsd: safeJupLiq ?? txyz?.liquidityUsd ?? null,
+      liquidityUsd: safeJup.liquidityUsd ?? txyz?.liquidityUsd ?? null,
       holders: jup?.holders ?? txyz?.holders ?? null,
-      volume1hUsd: safeJupVol1h ?? txyz?.volume1hUsd ?? null,
+      volume1hUsd: safeJup.volume1hUsd ?? txyz?.volume1hUsd ?? null,
       trades1h: jup?.trades1h ?? txyz?.trades1h ?? null,
       traders1h: jup?.traders1h ?? txyz?.traders1h ?? null,
       trades24h: jup?.trades24h ?? txyz?.trades24h ?? null,
@@ -832,6 +796,27 @@ export interface GetPrivateRegistryOptions {
   fetchImpl?: typeof fetch;
   nowMs?: number;
   bypassCache?: boolean;
+  /** Optional Worker ExecutionContext.waitUntil for non-blocking SWR background refresh. */
+  waitUntil?: (promise: Promise<unknown>) => void;
+}
+
+export function getRegistryCacheTelemetry(
+  env: WorkerEnv,
+  nowMs: number = Date.now(),
+): { cacheState: "fresh" | "stale" | "cold"; cacheAgeMs: number | null } {
+  const kv = env.OVERRIDES_KV;
+  const cached = kv ? kvSnapshotCache.get(kv) : noKvSnapshotCache;
+  if (!cached || cached.fingerprint !== envCacheFingerprint(env)) {
+    return { cacheState: "cold", cacheAgeMs: null };
+  }
+  const ageMs = Math.max(0, nowMs - cached.fetchedAt);
+  if (ageMs < REGISTRY_CACHE_TTL_MS) {
+    return { cacheState: "fresh", cacheAgeMs: ageMs };
+  }
+  if (ageMs < REGISTRY_STALE_TTL_MS) {
+    return { cacheState: "stale", cacheAgeMs: ageMs };
+  }
+  return { cacheState: "cold", cacheAgeMs: ageMs };
 }
 
 async function buildLiveRegistrySnapshot(
@@ -912,8 +897,10 @@ async function buildLiveRegistrySnapshot(
 }
 
 /**
- * Loads the complete unified multi-source private registry snapshot with a
- * 3-minute in-memory cache and single-flight promise deduplication.
+ * Loads the complete unified multi-source private registry snapshot with:
+ * - 3-minute in-memory fresh TTL
+ * - 15-minute Stale-While-Revalidate (SWR) window via `waitUntil` for sub-5ms edge latency
+ * - Single-flight promise deduplication across concurrent callers
  *
  * Strictly never persists upstream CoinGecko data to KV or disk.
  */
@@ -926,15 +913,63 @@ export async function getPrivateRegistry(
   const kv = env.OVERRIDES_KV;
   const fingerprint = envCacheFingerprint(env);
 
+  const startRefresh = (): Promise<PennysiaPrivateRegistryPayload> => {
+    const existingInFlight = kv ? kvInFlight.get(kv) : noKvInFlight;
+    if (useCache && existingInFlight && existingInFlight.fingerprint === fingerprint) {
+      return existingInFlight.promise;
+    }
+
+    const promise = buildLiveRegistrySnapshot(env, options)
+      .then((snapshot) => {
+        if (useCache) {
+          const entry: SnapshotCacheBucket = {
+            fingerprint,
+            fetchedAt: options.nowMs ?? Date.now(),
+            snapshot,
+          };
+          if (kv) {
+            kvSnapshotCache.set(kv, entry);
+          } else {
+            noKvSnapshotCache = entry;
+          }
+        }
+        return snapshot;
+      })
+      .finally(() => {
+        if (!useCache) return;
+        if (kv) {
+          if (kvInFlight.get(kv)?.promise === promise) {
+            kvInFlight.delete(kv);
+          }
+        } else if (noKvInFlight?.promise === promise) {
+          noKvInFlight = null;
+        }
+      });
+
+    if (useCache) {
+      const bucket: InFlightBucket = { fingerprint, promise };
+      if (kv) {
+        kvInFlight.set(kv, bucket);
+      } else {
+        noKvInFlight = bucket;
+      }
+    }
+
+    return promise;
+  };
+
   if (useCache) {
     const cached = kv ? kvSnapshotCache.get(kv) : noKvSnapshotCache;
-    if (
-      cached &&
-      cached.fingerprint === fingerprint &&
-      now - cached.fetchedAt >= 0 &&
-      now - cached.fetchedAt < REGISTRY_CACHE_TTL_MS
-    ) {
-      return cached.snapshot;
+    if (cached && cached.fingerprint === fingerprint) {
+      const ageMs = now - cached.fetchedAt;
+      if (ageMs >= 0 && ageMs < REGISTRY_CACHE_TTL_MS) {
+        return cached.snapshot;
+      }
+      // Stale-While-Revalidate: serve cached snapshot immediately while refreshing in background
+      if (ageMs >= REGISTRY_CACHE_TTL_MS && ageMs < REGISTRY_STALE_TTL_MS && options.waitUntil) {
+        options.waitUntil(startRefresh().catch(() => {}));
+        return cached.snapshot;
+      }
     }
 
     const inFlight = kv ? kvInFlight.get(kv) : noKvInFlight;
@@ -943,41 +978,5 @@ export async function getPrivateRegistry(
     }
   }
 
-  const promise = buildLiveRegistrySnapshot(env, options)
-    .then((snapshot) => {
-      if (useCache) {
-        const entry: SnapshotCacheBucket = {
-          fingerprint,
-          fetchedAt: options.nowMs ?? Date.now(),
-          snapshot,
-        };
-        if (kv) {
-          kvSnapshotCache.set(kv, entry);
-        } else {
-          noKvSnapshotCache = entry;
-        }
-      }
-      return snapshot;
-    })
-    .finally(() => {
-      if (!useCache) return;
-      if (kv) {
-        if (kvInFlight.get(kv)?.promise === promise) {
-          kvInFlight.delete(kv);
-        }
-      } else if (noKvInFlight?.promise === promise) {
-        noKvInFlight = null;
-      }
-    });
-
-  if (useCache) {
-    const bucket: InFlightBucket = { fingerprint, promise };
-    if (kv) {
-      kvInFlight.set(kv, bucket);
-    } else {
-      noKvInFlight = bucket;
-    }
-  }
-
-  return promise;
+  return startRefresh();
 }

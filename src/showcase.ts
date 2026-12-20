@@ -58,6 +58,7 @@ const DIRECTORY_TABS: readonly DirectoryTabSpec[] = [
   { id: "rwas", label: "RWAs" },
   { id: "stocks", label: "ETFs & Stocks" },
   { id: "defi", label: "DeFi" },
+  { id: "perps", label: "Perps" },
   { id: "memes", label: "Memes" },
   { id: "ai-depin", label: "AI & DePIN" },
   { id: "trending", label: "Trending" },
@@ -558,6 +559,10 @@ ${renderHtmlTagOpen(input.theme)}
   <title>Pennysia Tokens — Curated Solana Token Directory</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
   <meta name="description" content="Curated Solana mainnet token directory aggregating Pennysia Curated, Solana Foundation tokens.xyz, Jupiter Verified, and live CoinGecko market intelligence." />
+  <meta property="og:title" content="Pennysia Tokens — Curated Solana Token Directory" />
+  <meta property="og:description" content="Curated Solana mainnet token directory with verified mints, live spot prices, liquidity, and 4-source attestations." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary" />
   <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
@@ -1722,6 +1727,29 @@ ${rowsHtml}
         renderRows();
       }
 
+      const VALID_TABS = new Set(tabs.map((t) => t.getAttribute("data-tab") || ""));
+      const VALID_SORTS = new Set(["name", "price", "change24h", "mcap", "vol24h", "liq", "holders"]);
+
+      function syncUrlState() {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          if (activeTab !== "all") params.set("tab", activeTab);
+          else params.delete("tab");
+          if (sortKey !== "default") {
+            params.set("sort", sortKey);
+            params.set("dir", sortDir);
+          } else {
+            params.delete("sort");
+            params.delete("dir");
+          }
+          if (verifiedOnly) params.set("verified", "1");
+          else params.delete("verified");
+          const qs = params.toString();
+          const nextUrl = window.location.pathname + (qs ? "?" + qs : "");
+          window.history.replaceState(null, "", nextUrl);
+        } catch {}
+      }
+
       for (const tab of tabs) {
         tab.addEventListener("click", () => {
           activeTab = tab.getAttribute("data-tab") || "all";
@@ -1730,6 +1758,7 @@ ${rowsHtml}
             t.classList.toggle("is-active", isAct);
             t.setAttribute("aria-pressed", isAct ? "true" : "false");
           }
+          syncUrlState();
           recompute(true);
         });
       }
@@ -1739,6 +1768,7 @@ ${rowsHtml}
           verifiedOnly = !verifiedOnly;
           verifiedToggle.classList.toggle("is-active", verifiedOnly);
           verifiedToggle.setAttribute("aria-pressed", verifiedOnly ? "true" : "false");
+          syncUrlState();
           recompute(true);
         });
       }
@@ -1752,9 +1782,41 @@ ${rowsHtml}
             sortKey = key;
             sortDir = key === "name" ? "asc" : "desc";
           }
+          syncUrlState();
           recompute(true);
         });
       }
+
+      // Hydrate shareable URL filter/sort state (?tab=defi&sort=vol24h&dir=desc)
+      try {
+        const initParams = new URLSearchParams(window.location.search);
+        const initTab = initParams.get("tab");
+        const initSort = initParams.get("sort");
+        const initDir = initParams.get("dir");
+        const initVerified = initParams.get("verified") === "1";
+        let needsRecompute = false;
+        if (initTab && VALID_TABS.has(initTab) && initTab !== "all") {
+          activeTab = initTab;
+          for (const t of tabs) {
+            const isAct = t.getAttribute("data-tab") === initTab;
+            t.classList.toggle("is-active", isAct);
+            t.setAttribute("aria-pressed", isAct ? "true" : "false");
+          }
+          needsRecompute = true;
+        }
+        if (initSort && VALID_SORTS.has(initSort)) {
+          sortKey = initSort;
+          sortDir = initDir === "asc" ? "asc" : "desc";
+          needsRecompute = true;
+        }
+        if (initVerified && verifiedToggle) {
+          verifiedOnly = true;
+          verifiedToggle.classList.add("is-active");
+          verifiedToggle.setAttribute("aria-pressed", "true");
+          needsRecompute = true;
+        }
+        if (needsRecompute) recompute(true);
+      } catch {}
 
       if (searchInput) {
         searchInput.addEventListener("input", () => recompute(true));
