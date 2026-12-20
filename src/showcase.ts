@@ -8,6 +8,7 @@ import {
 import {
   buildStrictCsp,
   COMMAND_PALETTE_CLIENT_JS,
+  computeDuplicateSymbolSet,
   escapeHtml,
   formatChangePct,
   formatCompactNumber,
@@ -22,6 +23,7 @@ import {
   renderStickyHeaderHtml,
   safeJsonForScript,
   SHARED_THEME_CSS,
+  shortenMint,
   sliceSparkline24h,
   THEME_TOGGLE_CLIENT_JS,
   type ThemePreference,
@@ -79,10 +81,15 @@ interface CompactClientToken {
   v24: number | null; // volume24hUsd
   hd: number | null; // holders
   sp: readonly number[] | null; // compact real 24h sparkline points (null if unavailable)
+  dup?: 1; // 1 when another active token shares this uppercase symbol
 }
 
-function toCompactClientToken(token: RegistryToken): CompactClientToken {
+function toCompactClientToken(
+  token: RegistryToken,
+  dupSymbols?: ReadonlySet<string>,
+): CompactClientToken {
   const spark24 = sliceSparkline24h(token.market.sparkline7d);
+  const isDup = dupSymbols?.has(token.symbol.trim().toUpperCase()) ?? false;
   return {
     m: token.mint,
     s: token.symbol,
@@ -98,6 +105,7 @@ function toCompactClientToken(token: RegistryToken): CompactClientToken {
     v24: token.market.volume24hUsd,
     hd: token.market.holders,
     sp: spark24,
+    ...(isDup ? { dup: 1 as const } : {}),
   };
 }
 
@@ -393,10 +401,18 @@ function buildHighlightCardHtml(options: {
   </div>`;
 }
 
-function buildTokenRow(token: RegistryToken, rowIdx: number): string {
+function buildTokenRow(
+  token: RegistryToken,
+  rowIdx: number,
+  dupSymbols: ReadonlySet<string>,
+): string {
   const safeSymbol = escapeHtml(token.symbol);
   const safeName = escapeHtml(token.name);
   const detailHref = `/token/${encodeURIComponent(token.mint)}`;
+
+  const dupMark = dupSymbols.has(token.symbol.trim().toUpperCase())
+    ? `<span class="dup-mint-tag" title="Disambiguated mint: ${escapeHtml(token.mint)}">${escapeHtml(shortenMint(token.mint).replace("...", "…"))}</span>`
+    : "";
 
   const flaggedMark =
     token.advisory === "flagged"
@@ -431,6 +447,7 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
       <span class="row-token-id${hasSpark ? " over-spark" : ""}">
         <span class="row-sym-line">
           <span class="row-sym-primary">${safeSymbol}</span>
+          ${dupMark}
           ${flaggedMark}
         </span>
         <span class="row-name-sub" title="${safeName}">${safeName}</span>
@@ -536,9 +553,10 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       `<button type="button" class="${idx === 0 ? "cat-tab is-active" : "cat-tab"}" data-tab="${escapeHtml(tab.id)}" aria-pressed="${idx === 0 ? "true" : "false"}">${escapeHtml(tab.label)}</button>`,
   ).join("\n          ");
 
+  const dupSymbols = computeDuplicateSymbolSet(tokens);
   const initialTokens = tokens.slice(0, PAGE_SIZE);
   const rowsHtml = initialTokens
-    .map((token, idx) => buildTokenRow(token, idx))
+    .map((token, idx) => buildTokenRow(token, idx, dupSymbols))
     .join("\n");
   const remainingInitial = Math.max(0, tokens.length - initialTokens.length);
   const nextBatch = Math.min(PAGE_SIZE, remainingInitial);
@@ -548,7 +566,7 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const clientDataPayload = safeJsonForScript({
     pageSize: PAGE_SIZE,
     sourceCount,
-    tokens: tokens.map(toCompactClientToken),
+    tokens: tokens.map((t) => toCompactClientToken(t, dupSymbols)),
   });
 
   return `<!doctype html>
@@ -1102,8 +1120,10 @@ ${SHARED_THEME_CSS}
       display: flex;
       align-items: center;
       gap: 12px;
+      width: 100%;
       min-width: 0;
       min-height: 58px;
+      overflow: hidden;
       text-decoration: none;
       color: var(--text-extra-high);
     }
@@ -1281,22 +1301,76 @@ ${SHARED_THEME_CSS}
       .col-liq { display: none; }
     }
 
-    @media (max-width: 720px) {
+    @media (max-width: 760px) {
       .col-mcap,
       .col-vol { display: none; }
+      .cat-tabs {
+        width: 100%;
+        padding-right: 20px;
+        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
+        mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
+      }
+      .filter-right {
+        width: 100%;
+        justify-content: space-between;
+      }
+      table {
+        table-layout: fixed;
+        width: 100%;
+      }
+      thead th {
+        top: 58px;
+        padding: 10px 6px;
+      }
+      td {
+        padding: 0 6px;
+      }
       thead th.col-name,
-      td.col-name { width: auto; }
-      .row-token-id { max-width: min(calc(100% - 44px), 155px); }
-      .row-spark-svg { width: min(calc(100% - 42px), 210px); }
+      td.col-name {
+        width: auto;
+        padding-left: 0;
+      }
+      thead th.col-price,
+      td.col-price {
+        width: 82px;
+        font-size: 14px;
+      }
+      thead th.col-change,
+      td.col-change {
+        width: 72px;
+        padding-right: 0;
+        font-size: 13.5px;
+      }
+      .row-token-link { gap: 10px; }
+      .row-token-id { max-width: min(calc(100% - 42px), 130px); }
+      .row-spark-svg {
+        right: 0;
+        width: min(calc(100% - 42px), 136px);
+        height: 36px;
+      }
     }
 
     @media (max-width: 680px) {
       .highlights { grid-template-columns: 1fr; }
-      thead th, td { padding: 0 8px; }
-      thead th { padding-top: 10px; padding-bottom: 10px; }
-      .hero-stats { margin: 18px 0 14px; gap: 14px 18px; }
+      .hero-stats { margin: 16px 0 14px; gap: 14px 16px; }
       .hero-stat { padding: 4px 0; }
       .hero-stat-val { font-size: 22px; }
+    }
+
+    @media (max-width: 420px) {
+      thead th.col-price,
+      td.col-price {
+        width: 76px;
+        font-size: 13.5px;
+      }
+      thead th.col-change,
+      td.col-change {
+        width: 66px;
+        font-size: 13px;
+      }
+      .row-sym-primary { font-size: 14px; }
+      .row-name-sub { font-size: 12px; }
+      .row-spark-svg { width: min(calc(100% - 40px), 110px); }
     }
   </style>
 </head>
@@ -1355,10 +1429,10 @@ ${SHARED_THEME_CSS}
               <th class="col-name">
                 <button type="button" class="sort-btn" data-sort="name">Token <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
-              <th class="col-num">
+              <th class="col-num col-price">
                 <button type="button" class="sort-btn" data-sort="price">Price <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
-              <th class="col-num">
+              <th class="col-num col-change">
                 <button type="button" class="sort-btn" data-sort="change24h">24h <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
               <th class="col-num col-mcap">
@@ -1610,6 +1684,12 @@ ${rowsHtml}
         const idWrap = el("span", sparkNode ? "row-token-id over-spark" : "row-token-id");
         const symLine = el("span", "row-sym-line");
         symLine.appendChild(el("span", "row-sym-primary", t.s));
+        if (t.dup === 1) {
+          const shortM = t.m.length > 10 ? t.m.slice(0, 4) + "\u2026" + t.m.slice(-4) : t.m;
+          const dupEl = el("span", "dup-mint-tag", shortM);
+          dupEl.title = "Disambiguated mint: " + t.m;
+          symLine.appendChild(dupEl);
+        }
         if (t.a === "flagged") {
           const fl = el("span", "flag-pill", "Caution");
           fl.title = "Operator advisory flagged";

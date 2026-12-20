@@ -1415,15 +1415,26 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
       "image/svg+xml; charset=utf-8",
     );
 
-    // Navbar theme toggle & zero per-token verified checkmark badges
+    // Navbar theme toggle, mobile search button & zero per-token verified checkmark badges
     expect(res1.headers.get("vary")).toBe("Cookie");
     expect(html).toContain("data-theme-toggle");
+    expect(html).toContain("mobile-search-btn");
     expect(html).toContain("/brand/logo-on-light.svg");
     expect(html).toContain("/brand/logo-on-dark.svg");
     expect(html).not.toContain("verified-icon");
     expect(html).not.toContain("v-mark");
     expect(html).not.toContain("tc-verified");
     expect(html).not.toContain("palette-v-dot");
+
+    // Duplicate-symbol disambiguation helper
+    const { computeDuplicateSymbolSet } = await import("./ui-shared.js");
+    const dups = computeDuplicateSymbolSet([
+      { symbol: "SOL" },
+      { symbol: "WBTC" },
+      { symbol: "wbtc" },
+    ]);
+    expect(dups.has("WBTC")).toBe(true);
+    expect(dups.has("SOL")).toBe(false);
 
     // SSR cookie-driven dark mode (zero hydration flash)
     const darkRes = await handleRequest(

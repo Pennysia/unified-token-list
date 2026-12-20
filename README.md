@@ -52,13 +52,16 @@ ADMIN_TOKEN=replace-with-local-admin-secret
 EOF
 ```
 
-Run checks and local Worker server:
+Run checks, operator CLIs, and local Worker server:
 
 ```bash
-pnpm validate     # Strictly validate data/curated.json (unique 32-byte Base58 mints, lists, HTTPS logos)
-pnpm typecheck    # TypeScript strict check against @cloudflare/workers-types
-pnpm test         # Vitest suite (multi-source merge, blocked precedence, fail-closed upstreams, /token/:mint, CSP, private API)
-pnpm dev          # Start local Cloudflare Worker via wrangler dev
+pnpm validate           # Strictly validate data/curated.json (unique 32-byte Base58 mints, lists, HTTPS logos)
+pnpm audit:registry     # Schema, coverage, and symbol-collision audit (add --rpc for live Solana mainnet RPC verification)
+pnpm curate add ...     # Safely add or update a curated mint in data/curated.json
+pnpm override list      # Manage live KV overrides via /private/v1/overrides (requires ADMIN_TOKEN)
+pnpm typecheck          # TypeScript strict check against @cloudflare/workers-types
+pnpm test               # Vitest suite (classifier, SWR cache, blocked precedence, fail-closed upstreams, CSP, SEO, private API)
+pnpm dev                # Start local Cloudflare Worker via wrangler dev
 ```
 
 ## Deploying to Cloudflare Workers (`tokens.pennysia.com`)
@@ -125,18 +128,18 @@ const registry = await env.PENNYSIA_TOKENS.getPrivateRegistry();
 
 ## Live Operator Overrides (`OVERRIDES_KV`)
 
+Use the built-in CLI (`ADMIN_TOKEN` + `PENNYSIA_TOKENS_URL` in your environment):
+
 ```bash
 # List active KV overrides
-curl -sS https://tokens.pennysia.com/private/v1/overrides \
-  -H "Authorization: Bearer ${ADMIN_TOKEN}"
+PENNYSIA_TOKENS_URL=https://tokens.pennysia.com pnpm override list
 
 # Block a mint immediately (no redeploy required)
-curl -sS -X POST https://tokens.pennysia.com/private/v1/overrides \
-  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{"mint":"<SOLANA_MINT>","status":"blocked","notes":"Compromised mint"}'
+PENNYSIA_TOKENS_URL=https://tokens.pennysia.com pnpm override block --mint <SOLANA_MINT> --notes "Compromised mint"
+
+# Upsert a live verified override
+PENNYSIA_TOKENS_URL=https://tokens.pennysia.com pnpm override upsert --mint <SOLANA_MINT> --status verified --lists defi
 
 # Remove an override (restores data/curated.json state)
-curl -sS -X DELETE https://tokens.pennysia.com/private/v1/overrides/<SOLANA_MINT> \
-  -H "Authorization: Bearer ${ADMIN_TOKEN}"
+PENNYSIA_TOKENS_URL=https://tokens.pennysia.com pnpm override delete --mint <SOLANA_MINT>
 ```

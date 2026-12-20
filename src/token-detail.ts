@@ -18,6 +18,7 @@ import {
 import {
   buildStrictCsp,
   COMMAND_PALETTE_CLIENT_JS,
+  computeDuplicateSymbolSet,
   escapeHtml,
   formatChangePct,
   formatCompactNumber,
@@ -745,7 +746,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
                     <th>DEX</th>
                     <th class="col-num">Liquidity</th>
                     <th class="col-num">24H Volume</th>
-                    <th class="col-num">24H Trades</th>
+                    <th class="col-num col-trades">24H Trades</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -764,7 +765,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
                         <td><span class="dex-pill">${escapeHtml(p.dexLabel)}</span></td>
                         <td class="col-num tnum">${escapeHtml(formatCompactUsd(p.liquidityUsd))}</td>
                         <td class="col-num tnum">${escapeHtml(formatCompactUsd(p.volume24hUsd))}</td>
-                        <td class="col-num tnum">${escapeHtml(formatInteger(p.trades24h))}</td>
+                        <td class="col-num col-trades tnum">${escapeHtml(formatInteger(p.trades24h))}</td>
                       </tr>`;
                     })
                     .join("\n")}
@@ -824,8 +825,10 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         </section>`
       : "";
 
+  const paletteCatalog = input.searchTokens ?? [token];
+  const paletteDups = computeDuplicateSymbolSet(paletteCatalog);
   const detailClientData = safeJsonForScript({
-    paletteTokens: (input.searchTokens ?? [token]).map(toCompactPaletteToken),
+    paletteTokens: paletteCatalog.map((t) => toCompactPaletteToken(t, paletteDups)),
     updatedAt,
     latestPriceText: formatPriceUsd(token.market.priceUsd),
     latestDateText: `Observed ${updatedDate} UTC`,
@@ -1323,6 +1326,7 @@ ${SHARED_THEME_CSS}
     .pool-pair {
       font-weight: 600;
       font-size: 13.5px;
+      white-space: nowrap;
     }
 
     .pool-link:hover .pool-pair { text-decoration: underline; }
@@ -1331,6 +1335,7 @@ ${SHARED_THEME_CSS}
       font-family: var(--font-mono);
       font-size: 11.5px;
       color: var(--text-low);
+      white-space: nowrap;
     }
 
     .dex-pill {
@@ -1942,8 +1947,30 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 720px) {
+      .id-header {
+        flex-direction: column;
+        gap: 14px;
+        padding-bottom: 20px;
+      }
+      .id-left {
+        width: 100%;
+        gap: 12px;
+      }
+      .id-title-row h1 { font-size: 24px; }
+      .id-name-muted { font-size: 16px; }
       .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .stat-cell:nth-child(2n) { border-right: none; }
+      .markets-table .col-trades { display: none; }
+      .markets-table thead th,
+      .markets-table td {
+        padding: 10px 10px;
+        font-size: 12.5px;
+      }
+      .dex-pill {
+        height: 22px;
+        padding: 0 7px;
+        font-size: 11px;
+      }
       .security-grid { grid-template-columns: 1fr; }
       .variants-grid { grid-template-columns: 1fr; }
       .meta-row { flex-direction: column; gap: 6px; }

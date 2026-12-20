@@ -279,6 +279,9 @@ export function renderStickyHeaderHtml(
           </span>
         </button>`
     : "";
+  const mobileSearchMarkup = showSearch
+    ? `<button type="button" class="mobile-search-btn" data-open-palette aria-label="Find tokens" title="Find tokens">${SEARCH_ICON_SVG}</button>`
+    : "";
   return `<header class="site-header">
     <div class="header-inner">
       <div class="header-left">
@@ -291,8 +294,9 @@ export function renderStickyHeaderHtml(
       </div>
       <div class="header-center">${centerMarkup}</div>
       <div class="header-right">
+        ${mobileSearchMarkup}
         ${THEME_TOGGLE_BUTTON_HTML}
-        <a class="header-cta" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Trade on Pennysia <span aria-hidden="true">&#8599;</span></a>
+        <a class="header-cta" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer"><span class="cta-full">Trade on Pennysia</span><span class="cta-short">Trade</span> <span aria-hidden="true">&#8599;</span></a>
       </div>
     </div>
   </header>`;
@@ -355,11 +359,29 @@ export interface CompactPaletteToken {
   pr: number | null; // priceUsd
   c24: number | null; // change24hPct
   v24: number | null; // volume24hUsd
+  dup?: 1; // 1 when another active token shares this uppercase symbol
+}
+
+export function computeDuplicateSymbolSet(
+  tokens: readonly { symbol: string }[],
+): Set<string> {
+  const counts = new Map<string, number>();
+  for (const t of tokens) {
+    const key = t.symbol.trim().toUpperCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const dups = new Set<string>();
+  for (const [key, count] of counts) {
+    if (count > 1) dups.add(key);
+  }
+  return dups;
 }
 
 export function toCompactPaletteToken(
   token: RegistryToken,
+  dupSymbols?: ReadonlySet<string>,
 ): CompactPaletteToken {
+  const isDup = dupSymbols?.has(token.symbol.trim().toUpperCase()) ?? false;
   return {
     m: token.mint,
     s: token.symbol,
@@ -369,6 +391,7 @@ export function toCompactPaletteToken(
     pr: token.market.priceUsd,
     c24: token.market.change24hPct,
     v24: token.market.volume24hUsd,
+    ...(isDup ? { dup: 1 as const } : {}),
   };
 }
 
@@ -499,6 +522,10 @@ export const COMMAND_PALETTE_CLIENT_JS = `
               const identity = node("div", "palette-item-id");
               const nameRow = node("div", "palette-item-name");
               nameRow.appendChild(node("span", "", t.s));
+              if (t.dup === 1) {
+                const shortM = t.m.length > 10 ? t.m.slice(0, 4) + "\u2026" + t.m.slice(-4) : t.m;
+                nameRow.appendChild(node("span", "dup-mint-tag", shortM));
+              }
               identity.appendChild(nameRow);
               identity.appendChild(node("div", "palette-item-sym", t.n));
               left.appendChild(identity);
@@ -823,6 +850,7 @@ export const SHARED_THEME_CSS = `
     }
 
     *, *::before, *::after { box-sizing: border-box; }
+    html { overflow-x: clip; }
     html, body { margin: 0; padding: 0; }
     body {
       background: var(--bg);
@@ -973,7 +1001,54 @@ export const SHARED_THEME_CSS = `
       display: flex;
       align-items: center;
       justify-self: end;
-      gap: 8px;
+      gap: 6px;
+    }
+
+    .mobile-search-btn {
+      display: none;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--text-low);
+      cursor: pointer;
+      flex: 0 0 auto;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .mobile-search-btn:hover {
+      background: var(--surface);
+      color: var(--text-extra-high);
+    }
+
+    .mobile-search-btn .search-icon {
+      color: currentColor;
+      width: 18px;
+      height: 18px;
+    }
+
+    .cta-short { display: none; }
+
+    /* Subtle short-mint disambiguator tag when multiple assets share a ticker */
+    .dup-mint-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      color: var(--text-low);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1.25;
+      letter-spacing: 0;
+      flex: none;
+      white-space: nowrap;
     }
 
     /* Main-web-app circular ThemeToggle button (ThemeToggle.module.css) */
@@ -1418,6 +1493,7 @@ export const SHARED_THEME_CSS = `
       .header-inner {
         padding: 0 16px;
         grid-template-columns: auto 1fr auto;
+        gap: 10px;
       }
       .header-search-trigger {
         width: 100%;
@@ -1427,9 +1503,28 @@ export const SHARED_THEME_CSS = `
       .footer-inner { padding: 20px 16px 28px; }
     }
 
-    @media (max-width: 560px) {
+    @media (max-width: 600px) {
+      .header-inner {
+        height: 58px;
+        padding: 0 14px;
+        grid-template-columns: 1fr auto;
+        gap: 8px;
+      }
       .header-center { display: none; }
-      .header-inner { grid-template-columns: 1fr auto; }
-      .header-cta { padding: 0 13px; font-size: 12.5px; }
+      .mobile-search-btn { display: inline-flex; }
+      .theme-toggle-btn { width: 36px; height: 36px; }
+      .brand { gap: 8px; }
+      .brand-logo { height: 22px; }
+      .brand-divider { height: 14px; }
+      .brand-product { font-size: 13px; }
+      .cta-full { display: none; }
+      .cta-short { display: inline; }
+      .header-cta {
+        height: 34px;
+        padding: 0 12px;
+        font-size: 13px;
+      }
+      .page-shell { padding: 0 14px 44px; }
+      .palette-backdrop { padding: 52px 12px 16px; }
     }
 `;
