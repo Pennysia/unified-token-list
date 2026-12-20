@@ -451,25 +451,19 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
 ${SHARED_THEME_CSS}
     /* Registry Stats Hero Strip */
     .hero-stats {
-      margin: 26px 0 20px;
+      margin: 26px 0 18px;
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      border: 1px solid var(--border-light);
-      border-radius: 16px;
-      background: var(--card);
-      overflow: hidden;
+      gap: 24px;
     }
 
     .hero-stat {
-      padding: 20px 22px;
-      border-right: 1px solid var(--border-light);
+      padding: 8px 0;
       display: flex;
       flex-direction: column;
       gap: 6px;
       min-width: 0;
     }
-
-    .hero-stat:last-child { border-right: none; }
 
     .hero-stat-label {
       display: inline-flex;
@@ -938,9 +932,7 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 900px) {
-      .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .hero-stat:nth-child(2n) { border-right: none; }
-      .hero-stat:nth-child(-n+2) { border-bottom: 1px solid var(--border-light); }
+      .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
       .highlights { grid-template-columns: 1fr; }
       .col-spark { display: none; }
     }
@@ -949,8 +941,8 @@ ${SHARED_THEME_CSS}
       .col-liqmcap { display: none; }
       thead th, td { padding: 0 12px; }
       thead th { padding-top: 12px; padding-bottom: 12px; }
-      .hero-stats { margin: 18px 0 16px; }
-      .hero-stat { padding: 14px 16px; }
+      .hero-stats { margin: 18px 0 14px; gap: 14px 18px; }
+      .hero-stat { padding: 4px 0; }
       .hero-stat-val { font-size: 22px; }
     }
   </style>
