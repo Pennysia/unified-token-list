@@ -798,9 +798,9 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
                     ${vAvatar}
                     <div class="variant-id">
                       <div class="variant-name-row">
-                        <span class="variant-name">${escapeHtml(v.name)}</span>
+                        <span class="variant-name">${escapeHtml(v.symbol)}</span>
                       </div>
-                      <div class="variant-sym">$${escapeHtml(v.symbol)}</div>
+                      <div class="variant-sym">${escapeHtml(v.name)}</div>
                     </div>
                   </div>
                   <div class="variant-metrics">
@@ -920,11 +920,22 @@ ${SHARED_THEME_CSS}
 
     .id-title-row h1 {
       margin: 0;
+      display: inline-flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 10px;
       font-size: 28px;
-      font-weight: 600;
+      font-weight: 500;
       letter-spacing: -0.025em;
       line-height: 1.15;
       color: var(--text-extra-high);
+    }
+
+    .id-name-muted {
+      font-size: 18px;
+      font-weight: 400;
+      letter-spacing: -0.01em;
+      color: var(--text-low);
     }
 
     .id-pills {
@@ -1176,9 +1187,9 @@ ${SHARED_THEME_CSS}
 
     .section-heading {
       margin: 0 0 16px;
-      font-size: 18px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
+      font-size: 20px;
+      font-weight: 500;
+      letter-spacing: -0.015em;
       color: var(--text-extra-high);
     }
 
@@ -1954,7 +1965,7 @@ ${SHARED_THEME_CSS}
         ${avatarMarkup}
         <div class="id-body">
           <div class="id-title-row">
-            <h1>${safeName}</h1>
+            <h1>${safeSymbol} <span class="id-name-muted">${safeName}</span></h1>
           </div>
           <div class="id-pills">
             <span class="id-pill id-pill-sym">$${safeSymbol}</span>

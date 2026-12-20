@@ -76,6 +76,7 @@ interface CompactClientToken {
   mc: number | null; // marketCapUsd
   lq: number | null; // liquidityUsd
   v24: number | null; // volume24hUsd
+  hd: number | null; // holders
   sp: readonly number[] | null; // compact real 24h sparkline points (null if unavailable)
 }
 
@@ -94,6 +95,7 @@ function toCompactClientToken(token: RegistryToken): CompactClientToken {
     mc: token.market.marketCapUsd,
     lq: token.market.liquidityUsd,
     v24: token.market.volume24hUsd,
+    hd: token.market.holders,
     sp: spark24,
   };
 }
@@ -103,7 +105,7 @@ function buildLogoMarkup(
   size: "sm" | "md" = "sm",
 ): string {
   const monogram = escapeHtml(token.symbol.slice(0, 2).toUpperCase());
-  const px = size === "md" ? 40 : 28;
+  const px = size === "md" ? 40 : 32;
   const cls = size === "md" ? "tok-avatar tok-avatar-md" : "tok-avatar";
   if (token.logoUrl && isSafeHttpsUrl(token.logoUrl)) {
     const safeSrc = escapeHtml(token.logoUrl);
@@ -287,20 +289,27 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
   return { featured, highestVolume, biggestGainer, biggestLoser };
 }
 
+type HeroPromoTone = "blue" | "violet" | "green" | "red";
+
 /**
- * Renders a hero highlight card using the exact Pennysia main-app `TokenCard`
- * anatomy: 40px logo + verified badge + ticker, bold price + 24h change arrow,
- * edge-to-edge 88px LED DotSpark, and bottom MCap | 24h Vol | Holders bar.
+ * Renders a hero highlight card wrapped in the main Pennysia web app's
+ * institutional jewel two-tone gradient shell (`HeroPromoShell.module.css`),
+ * with symbol-first identity, price + 24h change, edge-to-edge 88px LED DotSpark,
+ * and bottom MCap | 24h Vol | Holders strip.
  */
 function buildHighlightCardHtml(options: {
   label: string;
+  tone: HeroPromoTone;
   token: RegistryToken | null;
   gradId: string;
 }): string {
-  const { label, token, gradId } = options;
+  const { label, tone, token, gradId } = options;
+  const toneClass = `hl-tone-${tone}`;
   if (!token) {
-    return `<div class="hl-shell">
-      <div class="hl-header">${escapeHtml(label)}</div>
+    return `<div class="hl-shell ${toneClass}" data-promo-tone="${tone}">
+      <div class="hl-strip">
+        <span class="hl-strip-title">${escapeHtml(label)}</span>
+      </div>
       <div class="tc-card tc-card-empty">
         <div class="hl-empty-note">Unavailable</div>
       </div>
@@ -342,16 +351,18 @@ function buildHighlightCardHtml(options: {
         })
       : `<div class="tc-spark-empty"><span class="dot-empty-track"><span class="dot-empty-pill">Chart unavailable</span></span></div>`;
 
-  return `<div class="hl-shell">
-    <div class="hl-header">${escapeHtml(label)}</div>
+  return `<div class="hl-shell ${toneClass}" data-promo-tone="${tone}">
+    <div class="hl-strip">
+      <span class="hl-strip-title">${escapeHtml(label)}</span>
+    </div>
     <a class="tc-card" href="${href}">
       <span class="tc-head">
         ${buildLogoMarkup(token, "md")}
         <span class="tc-id">
           <span class="tc-name-row">
-            <span class="tc-name">${safeName}</span>
+            <span class="tc-name">${safeSymbol}</span>
           </span>
-          <span class="tc-sym">${safeSymbol}</span>
+          <span class="tc-sym">${safeName}</span>
         </span>
       </span>
       <span class="tc-price-row">
@@ -393,43 +404,44 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
 
   const priceText = escapeHtml(formatPriceUsd(token.market.priceUsd));
   const change24 = formatChangePct(token.market.change24hPct);
+  const mcapText = escapeHtml(formatCompactUsd(token.market.marketCapUsd));
   const volText = escapeHtml(formatCompactUsd(token.market.volume24hUsd));
+  const liqText = escapeHtml(formatCompactUsd(token.market.liquidityUsd));
+  const holdersText = escapeHtml(formatCompactNumber(token.market.holders));
 
   const sparkPoints = sliceSparkline24h(token.market.sparkline7d);
-  const sparkHtml = renderMiniSparklineSvg(sparkPoints, {
-    width: 108,
-    height: 34,
-    tone: change24.tone,
-    className: "row-spark-svg",
-    variant: "mini",
-    gradId: `row-sp-${rowIdx}`,
-  });
-
-  let liqMcapHtml: string;
-  if (token.market.liquidityUsd !== null) {
-    liqMcapHtml = `<span class="tnum">${escapeHtml(formatCompactUsd(token.market.liquidityUsd))}</span>`;
-  } else if (token.market.marketCapUsd !== null) {
-    liqMcapHtml = `<span class="tnum">${escapeHtml(formatCompactUsd(token.market.marketCapUsd))}</span><span class="mcap-tag">MCap</span>`;
-  } else {
-    liqMcapHtml = `<span class="tnum tone-flat">&mdash;</span>`;
-  }
+  const hasSpark = sparkPoints !== null && sparkPoints.length >= 2;
+  const sparkHtml = hasSpark
+    ? renderMiniSparklineSvg(sparkPoints, {
+        width: 240,
+        height: 44,
+        tone: change24.tone,
+        className: "row-spark-svg",
+        variant: "list",
+        gradId: `row-sp-${rowIdx}`,
+      })
+    : "";
 
   return `<tr class="dir-row" data-href="${detailHref}">
   <td class="col-name">
     <a class="row-token-link" href="${detailHref}">
-      ${buildLogoMarkup(token)}
-      <span class="row-token-text">
-        <span class="row-name">${safeName}</span>
-        <span class="row-sym">$${safeSymbol}</span>
-        ${flaggedMark}
+      <span class="row-token-lead">${buildLogoMarkup(token)}</span>
+      ${sparkHtml}
+      <span class="row-token-id${hasSpark ? " over-spark" : ""}">
+        <span class="row-sym-line">
+          <span class="row-sym-primary">${safeSymbol}</span>
+          ${flaggedMark}
+        </span>
+        <span class="row-name-sub" title="${safeName}">${safeName}</span>
       </span>
     </a>
   </td>
   <td class="col-num col-price tnum">${priceText}</td>
   <td class="col-num col-change tnum tone-${change24.tone}">${escapeHtml(change24.text)}</td>
-  <td class="col-spark">${sparkHtml}</td>
+  <td class="col-num col-mcap tnum">${mcapText}</td>
   <td class="col-num col-vol tnum">${volText}</td>
-  <td class="col-num col-liqmcap">${liqMcapHtml}</td>
+  <td class="col-num col-liq tnum">${liqText}</td>
+  <td class="col-num col-holders tnum">${holdersText}</td>
 </tr>`;
 }
 
@@ -494,21 +506,25 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const highlightsHtml = [
     buildHighlightCardHtml({
       label: "Featured Asset",
+      tone: "blue",
       token: featured,
       gradId: "hl-grad-featured",
     }),
     buildHighlightCardHtml({
       label: "Highest Volume (24H)",
+      tone: "violet",
       token: highestVolume,
       gradId: "hl-grad-volume",
     }),
     buildHighlightCardHtml({
       label: "Biggest Gainer (24H)",
+      tone: "green",
       token: biggestGainer,
       gradId: "hl-grad-gainer",
     }),
     buildHighlightCardHtml({
       label: "Biggest Loser (24H)",
+      tone: "red",
       token: biggestLoser,
       gradId: "hl-grad-loser",
     }),
@@ -595,38 +611,90 @@ ${SHARED_THEME_CSS}
       text-overflow: ellipsis;
     }
 
-    /* 4 Pennysia TokenCard Hero Highlights */
+    /* 4 Institutional Jewel Hero Cards (HeroPromoShell.module.css + TokenCard.module.css) */
     .highlights {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
-      margin: 14px 0 34px;
+      margin: 14px 0 36px;
     }
 
     .hl-shell {
       display: flex;
       flex-direction: column;
-      gap: 8px;
       min-width: 0;
+      padding: 0 2px 2px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: linear-gradient(
+        180deg,
+        var(--promo-tone) 0px,
+        var(--promo-tone-end) 42px,
+        color-mix(in srgb, var(--promo-tone-end) 88%, transparent) 24%,
+        color-mix(in srgb, var(--promo-tone-end) 36%, transparent) 44%,
+        transparent 58%,
+        transparent 100%
+      );
     }
 
-    .hl-header {
-      padding: 0 2px;
-      font-size: 12.5px;
-      font-weight: 500;
-      color: var(--text-low);
-      letter-spacing: -0.01em;
+    .hl-tone-blue {
+      --promo-tone: var(--promo-blue);
+      --promo-tone-end: var(--promo-blue-end);
     }
 
-    /* Main-web-app TokenCard anatomy (TokenCard.module.css) */
+    .hl-tone-violet {
+      --promo-tone: var(--promo-violet);
+      --promo-tone-end: var(--promo-violet-end);
+    }
+
+    .hl-tone-green {
+      --promo-tone: var(--promo-green);
+      --promo-tone-end: var(--promo-green-end);
+    }
+
+    .hl-tone-red {
+      --promo-tone: var(--promo-red);
+      --promo-tone-end: var(--promo-red-end);
+    }
+
+    .hl-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex: none;
+      min-height: 36px;
+      padding: 0 14px;
+      color: #ffffff;
+      background: linear-gradient(
+        105deg,
+        rgba(255, 255, 255, 0.1) 0%,
+        transparent 45%,
+        rgba(0, 0, 0, 0.16) 100%
+      );
+    }
+
+    .hl-strip-title {
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Inner TokenCard surface matching HeroPromoShell.module.css (.inner) */
     .tc-card {
       flex: 1 1 auto;
       display: flex;
       flex-direction: column;
       min-width: 0;
-      border: 1px solid var(--border-light);
-      border-radius: 12px;
-      background: var(--card);
+      border: 1px solid color-mix(in srgb, var(--border-light) 75%, transparent);
+      border-top-color: transparent;
+      border-radius: 14px;
+      background: linear-gradient(180deg, var(--bg) 0%, var(--surface) 100%);
       color: var(--text-extra-high);
       text-decoration: none;
       overflow: hidden;
@@ -637,7 +705,42 @@ ${SHARED_THEME_CSS}
 
     .tc-card:hover {
       border-color: var(--border-medium);
+      border-top-color: transparent;
       box-shadow: var(--shadow-2);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .hl-shell {
+        background: linear-gradient(
+          180deg,
+          color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d) 0px,
+          color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 42px,
+          color-mix(in srgb, color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 82%, transparent) 24%,
+          color-mix(in srgb, color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 34%, transparent) 44%,
+          transparent 58%,
+          transparent 100%
+        );
+      }
+
+      :root:not([data-theme="light"]) .tc-card {
+        background: linear-gradient(180deg, var(--bg) 0%, var(--well) 100%);
+      }
+    }
+
+    :root[data-theme="dark"] .hl-shell {
+      background: linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d) 0px,
+        color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 42px,
+        color-mix(in srgb, color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 82%, transparent) 24%,
+        color-mix(in srgb, color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 34%, transparent) 44%,
+        transparent 58%,
+        transparent 100%
+      );
+    }
+
+    :root[data-theme="dark"] .tc-card {
+      background: linear-gradient(180deg, var(--bg) 0%, var(--well) 100%);
     }
 
     .tc-card-empty {
@@ -677,6 +780,7 @@ ${SHARED_THEME_CSS}
       font-size: 15px;
       font-weight: 500;
       line-height: 1.25;
+      letter-spacing: -0.015em;
       color: var(--text-extra-high);
       white-space: nowrap;
       overflow: hidden;
@@ -816,18 +920,18 @@ ${SHARED_THEME_CSS}
 
     .cat-tab {
       flex: 0 0 auto;
-      height: 34px;
-      padding: 0 13px;
-      border: none;
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid transparent;
       border-radius: 9999px;
       background: transparent;
-      color: var(--text-low);
+      color: var(--text-high);
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 14.5px;
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
-      transition: background-color 120ms ease, color 120ms ease;
+      transition: background-color 120ms ease, color 140ms ease;
     }
 
     .cat-tab:hover {
@@ -835,11 +939,11 @@ ${SHARED_THEME_CSS}
       color: var(--text-extra-high);
     }
 
-    .cat-tab.is-active {
-      background: var(--selected);
-      color: var(--text-extra-high);
-      font-weight: 600;
-      box-shadow: var(--shadow-1);
+    .cat-tab.is-active,
+    .cat-tab.is-active:hover {
+      background: var(--primary);
+      color: var(--on-primary);
+      font-weight: 500;
     }
 
     .filter-right {
@@ -853,20 +957,21 @@ ${SHARED_THEME_CSS}
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      height: 30px;
-      padding: 0 11px;
+      height: 32px;
+      padding: 0 12px;
       border-radius: 9999px;
       border: 1px solid var(--border-light);
-      background: var(--card);
-      color: var(--text-medium);
+      background: transparent;
+      color: var(--text-high);
       font-family: inherit;
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 500;
       cursor: pointer;
       transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
     }
 
     .verified-toggle:hover {
+      background: var(--surface);
       border-color: var(--border-medium);
       color: var(--text-extra-high);
     }
@@ -890,17 +995,17 @@ ${SHARED_THEME_CSS}
     }
 
     .count-caption {
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--text-low);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
 
-    /* Airy 64px-Row Directory Table */
+    /* Borderless, Transparent-Canvas TokenList matching apps/web TokenList.module.css */
     .table-card {
-      border: 1px solid var(--border-light);
-      border-radius: 14px;
-      background: var(--card);
+      border: 0;
+      border-radius: 0;
+      background: transparent;
     }
 
     .table-scroll {
@@ -919,10 +1024,11 @@ ${SHARED_THEME_CSS}
       position: sticky;
       top: 64px;
       z-index: 15;
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 500;
+      letter-spacing: 0.01em;
       color: var(--muted-head);
-      padding: 13px 18px;
+      padding: 10px 12px;
       border-bottom: 1px solid var(--border-light);
       background: var(--thead-bg);
       backdrop-filter: blur(8px);
@@ -930,26 +1036,22 @@ ${SHARED_THEME_CSS}
       white-space: nowrap;
     }
 
-    thead th:first-child { border-top-left-radius: 14px; }
-    thead th:last-child { border-top-right-radius: 14px; }
-
     thead th.col-num,
     td.col-num {
       text-align: right;
       white-space: nowrap;
     }
 
-    thead th.col-spark,
-    td.col-spark {
-      text-align: center;
-      width: 138px;
+    thead th.col-name,
+    td.col-name {
+      width: 42%;
     }
 
     .sort-btn {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      padding: 0;
+      padding: 4px 0;
       border: none;
       background: transparent;
       color: inherit;
@@ -972,8 +1074,9 @@ ${SHARED_THEME_CSS}
 
     tbody tr.dir-row {
       height: 64px;
+      background: transparent;
       cursor: pointer;
-      transition: background-color 100ms ease;
+      transition: background-color 120ms ease;
     }
 
     tbody tr.dir-row td {
@@ -984,38 +1087,115 @@ ${SHARED_THEME_CSS}
     tbody tr.dir-row:hover td { background: var(--row-hover); }
 
     td {
-      padding: 0 18px;
+      padding: 0 12px;
       vertical-align: middle;
     }
 
     .row-token-link {
-      display: inline-flex;
+      position: relative;
+      isolation: isolate;
+      display: flex;
       align-items: center;
       gap: 12px;
+      min-width: 0;
+      min-height: 58px;
       text-decoration: none;
       color: var(--text-extra-high);
-      max-width: 100%;
     }
 
-    .row-token-text {
+    .row-token-lead {
+      position: relative;
+      z-index: 2;
+      flex: none;
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      min-width: 0;
-      flex-wrap: wrap;
     }
 
-    .row-name {
+    /* Inline gradient-masked LED DotSpark inside Token cell (TokenList.module.css) */
+    .row-spark-svg {
+      position: absolute;
+      top: calc(50% + 2px);
+      left: auto;
+      right: 4px;
+      width: min(calc(100% - 48px), 290px);
+      height: 44px;
+      transform: translateY(-50%);
+      display: block;
+      pointer-events: none;
+      z-index: 0;
+      overflow: visible;
+      -webkit-mask-image: linear-gradient(
+        90deg,
+        transparent 0%,
+        transparent 24%,
+        rgba(0, 0, 0, 0.22) 38%,
+        rgba(0, 0, 0, 0.78) 52%,
+        #000 62%,
+        #000 86%,
+        rgba(0, 0, 0, 0.6) 94%,
+        transparent 100%
+      );
+      mask-image: linear-gradient(
+        90deg,
+        transparent 0%,
+        transparent 24%,
+        rgba(0, 0, 0, 0.22) 38%,
+        rgba(0, 0, 0, 0.78) 52%,
+        #000 62%,
+        #000 86%,
+        rgba(0, 0, 0, 0.6) 94%,
+        transparent 100%
+      );
+    }
+
+    .row-token-id {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      width: fit-content;
+      max-width: min(calc(100% - 48px), 220px);
+      min-width: 0;
+    }
+
+    .row-token-id.over-spark::before {
+      content: "";
+      position: absolute;
+      inset: -6px -22px -6px -6px;
+      z-index: -1;
+      pointer-events: none;
+      background: transparent;
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+      mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+    }
+
+    .row-sym-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .row-sym-primary {
       font-size: 15px;
       font-weight: 500;
+      line-height: 1.25;
       color: var(--text-extra-high);
-      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .row-sym {
-      font-size: 14px;
+    .row-name-sub {
+      font-size: 13px;
       font-weight: 400;
+      line-height: 1.25;
       color: var(--text-low);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .flag-pill {
@@ -1028,59 +1208,43 @@ ${SHARED_THEME_CSS}
       color: var(--warn);
       font-size: 11px;
       font-weight: 600;
+      flex: none;
     }
 
     .col-price {
-      font-size: 14.5px;
+      font-size: 15px;
       font-weight: 500;
       color: var(--price-ink);
     }
 
     .col-change {
-      font-size: 13.5px;
-      font-weight: 500;
+      font-size: 15px;
+      font-weight: 400;
     }
 
+    .col-mcap,
     .col-vol,
-    .col-liqmcap {
-      font-size: 14px;
-      color: var(--text-high);
-    }
-
-    .mcap-tag {
-      display: inline-block;
-      margin-left: 5px;
-      padding: 1px 5px;
-      border-radius: 4px;
-      background: var(--surface);
-      color: var(--text-low);
-      font-size: 10.5px;
-      font-weight: 500;
-      vertical-align: middle;
-    }
-
-    .row-spark-svg {
-      display: inline-block;
-      vertical-align: middle;
-      overflow: visible;
+    .col-liq,
+    .col-holders {
+      font-size: 15px;
+      font-weight: 400;
+      color: var(--text-extra-high);
     }
 
     .empty-state {
       padding: 48px 20px;
       text-align: center;
       color: var(--text-low);
-      font-size: 14px;
+      font-size: 15px;
     }
 
     .pager {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 18px;
+      padding: 22px 12px 6px;
       border-top: 1px solid var(--border-light);
-      border-bottom-left-radius: 14px;
-      border-bottom-right-radius: 14px;
-      background: var(--card);
+      background: transparent;
     }
 
     .show-more-btn {
@@ -1088,34 +1252,43 @@ ${SHARED_THEME_CSS}
       padding: 0 20px;
       border-radius: 9999px;
       border: 1px solid var(--border-medium);
-      background: var(--well);
+      background: transparent;
       color: var(--text-extra-high);
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 500;
       cursor: pointer;
       transition: background-color 120ms ease, border-color 120ms ease;
     }
 
     .show-more-btn:hover {
-      background: var(--surface-hover);
+      background: var(--surface);
       border-color: var(--text-extra-high);
     }
 
     @media (max-width: 1080px) {
       .highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .col-holders { display: none; }
     }
 
     @media (max-width: 900px) {
       .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
-      .col-spark { display: none; }
+      .col-liq { display: none; }
+    }
+
+    @media (max-width: 720px) {
+      .col-mcap,
+      .col-vol { display: none; }
+      thead th.col-name,
+      td.col-name { width: auto; }
+      .row-token-id { max-width: min(calc(100% - 44px), 155px); }
+      .row-spark-svg { width: min(calc(100% - 42px), 210px); }
     }
 
     @media (max-width: 680px) {
       .highlights { grid-template-columns: 1fr; }
-      .col-liqmcap { display: none; }
-      thead th, td { padding: 0 12px; }
-      thead th { padding-top: 12px; padding-bottom: 12px; }
+      thead th, td { padding: 0 8px; }
+      thead th { padding-top: 10px; padding-bottom: 10px; }
       .hero-stats { margin: 18px 0 14px; gap: 14px 18px; }
       .hero-stat { padding: 4px 0; }
       .hero-stat-val { font-size: 22px; }
@@ -1174,21 +1347,26 @@ ${SHARED_THEME_CSS}
         <table>
           <thead>
             <tr>
-              <th>
-                <button type="button" class="sort-btn" data-sort="name">Token Name <span class="sort-caret" aria-hidden="true"></span></button>
+              <th class="col-name">
+                <button type="button" class="sort-btn" data-sort="name">Token <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
               <th class="col-num">
                 <button type="button" class="sort-btn" data-sort="price">Price <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
               <th class="col-num">
-                <button type="button" class="sort-btn" data-sort="change24h">1D <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="change24h">24h <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
-              <th class="col-spark">Last 24h</th>
-              <th class="col-num">
-                <button type="button" class="sort-btn" data-sort="vol24h">24h Volume <span class="sort-caret" aria-hidden="true"></span></button>
+              <th class="col-num col-mcap">
+                <button type="button" class="sort-btn" data-sort="mcap">Market Cap <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
-              <th class="col-num col-liqmcap">
-                <button type="button" class="sort-btn" data-sort="liqmcap">Liquidity / MCap <span class="sort-caret" aria-hidden="true"></span></button>
+              <th class="col-num col-vol">
+                <button type="button" class="sort-btn" data-sort="vol24h">Volume <span class="sort-caret" aria-hidden="true"></span></button>
+              </th>
+              <th class="col-num col-liq">
+                <button type="button" class="sort-btn" data-sort="liq">Liquidity <span class="sort-caret" aria-hidden="true"></span></button>
+              </th>
+              <th class="col-num col-holders">
+                <button type="button" class="sort-btn" data-sort="holders">Holders <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
             </tr>
           </thead>
@@ -1268,6 +1446,17 @@ ${rowsHtml}
         return sign + "$" + a.toFixed(a < 10 ? 2 : 0);
       }
 
+      function fmtCompactCount(v) {
+        if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
+        const a = Math.abs(v);
+        const sign = v < 0 ? "-" : "";
+        if (a >= 1e12) return sign + (a / 1e12).toFixed(2) + "T";
+        if (a >= 1e9) return sign + (a / 1e9).toFixed(2) + "B";
+        if (a >= 1e6) return sign + (a / 1e6).toFixed(2) + "M";
+        if (a >= 1e3) return sign + (a / 1e3).toFixed(1) + "K";
+        return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+      }
+
       function cmpNum(a, b, dir) {
         const aOk = typeof a === "number" && Number.isFinite(a);
         const bOk = typeof b === "number" && Number.isFinite(b);
@@ -1286,12 +1475,12 @@ ${rowsHtml}
 
       function createSparklineNode(points, tone) {
         if (!Array.isArray(points) || points.length < 2) {
-          return el("span", "spark-empty", "\u2014");
+          return null;
         }
-        // Pennysia signature LED DotSpark (8 depth levels + glowing terminal dot)
-        const cols = 24;
-        const rows = 9;
-        const scale = 0.52;
+        // Pennysia signature LED DotSpark (inline TokenList grid: 48x14, 8 depth levels)
+        const cols = 48;
+        const rows = 14;
+        const scale = 0.56;
         const nLevels = 8;
         const smooth = points.map((_, i) => {
           const s = Math.max(0, i - 1);
@@ -1337,8 +1526,8 @@ ${rowsHtml}
         const svg = document.createElementNS(SVG_NS, "svg");
         svg.setAttribute("class", "row-spark-svg");
         svg.setAttribute("viewBox", "0 0 300 100");
-        svg.setAttribute("width", "108");
-        svg.setAttribute("height", "34");
+        svg.setAttribute("width", "240");
+        svg.setAttribute("height", "44");
         svg.setAttribute("preserveAspectRatio", "none");
         svg.setAttribute("fill", "none");
         svg.setAttribute("aria-hidden", "true");
@@ -1380,18 +1569,20 @@ ${rowsHtml}
         const tr = el("tr", "dir-row");
         tr.setAttribute("data-href", detailHref);
 
+        const ch = fmtPct(t.c24);
         const tdName = el("td", "col-name");
         const link = el("a", "row-token-link");
         link.href = detailHref;
 
+        const lead = el("span", "row-token-lead");
         const avatar = el("span", "tok-avatar");
         const mono = el("span", "tok-mono", t.s.slice(0, 2).toUpperCase());
         if (t.lg) {
           const img = el("img", "tok-img");
           img.src = t.lg;
           img.alt = t.s + " icon";
-          img.width = 28;
-          img.height = 28;
+          img.width = 32;
+          img.height = 32;
           img.loading = "lazy";
           img.decoding = "async";
           img.referrerPolicy = "no-referrer";
@@ -1403,40 +1594,36 @@ ${rowsHtml}
           avatar.appendChild(img);
         }
         avatar.appendChild(mono);
-        link.appendChild(avatar);
+        lead.appendChild(avatar);
+        link.appendChild(lead);
 
-        const textWrap = el("span", "row-token-text");
-        textWrap.appendChild(el("span", "row-name", t.n));
-        textWrap.appendChild(el("span", "row-sym", "$" + t.s));
+        const sparkNode = createSparklineNode(t.sp, ch.tone);
+        if (sparkNode) {
+          link.appendChild(sparkNode);
+        }
+
+        const idWrap = el("span", sparkNode ? "row-token-id over-spark" : "row-token-id");
+        const symLine = el("span", "row-sym-line");
+        symLine.appendChild(el("span", "row-sym-primary", t.s));
         if (t.a === "flagged") {
           const fl = el("span", "flag-pill", "Caution");
           fl.title = "Operator advisory flagged";
-          textWrap.appendChild(fl);
+          symLine.appendChild(fl);
         }
-        link.appendChild(textWrap);
+        idWrap.appendChild(symLine);
+        const nameSub = el("span", "row-name-sub", t.n);
+        nameSub.title = t.n;
+        idWrap.appendChild(nameSub);
+        link.appendChild(idWrap);
         tdName.appendChild(link);
         tr.appendChild(tdName);
 
         tr.appendChild(el("td", "col-num col-price tnum", fmtPrice(t.pr)));
-        const ch = fmtPct(t.c24);
         tr.appendChild(el("td", "col-num col-change tnum tone-" + ch.tone, ch.text));
-
-        const tdSpark = el("td", "col-spark");
-        tdSpark.appendChild(createSparklineNode(t.sp, ch.tone));
-        tr.appendChild(tdSpark);
-
+        tr.appendChild(el("td", "col-num col-mcap tnum", fmtCompactUsd(t.mc)));
         tr.appendChild(el("td", "col-num col-vol tnum", fmtCompactUsd(t.v24)));
-
-        const tdLiq = el("td", "col-num col-liqmcap");
-        if (typeof t.lq === "number" && Number.isFinite(t.lq)) {
-          tdLiq.appendChild(el("span", "tnum", fmtCompactUsd(t.lq)));
-        } else if (typeof t.mc === "number" && Number.isFinite(t.mc)) {
-          tdLiq.appendChild(el("span", "tnum", fmtCompactUsd(t.mc)));
-          tdLiq.appendChild(el("span", "mcap-tag", "MCap"));
-        } else {
-          tdLiq.appendChild(el("span", "tnum tone-flat", "\u2014"));
-        }
-        tr.appendChild(tdLiq);
+        tr.appendChild(el("td", "col-num col-liq tnum", fmtCompactUsd(t.lq)));
+        tr.appendChild(el("td", "col-num col-holders tnum", fmtCompactCount(t.hd)));
 
         return tr;
       }
@@ -1512,21 +1699,21 @@ ${rowsHtml}
 
         if (sortKey === "name") {
           filteredTokens.sort((a, b) => {
-            const diff = a.n.localeCompare(b.n, "en", { sensitivity: "base" });
+            const diff = a.s.localeCompare(b.s, "en", { sensitivity: "base" });
             return sortDir === "asc" ? diff : -diff;
           });
         } else if (sortKey === "price") {
           filteredTokens.sort((a, b) => cmpNum(a.pr, b.pr, sortDir));
         } else if (sortKey === "change24h") {
           filteredTokens.sort((a, b) => cmpNum(a.c24, b.c24, sortDir));
+        } else if (sortKey === "mcap") {
+          filteredTokens.sort((a, b) => cmpNum(a.mc, b.mc, sortDir));
         } else if (sortKey === "vol24h") {
           filteredTokens.sort((a, b) => cmpNum(a.v24, b.v24, sortDir));
-        } else if (sortKey === "liqmcap") {
-          filteredTokens.sort((a, b) => {
-            const av = typeof a.lq === "number" ? a.lq : a.mc;
-            const bv = typeof b.lq === "number" ? b.lq : b.mc;
-            return cmpNum(av, bv, sortDir);
-          });
+        } else if (sortKey === "liq") {
+          filteredTokens.sort((a, b) => cmpNum(a.lq, b.lq, sortDir));
+        } else if (sortKey === "holders") {
+          filteredTokens.sort((a, b) => cmpNum(a.hd, b.hd, sortDir));
         } else if (activeTab === "trending") {
           filteredTokens.sort((a, b) => cmpNum(a.v24, b.v24, "desc") || cmpNum(a.c24, b.c24, "desc"));
         }

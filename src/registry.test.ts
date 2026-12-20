@@ -1281,14 +1281,20 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Highest Volume (24H)");
     expect(html).toContain("Biggest Gainer (24H)");
     expect(html).toContain("Biggest Loser (24H)");
+    expect(html).toContain('data-promo-tone="blue"');
+    expect(html).toContain('data-promo-tone="violet"');
+    expect(html).toContain('data-promo-tone="green"');
+    expect(html).toContain('data-promo-tone="red"');
+    expect(html).toContain("/fonts/Geist-Variable.woff2");
     expect(html).toContain("ETFs &amp; Stocks");
     expect(html).toContain("AI &amp; DePIN");
     expect(html).toContain("Verified only");
     expect(html).toContain("102 tokens · 4 sources");
-    expect(html).toContain("Token Name");
-    expect(html).toContain("Last 24h");
-    expect(html).toContain("24h Volume");
-    expect(html).toContain("Liquidity / MCap");
+    expect(html).toContain('data-sort="name">Token');
+    expect(html).toContain('data-sort="mcap">Market Cap');
+    expect(html).toContain('data-sort="vol24h">Volume');
+    expect(html).toContain('data-sort="liq">Liquidity');
+    expect(html).toContain('data-sort="holders">Holders');
     expect(html).toContain(`href="/token/${SOL_MINT}"`);
     expect(html).toContain("row-spark-svg");
     expect(html).toContain("Show 50 more");
@@ -1388,8 +1394,8 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(htmlWithoutScripts).not.toMatch(/\sstyle\s*=/i);
     expect(htmlWithoutScripts).not.toMatch(/\son[a-z]+\s*=/i);
 
-    // Breadcrumbs, identity header, pills
-    expect(html).toContain("<h1>Solana</h1>");
+    // Breadcrumbs, identity header (symbol-first), pills
+    expect(html).toContain('<h1>SOL <span class="id-name-muted">Solana</span></h1>');
     expect(html).toContain("$SOL");
     expect(html).toContain("So11...1112");
     expect(html).toContain(SOL_MINT);

@@ -172,7 +172,7 @@ export function renderMiniSparklineSvg(
     height?: number;
     tone?: "pos" | "neg" | "flat";
     className?: string;
-    variant?: "mini" | "card";
+    variant?: "mini" | "list" | "card";
     showArea?: boolean;
     gradId?: string;
   } = {},
@@ -181,13 +181,17 @@ export function renderMiniSparklineSvg(
     return `<span class="spark-empty" aria-label="No sparkline data">&mdash;</span>`;
   }
 
-  const variant = options.variant ?? (options.width && options.width >= 200 ? "card" : "mini");
+  const variant =
+    options.variant ?? (options.width && options.width >= 200 ? "card" : "mini");
   const isCard = variant === "card";
-  const width = options.width ?? (isCard ? 280 : 108);
-  const height = options.height ?? (isCard ? 88 : 34);
+  const isList = variant === "list";
+  const width = options.width ?? (isCard ? 280 : isList ? 220 : 108);
+  const height = options.height ?? (isCard ? 88 : isList ? 44 : 34);
   const grid = isCard
     ? { cols: 54, rows: 18, scale: 0.7 }
-    : { cols: 24, rows: 9, scale: 0.52 };
+    : isList
+      ? { cols: 48, rows: 14, scale: 0.56 }
+      : { cols: 24, rows: 9, scale: 0.52 };
 
   const lastIdx = points.length - 1;
   const inferredTone: "pos" | "neg" | "flat" =
@@ -238,6 +242,7 @@ export function renderHtmlTagOpen(theme?: ThemePreference | null): string {
 }
 
 export const PENNYSIA_BRAND_HEAD_LINKS = `<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
   <meta name="theme-color" content="#e4eaee" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0f0f0f" media="(prefers-color-scheme: dark)" />`;
 
@@ -493,9 +498,9 @@ export const COMMAND_PALETTE_CLIENT_JS = `
 
               const identity = node("div", "palette-item-id");
               const nameRow = node("div", "palette-item-name");
-              nameRow.appendChild(node("span", "", t.n));
+              nameRow.appendChild(node("span", "", t.s));
               identity.appendChild(nameRow);
-              identity.appendChild(node("div", "palette-item-sym", "$" + t.s));
+              identity.appendChild(node("div", "palette-item-sym", t.n));
               left.appendChild(identity);
               item.appendChild(left);
 
@@ -630,6 +635,22 @@ export const THEME_TOGGLE_CLIENT_JS = `
 `;
 
 export const SHARED_THEME_CSS = `
+    @font-face {
+      font-family: "Geist";
+      src: url("/fonts/Geist-Variable.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: "Geist Mono";
+      src: url("/fonts/GeistMono-Variable.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
+
     :root {
       color-scheme: light dark;
       /* Pennysia main-app light canvas (apps/web/styles/tokens.css) */
@@ -640,7 +661,7 @@ export const SHARED_THEME_CSS = `
       --well: #ffffff;
       --selected: #ffffff;
       --header-bg: rgba(228, 234, 238, 0.88);
-      --thead-bg: rgba(244, 247, 248, 0.96);
+      --thead-bg: rgba(228, 234, 238, 0.94);
       --row-hover: #edf1f4;
       --overlay: rgba(10, 10, 10, 0.22);
       --border-light: #c2cfd8;
@@ -669,6 +690,21 @@ export const SHARED_THEME_CSS = `
       --warn-bg: #fdf3e1;
       --warn-border: #deb866;
       --warn-badge: #fdf3e1;
+      /* Institutional jewel hero wrappers (apps/web/styles/tokens.css) */
+      --promo-blue: #2563c9;
+      --promo-blue-end: #1b4999;
+      --promo-green: #12875f;
+      --promo-green-end: #0c694b;
+      --promo-violet: #5b4ec4;
+      --promo-violet-end: #423799;
+      --promo-teal: #0e7c8c;
+      --promo-teal-end: #0a5d6e;
+      --promo-red: #c83745;
+      --promo-red-end: #9c2635;
+      --promo-orange: #bc531f;
+      --promo-orange-end: #913b15;
+      --promo-amber: #ab6912;
+      --promo-amber-end: #844f0d;
       --chart-up: #019e64;
       --chart-down: #ea3943;
       --chart-axis: #8d8d8d;
@@ -678,8 +714,8 @@ export const SHARED_THEME_CSS = `
       --shadow-1: 0 1px 2px rgba(18, 18, 18, 0.05);
       --shadow-2: 0 1px 2px rgba(18, 18, 18, 0.04), 0 8px 32px rgba(18, 18, 18, 0.06);
       --shadow-3: 0 4px 12px rgba(18, 18, 18, 0.06), 0 24px 64px rgba(18, 18, 18, 0.14);
-      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
     }
 
     :root[data-theme="light"] {
@@ -696,8 +732,8 @@ export const SHARED_THEME_CSS = `
         --well: #272727;
         --selected: #3d3d3d;
         --header-bg: rgba(15, 15, 15, 0.88);
-        --thead-bg: rgba(33, 33, 33, 0.96);
-        --row-hover: #272727;
+        --thead-bg: rgba(15, 15, 15, 0.94);
+        --row-hover: #1c1c1c;
         --overlay: rgba(0, 0, 0, 0.45);
         --border-light: #2a2a2a;
         --border-medium: #3f3f3f;
@@ -746,8 +782,8 @@ export const SHARED_THEME_CSS = `
       --well: #272727;
       --selected: #3d3d3d;
       --header-bg: rgba(15, 15, 15, 0.88);
-      --thead-bg: rgba(33, 33, 33, 0.96);
-      --row-hover: #272727;
+      --thead-bg: rgba(15, 15, 15, 0.94);
+      --row-hover: #1c1c1c;
       --overlay: rgba(0, 0, 0, 0.45);
       --border-light: #2a2a2a;
       --border-medium: #3f3f3f;
@@ -792,15 +828,16 @@ export const SHARED_THEME_CSS = `
       background: var(--bg);
       color: var(--text-extra-high);
       font-family: var(--font-sans);
-      font-size: 14px;
+      font-size: 15px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
       text-rendering: optimizeLegibility;
     }
     body.palette-open { overflow: hidden; }
     [hidden] { display: none !important; }
 
-    /* Sticky 3-Column Header */
+    /* Sticky 3-Column Header (no bottom border, matching main Pennysia web app) */
     .site-header {
       position: sticky;
       top: 0;
@@ -808,7 +845,6 @@ export const SHARED_THEME_CSS = `
       background: var(--header-bg);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border-light);
     }
 
     .header-inner {
@@ -1001,16 +1037,22 @@ export const SHARED_THEME_CSS = `
 
     /* Avatars */
     .tok-avatar {
-      width: 28px;
-      height: 28px;
+      width: 32px;
+      height: 32px;
       border-radius: 9999px;
       background: var(--surface);
       border: 1px solid var(--border-light);
       overflow: hidden;
-      flex: 0 0 28px;
+      flex: 0 0 32px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+    }
+
+    .tok-avatar-sm {
+      width: 28px;
+      height: 28px;
+      flex: 0 0 28px;
     }
 
     .tok-avatar-md {
