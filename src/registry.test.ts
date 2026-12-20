@@ -1280,6 +1280,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Featured Asset");
     expect(html).toContain("Highest Volume (24H)");
     expect(html).toContain("Biggest Gainer (24H)");
+    expect(html).toContain("Biggest Loser (24H)");
     expect(html).toContain("ETFs &amp; Stocks");
     expect(html).toContain("AI &amp; DePIN");
     expect(html).toContain("Verified only");

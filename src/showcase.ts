@@ -10,6 +10,7 @@ import {
   COMMAND_PALETTE_CLIENT_JS,
   escapeHtml,
   formatChangePct,
+  formatCompactNumber,
   formatCompactUsd,
   formatPriceUsd,
   formatSourceLabel,
@@ -94,15 +95,23 @@ function toCompactClientToken(token: RegistryToken): CompactClientToken {
   };
 }
 
-function buildLogoMarkup(token: RegistryToken): string {
+function buildLogoMarkup(
+  token: RegistryToken,
+  size: "sm" | "md" = "sm",
+): string {
   const monogram = escapeHtml(token.symbol.slice(0, 2).toUpperCase());
+  const px = size === "md" ? 40 : 28;
+  const cls = size === "md" ? "tok-avatar tok-avatar-md" : "tok-avatar";
   if (token.logoUrl && isSafeHttpsUrl(token.logoUrl)) {
     const safeSrc = escapeHtml(token.logoUrl);
     const safeAlt = escapeHtml(`${token.symbol} icon`);
-    return `<span class="tok-avatar" data-avatar><img class="tok-img" src="${safeSrc}" alt="${safeAlt}" width="28" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer" /><span class="tok-mono" hidden>${monogram}</span></span>`;
+    return `<span class="${cls}" data-avatar><img class="tok-img" src="${safeSrc}" alt="${safeAlt}" width="${px}" height="${px}" loading="lazy" decoding="async" referrerpolicy="no-referrer" /><span class="tok-mono" hidden>${monogram}</span></span>`;
   }
-  return `<span class="tok-avatar"><span class="tok-mono">${monogram}</span></span>`;
+  return `<span class="${cls}"><span class="tok-mono">${monogram}</span></span>`;
 }
+
+const FLAME_ICON_SVG = `<svg class="tc-ico" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 2.2c.7 3.4 3.4 5.5 5 7.7 1.2 1.7 2 3.6 2 5.5a7.5 7.5 0 0 1-15 0c0-2.6 1.2-4.8 2.8-6.4.1 1.9.8 3.2 2.1 3.8-.5-3.9.9-7.5 3.1-10.6Z"/></svg>`;
+const HOLDERS_ICON_SVG = `<svg class="tc-ico" width="14" height="13" viewBox="0 0 26 24" aria-hidden="true"><circle cx="17.5" cy="8" r="3.4" fill="currentColor" opacity="0.6"/><path d="M11.6 20.5a6 6 0 0 1 12 0z" fill="currentColor" opacity="0.6"/><circle cx="9.5" cy="7.5" r="4" fill="currentColor"/><path d="M2 21a7.5 7.5 0 0 1 15 0z" fill="currentColor"/></svg>`;
 
 function hasSparkline(token: RegistryToken): boolean {
   return Boolean(
@@ -114,9 +123,15 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
   featured: RegistryToken | null;
   highestVolume: RegistryToken | null;
   biggestGainer: RegistryToken | null;
+  biggestLoser: RegistryToken | null;
 } {
   if (tokens.length === 0) {
-    return { featured: null, highestVolume: null, biggestGainer: null };
+    return {
+      featured: null,
+      highestVolume: null,
+      biggestGainer: null,
+      biggestLoser: null,
+    };
   }
 
   const verifiedTokens = tokens.filter((t) => t.status === "verified");
@@ -209,22 +224,81 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
       ) ?? featured;
   }
 
-  return { featured, highestVolume, biggestGainer };
+  // 4. Biggest Loser (24H): sharpest negative verified change24hPct (preferring liquid tokens >= $500K vol with real sparkline)
+  const sparkLiquidLosers = pool.filter(
+    (t) =>
+      t.mint !== featured?.mint &&
+      t.mint !== highestVolume?.mint &&
+      t.mint !== biggestGainer?.mint &&
+      t.market.change24hPct !== null &&
+      t.market.change24hPct < -0.05 &&
+      (t.market.volume24hUsd ?? 0) >= 500_000 &&
+      hasSparkline(t),
+  );
+  const sparkAnyLosers = pool.filter(
+    (t) =>
+      t.mint !== biggestGainer?.mint &&
+      t.market.change24hPct !== null &&
+      t.market.change24hPct < -0.05 &&
+      (t.market.volume24hUsd ?? 0) >= 100_000 &&
+      hasSparkline(t),
+  );
+  const liquidLosers = pool.filter(
+    (t) =>
+      t.market.change24hPct !== null &&
+      t.market.change24hPct < 0 &&
+      (t.market.volume24hUsd ?? 0) >= 100_000,
+  );
+  const loserPool =
+    sparkLiquidLosers.length > 0
+      ? sparkLiquidLosers
+      : sparkAnyLosers.length > 0
+        ? sparkAnyLosers
+        : liquidLosers.length > 0
+          ? liquidLosers
+          : pool.filter(
+              (t) =>
+                t.market.change24hPct !== null && t.market.change24hPct < 0,
+            );
+
+  let biggestLoser: RegistryToken | null = null;
+  for (const t of loserPool) {
+    if (
+      biggestLoser === null ||
+      (t.market.change24hPct ?? Infinity) <
+        (biggestLoser.market.change24hPct ?? Infinity)
+    ) {
+      biggestLoser = t;
+    }
+  }
+  if (!biggestLoser) {
+    biggestLoser =
+      pool.find(
+        (t) =>
+          t.mint !== featured?.mint &&
+          t.mint !== highestVolume?.mint &&
+          t.mint !== biggestGainer?.mint,
+      ) ?? featured;
+  }
+
+  return { featured, highestVolume, biggestGainer, biggestLoser };
 }
 
+/**
+ * Renders a hero highlight card using the exact Pennysia main-app `TokenCard`
+ * anatomy: 40px logo + verified badge + ticker, bold price + 24h change arrow,
+ * edge-to-edge 88px LED DotSpark, and bottom MCap | 24h Vol | Holders bar.
+ */
 function buildHighlightCardHtml(options: {
   label: string;
   token: RegistryToken | null;
-  metricText: string;
-  metricTone?: "pos" | "neg" | "flat";
-  sparkTone?: "pos" | "neg" | "flat";
   gradId: string;
 }): string {
-  const { label, token, metricText, metricTone, sparkTone, gradId } = options;
+  const { label, token, gradId } = options;
   if (!token) {
     return `<div class="hl-shell">
       <div class="hl-header">${escapeHtml(label)}</div>
-      <div class="hl-card hl-card-empty">
+      <div class="tc-card tc-card-empty">
         <div class="hl-empty-note">Unavailable</div>
       </div>
     </div>`;
@@ -233,50 +307,78 @@ function buildHighlightCardHtml(options: {
   const href = `/token/${encodeURIComponent(token.mint)}`;
   const safeName = escapeHtml(token.name);
   const safeSymbol = escapeHtml(token.symbol);
-  const sparkPoints = token.market.sparkline7d ?? null;
-  const resolvedSparkTone: "pos" | "neg" | "flat" =
-    sparkTone ??
-    (token.market.change24hPct !== null
-      ? token.market.change24hPct > 0
-        ? "pos"
-        : token.market.change24hPct < 0
-          ? "neg"
-          : "flat"
-      : "flat");
+  const priceText = escapeHtml(formatPriceUsd(token.market.priceUsd));
+  const change24 = formatChangePct(token.market.change24hPct);
+  const mcapText = escapeHtml(formatCompactUsd(token.market.marketCapUsd));
+  const volText = escapeHtml(formatCompactUsd(token.market.volume24hUsd));
+  const holdersText = escapeHtml(formatCompactNumber(token.market.holders));
+  const verifiedMark =
+    token.status === "verified"
+      ? `<span class="tc-verified" title="Verified token">${VERIFIED_CHECK_SVG}</span>`
+      : "";
+
+  const spark24 = sliceSparkline24h(token.market.sparkline7d);
+  const sparkPoints =
+    spark24 && spark24.length >= 2
+      ? spark24
+      : (token.market.sparkline7d ?? null);
+  const sparkTone: "pos" | "neg" | "flat" =
+    change24.tone !== "flat"
+      ? change24.tone
+      : sparkPoints && sparkPoints.length >= 2
+        ? sparkPoints[sparkPoints.length - 1]! >= sparkPoints[0]!
+          ? "pos"
+          : "neg"
+        : "flat";
 
   const sparkMarkup =
     sparkPoints && sparkPoints.length >= 2
       ? renderMiniSparklineSvg(sparkPoints, {
           width: 280,
-          height: 62,
-          tone: resolvedSparkTone,
-          className: "hl-spark-svg",
+          height: 88,
+          tone: sparkTone,
+          className: "tc-spark",
           variant: "card",
           gradId,
         })
-      : `<div class="hl-spark-empty"><span class="dot-empty-track"><span class="dot-empty-pill">Chart unavailable</span></span></div>`;
-
-  const metricClass =
-    metricTone === "pos"
-      ? "hl-metric tnum tone-pos"
-      : metricTone === "neg"
-        ? "hl-metric tnum tone-neg"
-        : "hl-metric tnum";
+      : `<div class="tc-spark-empty"><span class="dot-empty-track"><span class="dot-empty-pill">Chart unavailable</span></span></div>`;
 
   return `<div class="hl-shell">
     <div class="hl-header">${escapeHtml(label)}</div>
-    <a class="hl-card" href="${href}">
-      <div class="hl-spark">${sparkMarkup}</div>
-      <div class="hl-bottom">
-        <div class="hl-token">
-          ${buildLogoMarkup(token)}
-          <div class="hl-names">
-            <div class="hl-name">${safeName}</div>
-            <div class="hl-sym">$${safeSymbol}</div>
-          </div>
-        </div>
-        <div class="${metricClass}">${escapeHtml(metricText)}</div>
-      </div>
+    <a class="tc-card" href="${href}">
+      <span class="tc-head">
+        ${buildLogoMarkup(token, "md")}
+        <span class="tc-id">
+          <span class="tc-name-row">
+            <span class="tc-name">${safeName}</span>
+            ${verifiedMark}
+          </span>
+          <span class="tc-sym">${safeSymbol}</span>
+        </span>
+      </span>
+      <span class="tc-price-row">
+        <span class="tc-price tnum">${priceText}</span>
+        <span class="tc-change tnum tone-${change24.tone}">${escapeHtml(change24.text)}</span>
+      </span>
+      <span class="tc-spark-slot">${sparkMarkup}</span>
+      <span class="tc-foot">
+        <span class="tc-meta tnum">
+          <span class="tc-stat" title="Market cap">
+            <span class="tc-mcap-label">MCap</span>
+            <span>${mcapText}</span>
+          </span>
+          <span class="tc-sep" aria-hidden="true"></span>
+          <span class="tc-stat" title="24h volume">
+            ${FLAME_ICON_SVG}
+            <span>${volText}</span>
+          </span>
+          <span class="tc-sep" aria-hidden="true"></span>
+          <span class="tc-stat" title="Holders">
+            ${HOLDERS_ICON_SVG}
+            <span>${holdersText}</span>
+          </span>
+        </span>
+      </span>
     </a>
   </div>`;
 }
@@ -394,29 +496,29 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       ? `${activeListIds.size} curated lists · ${flaggedCount} caution`
       : `${activeListIds.size} curated lists · 0 flagged`;
 
-  const { featured, highestVolume, biggestGainer } = pickHighlightCards(tokens);
-  const gainerDelta = formatChangePct(biggestGainer?.market.change24hPct ?? null);
+  const { featured, highestVolume, biggestGainer, biggestLoser } =
+    pickHighlightCards(tokens);
 
   const highlightsHtml = [
     buildHighlightCardHtml({
       label: "Featured Asset",
       token: featured,
-      metricText: formatPriceUsd(featured?.market.priceUsd ?? null),
       gradId: "hl-grad-featured",
     }),
     buildHighlightCardHtml({
       label: "Highest Volume (24H)",
       token: highestVolume,
-      metricText: formatCompactUsd(highestVolume?.market.volume24hUsd ?? null),
       gradId: "hl-grad-volume",
     }),
     buildHighlightCardHtml({
       label: "Biggest Gainer (24H)",
       token: biggestGainer,
-      metricText: gainerDelta.text,
-      metricTone: gainerDelta.tone,
-      sparkTone: gainerDelta.tone === "neg" ? "neg" : "pos",
       gradId: "hl-grad-gainer",
+    }),
+    buildHighlightCardHtml({
+      label: "Biggest Loser (24H)",
+      token: biggestLoser,
+      gradId: "hl-grad-loser",
     }),
   ].join("\n        ");
 
@@ -501,54 +603,55 @@ ${SHARED_THEME_CSS}
       text-overflow: ellipsis;
     }
 
-    /* 3 Double-Framed Highlight Cards */
+    /* 4 Pennysia TokenCard Hero Highlights */
     .highlights {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
-      margin: 18px 0 34px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin: 14px 0 34px;
     }
 
     .hl-shell {
-      background: var(--surface);
-      border-radius: 16px;
-      padding: 12px 6px 6px;
       display: flex;
       flex-direction: column;
+      gap: 8px;
+      min-width: 0;
     }
 
     .hl-header {
-      padding: 0 10px 10px;
-      font-size: 13px;
+      padding: 0 2px;
+      font-size: 12.5px;
       font-weight: 500;
       color: var(--text-low);
       letter-spacing: -0.01em;
     }
 
-    .hl-card {
+    /* Main-web-app TokenCard anatomy (TokenCard.module.css) */
+    .tc-card {
       flex: 1 1 auto;
-      background: var(--card);
-      border-radius: 12px;
-      border: 1px solid rgba(31, 31, 33, 0.08);
-      padding: 14px 16px;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      gap: 14px;
-      text-decoration: none;
+      min-width: 0;
+      border: 1px solid var(--border-light);
+      border-radius: 12px;
+      background: var(--card);
       color: var(--text-extra-high);
-      transition: border-color 140ms ease, box-shadow 140ms ease;
+      text-decoration: none;
+      overflow: hidden;
+      container-type: inline-size;
+      container-name: tcard;
+      transition: border-color 180ms ease, box-shadow 180ms ease;
     }
 
-    .hl-card:hover {
+    .tc-card:hover {
       border-color: var(--border-medium);
-      box-shadow: 0 4px 14px rgba(14, 14, 15, 0.05);
+      box-shadow: 0 1px 2px rgba(18, 18, 18, 0.04), 0 8px 28px rgba(18, 18, 18, 0.06);
     }
 
-    .hl-card-empty {
+    .tc-card-empty {
       align-items: center;
       justify-content: center;
-      min-height: 112px;
+      min-height: 210px;
     }
 
     .hl-empty-note {
@@ -556,71 +659,153 @@ ${SHARED_THEME_CSS}
       color: var(--text-extra-low);
     }
 
-    .hl-spark {
-      height: 62px;
+    .tc-head {
       display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 15px 15px 0;
+      min-width: 0;
+    }
+
+    .tc-id {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .tc-name-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .tc-name {
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.25;
+      color: var(--text-extra-high);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tc-verified {
+      flex: none;
+      display: inline-flex;
       align-items: center;
     }
 
-    .hl-spark-svg {
-      width: 100%;
-      height: 62px;
+    .tc-sym {
+      margin-top: 1px;
+      font-size: 13.5px;
+      line-height: 1.25;
+      color: var(--text-low);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tc-price-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      gap: 3px 9px;
+      margin-top: 14px;
+      padding: 0 15px;
+    }
+
+    .tc-price {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: var(--text-extra-high);
+    }
+
+    .tc-change {
+      font-size: 13.5px;
+      font-weight: 500;
+      line-height: 1.2;
+    }
+
+    .tc-change.tone-pos { color: var(--chart-up); }
+    .tc-change.tone-neg { color: var(--chart-down); }
+    .tc-change.tone-flat { color: var(--text-low); }
+
+    .tc-spark-slot {
       display: block;
+      width: 100%;
+      margin-top: auto;
+      padding-top: 18px;
+    }
+
+    .tc-spark {
+      display: block;
+      width: 100%;
+      height: 88px;
       overflow: visible;
     }
 
-    .hl-spark-empty {
+    .tc-spark-empty {
       width: 100%;
-      height: 62px;
+      height: 88px;
+      padding: 0 15px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
 
-    .hl-bottom {
+    .tc-foot {
+      display: block;
+      padding: 11px 15px 13px;
+    }
+
+    .tc-meta {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-    }
-
-    .hl-token {
-      display: flex;
-      align-items: center;
-      gap: 10px;
+      gap: 6px;
       min-width: 0;
-    }
-
-    .hl-names {
-      min-width: 0;
-    }
-
-    .hl-name {
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--text-extra-high);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      line-height: 1.25;
-    }
-
-    .hl-sym {
-      font-size: 12px;
       color: var(--text-low);
-      line-height: 1.25;
-    }
-
-    .hl-metric {
-      font-size: 15px;
-      font-weight: 600;
-      color: var(--price-ink);
+      font-size: 12.5px;
       white-space: nowrap;
-      letter-spacing: -0.015em;
     }
 
-    .hl-metric.tone-pos { color: var(--pos); }
-    .hl-metric.tone-neg { color: var(--neg); }
+    .tc-stat {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .tc-mcap-label {
+      color: var(--text-extra-low);
+      font-weight: 500;
+    }
+
+    .tc-ico {
+      flex: none;
+      display: block;
+      color: var(--text-extra-low);
+    }
+
+    .tc-sep {
+      flex: none;
+      width: 1px;
+      height: 11px;
+      background: var(--border-medium);
+    }
+
+    @container tcard (max-width: 245px) {
+      .tc-meta {
+        gap: 4px;
+        font-size: 11.5px;
+        letter-spacing: -0.01em;
+      }
+    }
 
     /* Category Bar */
     .filter-bar {
@@ -933,13 +1118,17 @@ ${SHARED_THEME_CSS}
       border-color: var(--text-extra-high);
     }
 
+    @media (max-width: 1080px) {
+      .highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
     @media (max-width: 900px) {
       .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
-      .highlights { grid-template-columns: 1fr; }
       .col-spark { display: none; }
     }
 
     @media (max-width: 680px) {
+      .highlights { grid-template-columns: 1fr; }
       .col-liqmcap { display: none; }
       thead th, td { padding: 0 12px; }
       thead th { padding-top: 12px; padding-bottom: 12px; }

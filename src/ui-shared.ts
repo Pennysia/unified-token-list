@@ -184,9 +184,9 @@ export function renderMiniSparklineSvg(
   const variant = options.variant ?? (options.width && options.width >= 200 ? "card" : "mini");
   const isCard = variant === "card";
   const width = options.width ?? (isCard ? 280 : 108);
-  const height = options.height ?? (isCard ? 62 : 34);
+  const height = options.height ?? (isCard ? 88 : 34);
   const grid = isCard
-    ? { cols: 48, rows: 13, scale: 0.65 }
+    ? { cols: 54, rows: 18, scale: 0.7 }
     : { cols: 24, rows: 9, scale: 0.52 };
 
   const lastIdx = points.length - 1;
@@ -788,6 +788,16 @@ export const SHARED_THEME_CSS = `
       display: inline-flex;
       align-items: center;
       justify-content: center;
+    }
+
+    .tok-avatar-md {
+      width: 40px;
+      height: 40px;
+      flex: 0 0 40px;
+    }
+
+    .tok-avatar-md .tok-mono {
+      font-size: 13px;
     }
 
     .tok-avatar-lg {
