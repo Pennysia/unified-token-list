@@ -12,6 +12,7 @@ import {
   formatChangePct,
   formatCompactUsd,
   formatPriceUsd,
+  formatSourceLabel,
   renderCommandPaletteHtml,
   renderMiniSparklineSvg,
   renderSiteFooterHtml,
@@ -350,7 +351,46 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       for (const src of token.sources) activeSourceSet.add(src);
     }
   }
-  const sourceCount = Math.max(1, activeSourceSet.size);
+  const activeSourceList = Array.from(activeSourceSet);
+  const sourceCount = Math.max(1, activeSourceList.length);
+  const sourceSummary = activeSourceList.map(formatSourceLabel).join(" · ");
+
+  // Compute live, 100% observed registry stats for the hero strip (never synthesized)
+  let verifiedCount = 0;
+  let flaggedCount = 0;
+  let splCount = 0;
+  let token2022Count = 0;
+  let pricedCount = 0;
+  let liquidCount = 0;
+  let totalLiquidityUsd = 0;
+  const activeListIds = new Set<string>();
+
+  for (const token of tokens) {
+    if (token.status === "verified") verifiedCount += 1;
+    if (token.advisory === "flagged") flaggedCount += 1;
+    if (token.program === "token-2022") token2022Count += 1;
+    else splCount += 1;
+    if (token.market.priceUsd !== null) pricedCount += 1;
+    if (token.market.liquidityUsd !== null && token.market.liquidityUsd > 0) {
+      liquidCount += 1;
+      totalLiquidityUsd += token.market.liquidityUsd;
+    }
+    for (const listId of token.lists) activeListIds.add(listId);
+  }
+
+  const verifiedSub = `${splCount.toLocaleString("en-US")} SPL · ${token2022Count.toLocaleString("en-US")} Token-2022`;
+  const liquidityValue =
+    liquidCount > 0 ? formatCompactUsd(totalLiquidityUsd) : "—";
+  const liquiditySub =
+    liquidCount > 0
+      ? `Across ${liquidCount.toLocaleString("en-US")} liquid Solana assets`
+      : "Live on-chain DEX pool depth";
+  const pricedValue =
+    pricedCount > 0 ? pricedCount.toLocaleString("en-US") : "—";
+  const pricedSub =
+    flaggedCount > 0
+      ? `${activeListIds.size} curated lists · ${flaggedCount} caution`
+      : `${activeListIds.size} curated lists · 0 flagged`;
 
   const { featured, highestVolume, biggestGainer } = pickHighlightCards(tokens);
   const gainerDelta = formatChangePct(biggestGainer?.market.change24hPct ?? null);
@@ -408,43 +448,81 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   <meta name="color-scheme" content="light" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
-    /* Centered Hero */
-    .hero {
-      padding: 52px 0 28px;
-      text-align: center;
+    /* Registry Stats Hero Strip */
+    .hero-stats {
+      margin: 26px 0 20px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border: 1px solid var(--border-light);
+      border-radius: 16px;
+      background: var(--card);
+      overflow: hidden;
     }
 
-    .hero h1 {
-      margin: 0;
-      font-size: clamp(32px, 4.5vw, 44px);
+    .hero-stat {
+      padding: 20px 22px;
+      border-right: 1px solid var(--border-light);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .hero-stat:last-child { border-right: none; }
+
+    .hero-stat-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-low);
+      letter-spacing: -0.005em;
+    }
+
+    .hero-stat-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--chart-up);
+      flex: 0 0 auto;
+    }
+
+    .hero-stat-val {
+      font-size: 28px;
       font-weight: 600;
-      letter-spacing: -0.025em;
-      line-height: 1.12;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
       color: var(--text-extra-high);
     }
 
-    .hero-search-pill {
-      margin: 22px auto 0;
-      max-width: 540px;
-      width: 100%;
-      height: 52px;
-      padding: 0 12px 0 18px;
-      border-radius: 9999px;
-      border: 1px solid var(--border-medium);
-      background: #ffffff;
-      box-shadow: 0 2px 10px rgba(14, 14, 15, 0.04);
-      display: flex;
+    .hero-stat-sub {
+      font-size: 12px;
+      color: var(--text-low);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Compact Inline Table Filter */
+    .inline-filter {
+      display: inline-flex;
       align-items: center;
-      gap: 10px;
-      transition: border-color 140ms ease, box-shadow 140ms ease;
+      gap: 6px;
+      height: 30px;
+      width: 196px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: #ffffff;
+      transition: border-color 120ms ease;
     }
 
-    .hero-search-pill:focus-within {
-      border-color: var(--text-extra-high);
-      box-shadow: 0 4px 16px rgba(14, 14, 15, 0.07);
+    .inline-filter:focus-within {
+      border-color: var(--border-medium);
     }
 
-    .hero-search-input {
+    .inline-filter-input {
       flex: 1 1 auto;
       min-width: 0;
       height: 100%;
@@ -453,27 +531,11 @@ ${SHARED_THEME_CSS}
       background: transparent;
       color: var(--text-extra-high);
       font-family: inherit;
-      font-size: 15px;
+      font-size: 12.5px;
     }
 
-    .hero-search-input::placeholder {
+    .inline-filter-input::placeholder {
       color: var(--text-extra-low);
-    }
-
-    .hero-kbd-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      padding: 4px 6px;
-      border: none;
-      border-radius: 9999px;
-      background: transparent;
-      cursor: pointer;
-    }
-
-    .hero-kbd-btn:hover .kbd-cap {
-      border-color: var(--border-medium);
-      color: var(--text-extra-high);
     }
 
     /* 3 Double-Framed Highlight Cards */
@@ -909,15 +971,21 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 900px) {
+      .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .hero-stat:nth-child(2n) { border-right: none; }
+      .hero-stat:nth-child(-n+2) { border-bottom: 1px solid var(--border-light); }
       .highlights { grid-template-columns: 1fr; }
       .col-spark { display: none; }
     }
 
     @media (max-width: 680px) {
       .col-liqmcap { display: none; }
+      .inline-filter { width: 150px; }
       thead th, td { padding: 0 12px; }
       thead th { padding-top: 12px; padding-bottom: 12px; }
-      .hero { padding: 36px 0 20px; }
+      .hero-stats { margin: 18px 0 16px; }
+      .hero-stat { padding: 14px 16px; }
+      .hero-stat-val { font-size: 22px; }
     }
   </style>
 </head>
@@ -925,23 +993,29 @@ ${SHARED_THEME_CSS}
   ${renderStickyHeaderHtml(tradeBaseUrl)}
 
   <div class="page-shell">
-    <section class="hero">
-      <h1>Tokens on Solana</h1>
-      <div class="hero-search-pill">
-        ${SEARCH_ICON_SVG}
-        <input
-          id="token-search"
-          class="hero-search-input"
-          type="search"
-          placeholder="Search tokens on Solana"
-          autocomplete="off"
-          spellcheck="false"
-          aria-label="Search tokens on Solana"
-        />
-        <button type="button" class="hero-kbd-btn" data-open-palette aria-label="Open command search palette">
-          <kbd class="kbd-cap">&#8984;</kbd>
-          <kbd class="kbd-cap">K</kbd>
-        </button>
+    <section class="hero-stats" aria-label="Registry overview statistics">
+      <div class="hero-stat">
+        <div class="hero-stat-label">
+          <span class="hero-stat-dot" aria-hidden="true"></span>
+          <span>Verified Tokens</span>
+        </div>
+        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}</div>
+        <div class="hero-stat-sub">${escapeHtml(verifiedSub)}</div>
+      </div>
+      <div class="hero-stat">
+        <div class="hero-stat-label">Tracked Liquidity</div>
+        <div class="hero-stat-val tnum">${escapeHtml(liquidityValue)}</div>
+        <div class="hero-stat-sub">${escapeHtml(liquiditySub)}</div>
+      </div>
+      <div class="hero-stat">
+        <div class="hero-stat-label">Live Priced Assets</div>
+        <div class="hero-stat-val tnum">${escapeHtml(pricedValue)}</div>
+        <div class="hero-stat-sub">${escapeHtml(pricedSub)}</div>
+      </div>
+      <div class="hero-stat">
+        <div class="hero-stat-label">Trusted Sources</div>
+        <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}</div>
+        <div class="hero-stat-sub" title="${escapeHtml(sourceSummary)}">${escapeHtml(sourceSummary)}</div>
       </div>
     </section>
 
@@ -954,6 +1028,17 @@ ${SHARED_THEME_CSS}
         ${tabsHtml}
       </div>
       <div class="filter-right">
+        <label class="inline-filter" aria-label="Filter directory table">
+          ${SEARCH_ICON_SVG}
+          <input
+            id="token-search"
+            class="inline-filter-input"
+            type="search"
+            placeholder="Filter table..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </label>
         <button type="button" class="verified-toggle" id="verified-toggle" aria-pressed="false">
           <span class="verified-dot" aria-hidden="true"></span>
           <span>Verified only</span>

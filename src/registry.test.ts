@@ -1247,12 +1247,17 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(htmlWithoutScripts).not.toMatch(/\sstyle\s*=/i);
     expect(htmlWithoutScripts).not.toMatch(/\son[a-z]+\s*=/i);
 
-    // Swiss-minimalist header, hero, ⌘K palette, 3 double-framed highlight cards, tabs, table & footer
+    // Swiss-minimalist header, Registry Stats hero, ⌘K palette, 3 double-framed highlight cards, tabs, table & footer
     expect(html).toContain("Pennysia Tokens");
     expect(html).toContain("Find tokens...");
     expect(html).toContain("Trade on Pennysia");
     expect(html).not.toContain("Assets API");
-    expect(html).toContain("<h1>Tokens on Solana</h1>");
+    expect(html).not.toContain("<h1>Tokens on Solana</h1>");
+    expect(html).toContain("Verified Tokens");
+    expect(html).toContain("Tracked Liquidity");
+    expect(html).toContain("Live Priced Assets");
+    expect(html).toContain("Trusted Sources");
+    expect(html).toContain("Filter table...");
     expect(html).toContain('id="cmd-palette"');
     expect(html).toContain("Featured Asset");
     expect(html).toContain("Highest Volume (24H)");
