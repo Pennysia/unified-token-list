@@ -21,6 +21,7 @@ import {
 } from "./registry.js";
 import { fetchCoinGeckoTokenProfile } from "./sources/coingecko.js";
 import { fetchSolanaTokenPools } from "./sources/geckoterminal.js";
+import { fetchJupiterSparkline } from "./sources/jupiter.js";
 import { buildShowcaseCsp, renderShowcaseHtml } from "./showcase.js";
 import {
   buildTokenDetailCsp,
@@ -305,7 +306,9 @@ export async function handleRequest(
       });
     }
 
-    const [pools, profile] = await Promise.all([
+    const needsSparkline =
+      !token.market.sparkline7d || token.market.sparkline7d.length < 2;
+    const [pools, profile, onDemandSpark] = await Promise.all([
       fetchSolanaTokenPools(token.mint, {
         fetchImpl: registryOptions.fetchImpl,
         nowMs: registryOptions.nowMs,
@@ -318,10 +321,28 @@ export async function handleRequest(
         nowMs: registryOptions.nowMs,
         bypassCache: registryOptions.bypassCache,
       }),
+      needsSparkline
+        ? fetchJupiterSparkline(token.mint, {
+            fetchImpl: registryOptions.fetchImpl,
+            nowMs: registryOptions.nowMs,
+            bypassCache: registryOptions.bypassCache,
+          })
+        : Promise.resolve(null),
     ]);
 
+    const enrichedToken =
+      needsSparkline && onDemandSpark && onDemandSpark.length >= 2
+        ? {
+            ...token,
+            market: {
+              ...token.market,
+              sparkline7d: onDemandSpark,
+            },
+          }
+        : token;
+
     const html = renderTokenDetailHtml({
-      token,
+      token: enrichedToken,
       searchTokens: selectShowcaseTokens(snapshot),
       pools,
       profile,

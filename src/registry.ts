@@ -14,6 +14,8 @@ import {
 } from "./sources/coingecko.js";
 import { clearSolanaPoolsCache } from "./sources/geckoterminal.js";
 import {
+  clearJupiterSparklineCache,
+  fetchJupiterSparklinesByMints,
   fetchJupiterTokensByMints,
   fetchJupiterVerifiedSource,
   type JupiterTokenRecord,
@@ -286,6 +288,7 @@ export interface BuildRegistryOptions {
   overrides?: readonly TokenOverride[];
   tokensXyz?: ReadonlyMap<string, TokensXyzTokenRecord>;
   jupiter?: ReadonlyMap<string, JupiterTokenRecord>;
+  jupiterSparklines?: ReadonlyMap<string, readonly number[]>;
   coingecko?: CoinGeckoSourceData;
   nowMs?: number;
 }
@@ -371,6 +374,7 @@ export function buildRegistrySnapshot(
   const overrides = options.overrides ?? [];
   const tokensXyz = options.tokensXyz;
   const jupiter = options.jupiter;
+  const jupiterSparklines = options.jupiterSparklines;
   const coingecko = options.coingecko;
 
   const seedByMint = new Map<string, CuratedSeedToken>();
@@ -514,7 +518,23 @@ export function buildRegistrySnapshot(
           jupClass.lists.length > 0 ? jupClass.lists : undefined,
         );
 
-    const observedPriceUsd = cg?.priceUsd ?? txyz?.priceUsd ?? jup?.priceUsd ?? null;
+    // Stale CoinGecko price guard: if CoinGecko has no active sparkline (frozen/inactive CG feed,
+    // e.g. dSOL at $128.92 vs live on-chain $73.36) while Jupiter has live liquid DEX pricing that
+    // diverges by > 20%, trust Jupiter's live on-chain price & market cap over the stale CG value.
+    const jupHasLiquidPrice =
+      jup?.priceUsd !== null &&
+      jup?.priceUsd !== undefined &&
+      ((jup.liquidityUsd ?? 0) >= 10_000 || (jup.volume24hUsd ?? 0) >= 5_000);
+    const cgPriceStale =
+      cg?.priceUsd !== null &&
+      cg?.priceUsd !== undefined &&
+      cg.sparkline7d === null &&
+      jupHasLiquidPrice &&
+      Math.abs(cg.priceUsd - jup.priceUsd!) / jup.priceUsd! > 0.2;
+
+    const observedPriceUsd = cgPriceStale
+      ? jup.priceUsd!
+      : (cg?.priceUsd ?? txyz?.priceUsd ?? jup?.priceUsd ?? null);
     const lists: CuratedListId[] =
       preliminaryLists.length > 0 || override?.lists !== undefined
         ? preliminaryLists
@@ -602,11 +622,12 @@ export function buildRegistrySnapshot(
         ? null
         : (txyz?.fdvUsd ?? null);
 
-    // Derive exact observed 24h % change from real CoinGecko 7D sparkline trailing 24h
-    // observations ONLY when upstream omitted change24hPct (never synthesized).
-    let derivedChange24hPct: number | null =
-      cg?.change24hPct ?? txyz?.change24hPct ?? jup?.change24hPct ?? null;
-    const realSpark7d = cg?.sparkline7d ?? null;
+    // Derive exact observed 24h % change from real 7D sparkline trailing 24h observations
+    // (CoinGecko or Jupiter Datapi on-chain candles) ONLY when upstream omitted change24hPct.
+    let derivedChange24hPct: number | null = cgPriceStale
+      ? (jup?.change24hPct ?? null)
+      : (cg?.change24hPct ?? txyz?.change24hPct ?? jup?.change24hPct ?? null);
+    const realSpark7d = cg?.sparkline7d ?? jupiterSparklines?.get(mint) ?? null;
     if (derivedChange24hPct === null && realSpark7d && realSpark7d.length >= 12) {
       const sliceCount = Math.max(12, Math.round(realSpark7d.length / 7) + 2);
       const start24 = realSpark7d[Math.max(0, realSpark7d.length - sliceCount)];
@@ -626,9 +647,13 @@ export function buildRegistrySnapshot(
       change1hPct:
         cg?.change1hPct ?? txyz?.change1hPct ?? jup?.change1hPct ?? null,
       change24hPct: derivedChange24hPct,
-      change7dPct: cg?.change7dPct ?? null,
-      marketCapUsd: cg?.marketCapUsd ?? safeTxyzMcap ?? safeJup.marketCapUsd,
-      fdvUsd: cg?.fdvUsd ?? safeTxyzFdv ?? safeJup.fdvUsd,
+      change7dPct: cgPriceStale ? null : (cg?.change7dPct ?? null),
+      marketCapUsd: cgPriceStale
+        ? (safeJup.marketCapUsd ?? safeTxyzMcap ?? cg?.marketCapUsd ?? null)
+        : (cg?.marketCapUsd ?? safeTxyzMcap ?? safeJup.marketCapUsd),
+      fdvUsd: cgPriceStale
+        ? (safeJup.fdvUsd ?? safeTxyzFdv ?? cg?.fdvUsd ?? null)
+        : (cg?.fdvUsd ?? safeTxyzFdv ?? safeJup.fdvUsd),
       marketCapRank: cg?.marketCapRank ?? null,
       volume24hUsd: observedVolume24hUsd,
       circulatingSupply:
@@ -646,7 +671,7 @@ export function buildRegistrySnapshot(
       traders1h: jup?.traders1h ?? txyz?.traders1h ?? null,
       trades24h: jup?.trades24h ?? txyz?.trades24h ?? null,
       traders24h: jup?.traders24h ?? txyz?.traders24h ?? null,
-      sparkline7d: cg?.sparkline7d ?? null,
+      sparkline7d: realSpark7d,
     };
 
     // Active Curated Quality Gate (production data hygiene):
@@ -894,6 +919,7 @@ export function clearAllRegistryCaches(): void {
   noKvSnapshotCache = null;
   noKvInFlight = null;
   clearCoinGeckoCache();
+  clearJupiterSparklineCache();
   clearSolanaPoolsCache();
 }
 
@@ -1027,10 +1053,49 @@ async function buildLiveRegistrySnapshot(
     await Promise.all(stage2Tasks);
   }
 
+  // Stage-3 On-Chain Sparkline Backfill (Jupiter Datapi 1H candles, 15-min in-memory cache):
+  // For top active tokens (all curated core + top liquid Solana assets) where CoinGecko
+  // returned an empty sparkline, fetch real on-chain DEX hourly candles from Jupiter Datapi.
+  const preliminary = buildRegistrySnapshot({
+    overrides,
+    tokensXyz,
+    jupiter,
+    coingecko,
+    nowMs,
+  });
+  const missingSparkMints = preliminary.tokens
+    .filter(
+      (t) =>
+        (!t.market.sparkline7d || t.market.sparkline7d.length < 2) &&
+        t.market.priceUsd !== null,
+    )
+    .slice(0, 48)
+    .map((t) => t.mint);
+
+  if (missingSparkMints.length === 0) {
+    return preliminary;
+  }
+
+  const jupiterSparklines = await fetchJupiterSparklinesByMints(
+    missingSparkMints,
+    {
+      fetchImpl: options.fetchImpl,
+      nowMs,
+      maxMints: 48,
+      concurrency: 6,
+      bypassCache: options.bypassCache,
+    },
+  );
+
+  if (jupiterSparklines.size === 0) {
+    return preliminary;
+  }
+
   return buildRegistrySnapshot({
     overrides,
     tokensXyz,
     jupiter,
+    jupiterSparklines,
     coingecko,
     nowMs,
   });

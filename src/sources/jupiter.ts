@@ -12,6 +12,7 @@ import {
   nonNegativeIntOrNull,
   nonNegativeNumberOrNull,
   positiveNumberOrNull,
+  runWithConcurrency,
   trimmedStringOrNull,
 } from "./fetch-utils.js";
 
@@ -23,6 +24,24 @@ export const JUPITER_LITE_SEARCH_URL =
   "https://lite-api.jup.ag/tokens/v2/search";
 export const JUPITER_PRO_SEARCH_URL =
   "https://api.jup.ag/tokens/v2/search";
+export const JUPITER_DATAPI_CHARTS_BASE_URL =
+  "https://datapi.jup.ag/v2/charts";
+
+const JUPITER_SPARKLINE_CACHE_TTL_MS = 15 * 60 * 1000;
+const JUPITER_SPARKLINE_MAX_CACHE = 400;
+const JUPITER_SPARKLINE_TIMEOUT_MS = 3_500;
+const JUPITER_SPARKLINE_POINTS = 84;
+
+interface SparklineCacheEntry {
+  fetchedAt: number;
+  points: readonly number[] | null;
+}
+
+const jupiterSparklineCache = new Map<string, SparklineCacheEntry>();
+
+export function clearJupiterSparklineCache(): void {
+  jupiterSparklineCache.clear();
+}
 
 export interface JupiterTokenRecord {
   mint: string;
@@ -264,6 +283,118 @@ export async function fetchJupiterTokensByMints(
       if (rec) result.set(rec.mint, rec);
     }
   }
+
+  return result;
+}
+
+function downsampleCloses(
+  closes: readonly number[],
+  maxPoints = JUPITER_SPARKLINE_POINTS,
+): readonly number[] | null {
+  if (closes.length < 2) return null;
+  if (closes.length <= maxPoints) return closes;
+  const sampled: number[] = [];
+  const lastIdx = closes.length - 1;
+  for (let i = 0; i < maxPoints; i += 1) {
+    const idx = Math.round((i * lastIdx) / (maxPoints - 1));
+    const v = closes[idx];
+    if (v !== undefined) sampled.push(v);
+  }
+  return sampled.length >= 2 ? sampled : null;
+}
+
+/**
+ * Fetches real 7-day hourly on-chain Solana price closes from Jupiter Datapi
+ * (`datapi.jup.ag/v2/charts/:mint`) for a single mint, cached in-memory for 15 min.
+ * Fails closed silently to null when unavailable or fewer than 2 valid closes.
+ */
+export async function fetchJupiterSparkline(
+  mint: string,
+  options: {
+    fetchImpl?: typeof fetch;
+    nowMs?: number;
+    timeoutMs?: number;
+    bypassCache?: boolean;
+  } = {},
+): Promise<readonly number[] | null> {
+  if (!isValidSolanaMint(mint)) return null;
+  const now = options.nowMs ?? Date.now();
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+
+  if (useCache) {
+    const cached = jupiterSparklineCache.get(mint);
+    if (
+      cached &&
+      now - cached.fetchedAt >= 0 &&
+      now - cached.fetchedAt < JUPITER_SPARKLINE_CACHE_TTL_MS
+    ) {
+      return cached.points;
+    }
+  }
+
+  const url = `${JUPITER_DATAPI_CHARTS_BASE_URL}/${encodeURIComponent(mint)}?interval=1_HOUR&to=${Math.trunc(now)}&candles=168&type=price`;
+  const payload = await fetchJsonWithTimeout(url, {
+    headers: { accept: "application/json" },
+    timeoutMs: options.timeoutMs ?? JUPITER_SPARKLINE_TIMEOUT_MS,
+    fetchImpl: options.fetchImpl,
+  });
+
+  let points: readonly number[] | null = null;
+  if (isRecord(payload) && Array.isArray(payload.candles)) {
+    const closes: number[] = [];
+    for (const item of payload.candles) {
+      if (!isRecord(item)) continue;
+      const close = positiveNumberOrNull(item.close);
+      if (close !== null) closes.push(close);
+    }
+    points = downsampleCloses(closes);
+  }
+
+  if (useCache) {
+    if (jupiterSparklineCache.size >= JUPITER_SPARKLINE_MAX_CACHE) {
+      const oldestKey = jupiterSparklineCache.keys().next().value;
+      if (oldestKey !== undefined) jupiterSparklineCache.delete(oldestKey);
+    }
+    jupiterSparklineCache.set(mint, { fetchedAt: now, points });
+  }
+
+  return points;
+}
+
+/**
+ * Concurrency-bounded batch fetch of real 7D Jupiter Datapi sparklines for
+ * top active tokens that lack CoinGecko sparklines.
+ */
+export async function fetchJupiterSparklinesByMints(
+  mints: readonly string[],
+  options: {
+    fetchImpl?: typeof fetch;
+    nowMs?: number;
+    maxMints?: number;
+    concurrency?: number;
+    bypassCache?: boolean;
+  } = {},
+): Promise<Map<string, readonly number[]>> {
+  const result = new Map<string, readonly number[]>();
+  const limited = mints
+    .filter((m) => isValidSolanaMint(m))
+    .slice(0, options.maxMints ?? 40);
+  if (limited.length === 0) return result;
+
+  await runWithConcurrency(
+    limited,
+    options.concurrency ?? 6,
+    async (mint) => {
+      const pts = await fetchJupiterSparkline(mint, {
+        fetchImpl: options.fetchImpl,
+        nowMs: options.nowMs,
+        bypassCache: options.bypassCache,
+      });
+      if (pts && pts.length >= 2) {
+        result.set(mint, pts);
+      }
+    },
+  );
 
   return result;
 }

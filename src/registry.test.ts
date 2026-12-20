@@ -22,6 +22,8 @@ import {
   resolveCoinGeckoEndpoint,
 } from "./sources/coingecko.js";
 import {
+  fetchJupiterSparkline,
+  fetchJupiterSparklinesByMints,
   fetchJupiterTokensByMints,
   fetchJupiterVerifiedSource,
   JUPITER_LITE_VERIFIED_URL,
@@ -730,6 +732,57 @@ describe("upstream source fetchers & fail-closed behavior", () => {
     expect(extra.get(JUP_ONLY_MINT)?.change24hPct).toBeNull();
   });
 
+  it("fetches real 7D hourly Jupiter Datapi sparklines and fails closed on empty/error responses", async () => {
+    const requestedUrls: string[] = [];
+    const sparkFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes(SOL_MINT)) {
+        return Response.json({
+          candles: Array.from({ length: 168 }, (_, i) => ({
+            time: 1_797_000_000 + i * 3600,
+            close: 70 + i * 0.02,
+          })),
+        });
+      }
+      if (url.includes(JUP_ONLY_MINT)) {
+        return Response.json({ candles: [{ time: 1_797_000_000, close: 1.0 }] });
+      }
+      return new Response("Unavailable", { status: 503 });
+    };
+
+    const pts = await fetchJupiterSparkline(SOL_MINT, {
+      fetchImpl: sparkFetch,
+      nowMs: 1_800_000_000_000,
+    });
+    expect(pts).not.toBeNull();
+    expect(pts?.length).toBe(84);
+    expect(pts?.[0]).toBeCloseTo(70.0, 6);
+    expect(pts?.[83]).toBeCloseTo(70.0 + 167 * 0.02, 6);
+    expect(requestedUrls[0]).toContain("interval=1_HOUR");
+    expect(requestedUrls[0]).toContain("candles=168");
+    expect(requestedUrls[0]).toContain("type=price");
+
+    // Fewer than 2 closes or upstream error -> fail closed null
+    expect(
+      await fetchJupiterSparkline(JUP_ONLY_MINT, { fetchImpl: sparkFetch }),
+    ).toBeNull();
+    expect(
+      await fetchJupiterSparkline(USDC_MINT, { fetchImpl: sparkFetch }),
+    ).toBeNull();
+    expect(
+      await fetchJupiterSparkline("invalid-mint", { fetchImpl: sparkFetch }),
+    ).toBeNull();
+
+    // Batch helper returns only mints with >= 2 valid closes
+    const batch = await fetchJupiterSparklinesByMints(
+      [SOL_MINT, JUP_ONLY_MINT, USDC_MINT],
+      { fetchImpl: sparkFetch, nowMs: 1_800_000_000_000 },
+    );
+    expect(batch.size).toBe(1);
+    expect(batch.get(SOL_MINT)?.length).toBe(84);
+  });
+
   it("resolves CoinGecko Pro/Demo/Public endpoints and fails closed on 429 without touching KV", async () => {
     expect(resolveCoinGeckoEndpoint(TEST_CG_KEY, undefined)).toEqual({
       baseUrl: COINGECKO_PRO_BASE_URL,
@@ -1423,6 +1476,76 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
     expect(
       snapshot.tokens.find((t) => t.mint === dustStockMint),
     ).toBeUndefined();
+  });
+
+  it("overrides stale CoinGecko price when CoinGecko lacks sparkline and liquid Jupiter diverges >20%, and adopts Jupiter on-chain sparklines", () => {
+    const dsolMint = "Dso1bDeDjCQxTrWHqUUi63oBvV7Mdm6WaobLbQ7gnPQ";
+    const realSpark = Array.from({ length: 84 }, (_, i) => 72.0 + i * 0.016);
+
+    const snapshot = buildRegistrySnapshot({
+      coingecko: {
+        byMint: new Map([
+          [
+            dsolMint,
+            {
+              coingeckoId: "drift-staked-sol",
+              mint: dsolMint,
+              symbol: "DSOL",
+              name: "Drift Staked SOL",
+              logoUrl: null,
+              priceUsd: 128.92, // Stale/frozen CoinGecko price
+              change1hPct: null,
+              change24hPct: -0.67,
+              change7dPct: null,
+              marketCapUsd: 260_000_000,
+              fdvUsd: 260_000_000,
+              marketCapRank: 180,
+              volume24hUsd: 500_000,
+              circulatingSupply: 2_000_000,
+              totalSupply: 2_000_000,
+              maxSupply: null,
+              sparkline7d: null, // Missing sparkline signals stale feed
+            },
+          ],
+        ]),
+        byId: new Map(),
+      },
+      jupiter: new Map([
+        [
+          dsolMint,
+          {
+            mint: dsolMint,
+            symbol: "dSOL",
+            name: "Drift Staked SOL",
+            decimals: 9,
+            program: "spl-token",
+            logoUrl: null,
+            website: null,
+            priceUsd: 73.36, // Live on-chain price (>43% away from stale CG $128.92)
+            marketCapUsd: 146_000_000,
+            fdvUsd: 146_000_000,
+            liquidityUsd: 8_500_000,
+            circulatingSupply: 2_000_000,
+            totalSupply: 2_000_000,
+            holders: 19_500,
+            organicScore: 95,
+            change24hPct: 1.42,
+            volume24hUsd: 3_200_000,
+            mintAuthorityRevoked: false,
+            freezeAuthorityRevoked: true,
+            tags: ["verified", "lst"],
+          },
+        ],
+      ]),
+      jupiterSparklines: new Map([[dsolMint, realSpark]]),
+    });
+
+    const dsol = snapshot.tokens.find((t) => t.mint === dsolMint);
+    expect(dsol).toBeDefined();
+    expect(dsol?.market.priceUsd).toBe(73.36);
+    expect(dsol?.market.change24hPct).toBe(1.42);
+    expect(dsol?.market.marketCapUsd).toBe(146_000_000);
+    expect(dsol?.market.sparkline7d).toEqual(realSpark);
   });
 });
 
