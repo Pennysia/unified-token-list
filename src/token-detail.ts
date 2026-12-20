@@ -1,4 +1,11 @@
 import {
+  buildDotMatrixField,
+  DOT_LEVELS,
+  DOT_SCALE,
+  renderDotMatrixPathsMarkup,
+  resolveChartToneColor,
+} from "./dot-chart.js";
+import {
   CURATED_LIST_SPECS,
   isSafeHttpsUrl,
   type RegistryToken,
@@ -209,30 +216,31 @@ function buildXAxisDateLabels(
   ];
 }
 
-interface AreaChartGeometry {
-  lineD: string;
-  areaD: string;
-  lastX: string;
-  lastY: string;
-  topLabel: string;
-  midLabel: string;
-  botLabel: string;
-  strokeColor: string;
-  gradColor: string;
+const DETAIL_SVG_W = 720;
+const DETAIL_SVG_H = 264;
+const DETAIL_PAD_L = 8;
+const DETAIL_PAD_T = 14;
+const DETAIL_Y_AXIS_W = 84;
+const DETAIL_PLOT_W = DETAIL_SVG_W - DETAIL_PAD_L - DETAIL_Y_AXIS_W;
+const DETAIL_BASE_Y = 236;
+const DETAIL_PLOT_H = DETAIL_BASE_Y - DETAIL_PAD_T;
+const DETAIL_DOT_COLS = 108;
+const DETAIL_DOT_ROWS = 36;
+
+interface DetailDotChartGeometry {
+  pathsMarkup: string;
+  yTicks: readonly { y: string; label: string }[];
+  pillY: string;
+  pillTextY: string;
+  pillLabel: string;
+  toneColor: string;
   toneClass: string;
 }
 
-function buildAreaChartGeometry(
+function buildDetailDotChartGeometry(
   points: readonly number[],
   tone: "pos" | "neg" | "flat",
-): AreaChartGeometry {
-  const left = 8;
-  const right = 594;
-  const top = 16;
-  const bottom = 196;
-  const plotW = right - left;
-  const plotH = bottom - top;
-
+): DetailDotChartGeometry {
   let min = points[0]!;
   let max = points[0]!;
   for (const pt of points) {
@@ -240,42 +248,52 @@ function buildAreaChartGeometry(
     if (pt > max) max = pt;
   }
   const rawRange = max - min;
-  const padVal = rawRange > 0 ? rawRange * 0.06 : max * 0.01 || 1;
+  const padVal = rawRange > 0 ? rawRange * 0.08 : max * 0.01 || 1;
   const lo = Math.max(0, min - padVal);
   const hi = max + padVal;
   const span = hi - lo || 1;
 
-  const coords: Array<{ x: number; y: number }> = [];
-  const lastIdx = points.length - 1;
-  for (let i = 0; i < points.length; i += 1) {
-    const pt = points[i]!;
-    const x = left + (i / lastIdx) * plotW;
-    const y = top + plotH - ((pt - lo) / span) * plotH;
-    coords.push({ x, y });
-  }
+  const toneColor = resolveChartToneColor(tone);
+  const field = buildDotMatrixField(
+    points,
+    {
+      x: DETAIL_PAD_L,
+      y: DETAIL_PAD_T,
+      width: DETAIL_PLOT_W,
+      height: DETAIL_PLOT_H,
+    },
+    { cols: DETAIL_DOT_COLS, rows: DETAIL_DOT_ROWS },
+    { headroomRatio: 0.06, floorRatio: 0.14, range: [lo, hi] },
+  );
 
-  const lineD = coords
-    .map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
-    .join(" ");
-  const first = coords[0]!;
-  const last = coords[coords.length - 1]!;
-  const areaD = `${lineD} L${last.x.toFixed(1)},${bottom} L${first.x.toFixed(1)},${bottom} Z`;
+  const pathsMarkup = renderDotMatrixPathsMarkup(
+    field,
+    toneColor,
+    DOT_SCALE,
+    "detail-dot",
+  );
 
-  const strokeColor =
-    tone === "pos" ? "#00884c" : tone === "neg" ? "#9f0712" : "#2d2d2d";
-  const gradColor =
-    tone === "pos" ? "#00a544" : tone === "neg" ? "#e11d48" : "#67656f";
+  // 4 evenly spaced Y ticks matching MultiRangeChartPlot
+  const yTicks = [0, 1, 2, 3].map((idx) => {
+    const frac = idx / 3;
+    const val = hi - span * frac;
+    const y = DETAIL_PAD_T + DETAIL_PLOT_H * frac;
+    return { y: y.toFixed(1), label: formatPriceUsd(val) };
+  });
+
+  const latestVal = points[points.length - 1]!;
+  const clampedPillY = Math.max(
+    DETAIL_PAD_T + 10,
+    Math.min(DETAIL_BASE_Y - 10, field.end.y),
+  );
 
   return {
-    lineD,
-    areaD,
-    lastX: last.x.toFixed(1),
-    lastY: last.y.toFixed(1),
-    topLabel: formatPriceUsd(max),
-    midLabel: formatPriceUsd((max + min) / 2),
-    botLabel: formatPriceUsd(min),
-    strokeColor,
-    gradColor,
+    pathsMarkup,
+    yTicks,
+    pillY: (clampedPillY - 10).toFixed(1),
+    pillTextY: (clampedPillY + 3.5).toFixed(1),
+    pillLabel: formatPriceUsd(latestVal),
+    toneColor,
     toneClass: `chart-tone-${tone}`,
   };
 }
@@ -505,33 +523,44 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
           : spark7d[spark7d.length - 1]! < spark7d[0]!
             ? "neg"
             : "flat";
-    const geo = buildAreaChartGeometry(spark7d, defaultTone);
+    const geo = buildDetailDotChartGeometry(spark7d, defaultTone);
     const xTicks = buildXAxisDateLabels(updatedAt, "7d");
+    const gridLinesHtml = geo.yTicks
+      .map(
+        (t, idx) => `<g>
+          <line x1="${DETAIL_PAD_L}" y1="${t.y}" x2="${DETAIL_PAD_L + DETAIL_PLOT_W}" y2="${t.y}" stroke="var(--chart-grid)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>
+          <text id="chart-ytick-${idx}" x="${DETAIL_SVG_W - 4}" y="${(Number(t.y) + 3.5).toFixed(1)}" text-anchor="end" class="chart-axis-label">${escapeHtml(t.label)}</text>
+        </g>`,
+      )
+      .join("\n        ");
+
+    const pillX = DETAIL_PAD_L + DETAIL_PLOT_W + 6;
+    const pillW = DETAIL_Y_AXIS_W - 8;
+    const pillCenterX = (pillX + pillW / 2).toFixed(1);
+
     chartSectionHtml = `<div class="chart-wrap">
-      <svg id="detail-chart-svg" class="area-chart-svg ${geo.toneClass}" viewBox="0 0 680 226" width="100%" height="226" fill="none" role="img" aria-label="${safeName} price history chart">
-        <defs>
-          <linearGradient id="price-area-grad" x1="0" y1="0" x2="0" y2="1">
-            <stop id="chart-grad-stop-top" offset="0%" stop-color="${geo.gradColor}" stop-opacity="0.16"/>
-            <stop id="chart-grad-stop-bot" offset="100%" stop-color="${geo.gradColor}" stop-opacity="0"/>
-          </linearGradient>
-        </defs>
-        <line x1="8" y1="16" x2="594" y2="16" stroke="rgba(31,31,33,0.06)" stroke-width="1"/>
-        <line x1="8" y1="106" x2="594" y2="106" stroke="rgba(31,31,33,0.06)" stroke-width="1"/>
-        <line x1="8" y1="196" x2="594" y2="196" stroke="rgba(31,31,33,0.06)" stroke-width="1"/>
-        <line id="chart-ref-line" x1="8" y1="${geo.lastY}" x2="594" y2="${geo.lastY}" stroke="rgba(31,31,33,0.18)" stroke-width="1" stroke-dasharray="3 4"/>
-        <path id="chart-area-path" d="${geo.areaD}" fill="url(#price-area-grad)"/>
-        <path id="chart-line-path" d="${geo.lineD}" stroke="${geo.strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <line id="chart-hover-line" x1="8" y1="16" x2="8" y2="196" stroke="rgba(14,14,15,0.28)" stroke-width="1" stroke-dasharray="2 3" hidden/>
-        <circle id="chart-hover-dot" cx="8" cy="106" r="4" fill="${geo.strokeColor}" stroke="#ffffff" stroke-width="2" hidden/>
-        <circle id="chart-dot-halo" cx="${geo.lastX}" cy="${geo.lastY}" r="6.5" fill="${geo.strokeColor}" fill-opacity="0.18"/>
-        <circle id="chart-dot" cx="${geo.lastX}" cy="${geo.lastY}" r="3.2" fill="${geo.strokeColor}"/>
-        <text id="chart-tick-top" x="604" y="20" class="chart-tick">${escapeHtml(geo.topLabel)}</text>
-        <text id="chart-tick-mid" x="604" y="110" class="chart-tick">${escapeHtml(geo.midLabel)}</text>
-        <text id="chart-tick-bot" x="604" y="200" class="chart-tick">${escapeHtml(geo.botLabel)}</text>
-        <text id="chart-x-0" x="8" y="218" class="chart-tick">${escapeHtml(xTicks[0])}</text>
-        <text id="chart-x-1" x="203" y="218" text-anchor="middle" class="chart-tick">${escapeHtml(xTicks[1])}</text>
-        <text id="chart-x-2" x="398" y="218" text-anchor="middle" class="chart-tick">${escapeHtml(xTicks[2])}</text>
-        <text id="chart-x-3" x="594" y="218" text-anchor="end" class="chart-tick">${escapeHtml(xTicks[3])}</text>
+      <svg id="detail-chart-svg" class="dot-chart-svg ${geo.toneClass}" viewBox="0 0 ${DETAIL_SVG_W} ${DETAIL_SVG_H}" width="100%" height="264" fill="none" role="img" aria-label="${safeName} price history chart">
+        ${gridLinesHtml}
+        <g id="detail-dot-field">${geo.pathsMarkup}</g>
+        <line id="chart-hover-line" x1="${DETAIL_PAD_L}" y1="${DETAIL_PAD_T}" x2="${DETAIL_PAD_L}" y2="${DETAIL_BASE_Y}" stroke="var(--chart-cursor)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" hidden/>
+        <circle id="chart-hover-dot" cx="${DETAIL_PAD_L}" cy="${DETAIL_PAD_T}" r="4.5" fill="${geo.toneColor}" stroke="#ffffff" stroke-width="2" hidden/>
+        <foreignObject id="chart-hover-fo" x="${DETAIL_PAD_L + 12}" y="${DETAIL_PAD_T + 12}" width="154" height="46" pointer-events="none" hidden>
+          <div class="chart-hover-bubble">
+            <div id="chart-hover-val" class="chart-hover-val"></div>
+            <div class="chart-hover-meta">
+              <span id="chart-hover-time"></span>
+              <span id="chart-hover-pct"></span>
+            </div>
+          </div>
+        </foreignObject>
+        <g id="chart-price-pill">
+          <rect id="chart-pill-rect" x="${pillX}" y="${geo.pillY}" width="${pillW}" height="20" rx="5" fill="${geo.toneColor}"/>
+          <text id="chart-pill-text" x="${pillCenterX}" y="${geo.pillTextY}" text-anchor="middle" class="chart-pill-text">${escapeHtml(geo.pillLabel)}</text>
+        </g>
+        <text id="chart-x-0" x="${DETAIL_PAD_L}" y="${DETAIL_SVG_H - 8}" text-anchor="start" class="chart-axis-label">${escapeHtml(xTicks[0])}</text>
+        <text id="chart-x-1" x="${(DETAIL_PAD_L + DETAIL_PLOT_W / 3).toFixed(1)}" y="${DETAIL_SVG_H - 8}" text-anchor="middle" class="chart-axis-label">${escapeHtml(xTicks[1])}</text>
+        <text id="chart-x-2" x="${(DETAIL_PAD_L + (DETAIL_PLOT_W * 2) / 3).toFixed(1)}" y="${DETAIL_SVG_H - 8}" text-anchor="middle" class="chart-axis-label">${escapeHtml(xTicks[2])}</text>
+        <text id="chart-x-3" x="${DETAIL_PAD_L + DETAIL_PLOT_W}" y="${DETAIL_SVG_H - 8}" text-anchor="end" class="chart-axis-label">${escapeHtml(xTicks[3])}</text>
       </svg>
       <div class="chart-controls">
         <div class="range-switch" role="group" aria-label="Chart timeframe">
@@ -543,7 +572,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
     </div>`;
   } else {
     chartSectionHtml = `<div class="chart-empty-frame">
-      <div class="chart-empty-title">Live chart history unavailable for this mint</div>
+      <div class="dot-empty-track"><span class="dot-empty-pill">Live chart history unavailable for this mint</span></div>
       <div class="chart-empty-sub">Pennysia never synthesizes price charts when real upstream series are absent.</div>
     </div>`;
   }
@@ -1009,18 +1038,69 @@ ${SHARED_THEME_CSS}
       margin-top: 12px;
     }
 
-    .area-chart-svg {
+    .dot-chart-svg {
       display: block;
       width: 100%;
       height: auto;
+      aspect-ratio: 720 / 264;
+      touch-action: none;
+      cursor: crosshair;
       overflow: visible;
     }
 
-    .chart-tick {
+    .chart-axis-label {
       font-family: var(--font-sans);
-      font-size: 11px;
-      fill: rgba(14, 14, 15, 0.45);
+      font-size: 10.5px;
+      fill: var(--chart-axis);
       font-variant-numeric: tabular-nums;
+    }
+
+    .chart-pill-text {
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      font-weight: 600;
+      fill: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chart-hover-bubble {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 6px 8px;
+      border: 1px solid var(--border-medium);
+      border-radius: 6px;
+      background: #ffffff;
+      box-shadow: 0 2px 10px rgba(14, 14, 15, 0.08);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chart-hover-val {
+      color: var(--text-extra-high);
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+
+    .chart-hover-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      color: var(--text-low);
+      font-size: 9.5px;
+      line-height: 1.25;
+    }
+
+    .chart-hover-up {
+      color: var(--chart-up);
+      font-weight: 600;
+    }
+
+    .chart-hover-down {
+      color: var(--chart-down);
+      font-weight: 600;
     }
 
     .chart-controls {
@@ -1033,24 +1113,27 @@ ${SHARED_THEME_CSS}
       border-top: 1px solid var(--border-light);
     }
 
+    /* Pennysia main-app segmented rangeTabs (Depth.module.css) */
     .range-switch {
       display: inline-flex;
-      padding: 3px;
-      border-radius: 9999px;
-      background: var(--surface);
+      align-items: center;
       gap: 2px;
+      padding: 2px;
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      background: var(--surface);
     }
 
     .range-btn {
-      height: 28px;
-      padding: 0 14px;
+      height: 26px;
+      padding: 0 11px;
       border: none;
-      border-radius: 9999px;
+      border-radius: 7px;
       background: transparent;
       color: var(--text-low);
       font-family: inherit;
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 500;
       cursor: pointer;
       transition: background-color 120ms ease, color 120ms ease;
     }
@@ -1060,7 +1143,8 @@ ${SHARED_THEME_CSS}
     .range-btn.is-active {
       background: #ffffff;
       color: var(--text-extra-high);
-      box-shadow: 0 1px 3px rgba(14, 14, 15, 0.08);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(18, 18, 18, 0.06);
     }
 
     .chart-source-note {
@@ -1072,22 +1156,18 @@ ${SHARED_THEME_CSS}
       margin-top: 14px;
       height: 176px;
       border-radius: 14px;
-      border: 1px dashed var(--border-medium);
-      background: var(--surface);
+      border: 1px solid var(--border-light);
+      background: #fafafc;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
       padding: 20px;
-      gap: 4px;
+      gap: 12px;
     }
 
-    .chart-empty-title {
-      font-size: 13.5px;
-      font-weight: 500;
-      color: var(--text-medium);
-    }
+    .chart-empty-frame .dot-empty-track { height: 42px; }
 
     .chart-empty-sub {
       font-size: 12px;
@@ -2260,36 +2340,44 @@ ${SHARED_THEME_CSS}
         });
       }
 
-      // Interactive 24H / 7D area chart switch + hover crosshair readout (real sparkline points only)
+      // Interactive 24H / 7D Pennysia LED dot-matrix chart switch + hover bubble & price pill
       if (chartData) {
         const chartSvg = document.getElementById("detail-chart-svg");
         const rangeBtns = Array.from(document.querySelectorAll("[data-chart-range]"));
-        const linePath = document.getElementById("chart-line-path");
-        const areaPath = document.getElementById("chart-area-path");
-        const refLine = document.getElementById("chart-ref-line");
+        const lvlPaths = Array.from({ length: ${DOT_LEVELS} }, (_, i) =>
+          document.getElementById("detail-dot-lvl-" + i),
+        );
+        const endHalo = document.getElementById("detail-dot-end-halo");
+        const endCore = document.getElementById("detail-dot-end-core");
         const hoverLine = document.getElementById("chart-hover-line");
         const hoverDot = document.getElementById("chart-hover-dot");
-        const dot = document.getElementById("chart-dot");
-        const dotHalo = document.getElementById("chart-dot-halo");
-        const stopTop = document.getElementById("chart-grad-stop-top");
-        const stopBot = document.getElementById("chart-grad-stop-bot");
-        const tickTop = document.getElementById("chart-tick-top");
-        const tickMid = document.getElementById("chart-tick-mid");
-        const tickBot = document.getElementById("chart-tick-bot");
-        const xTicks = [
-          document.getElementById("chart-x-0"),
-          document.getElementById("chart-x-1"),
-          document.getElementById("chart-x-2"),
-          document.getElementById("chart-x-3"),
-        ];
+        const hoverFo = document.getElementById("chart-hover-fo");
+        const hoverVal = document.getElementById("chart-hover-val");
+        const hoverTime = document.getElementById("chart-hover-time");
+        const hoverPct = document.getElementById("chart-hover-pct");
+        const pillRect = document.getElementById("chart-pill-rect");
+        const pillText = document.getElementById("chart-pill-text");
+        const yTicks = [0, 1, 2, 3].map((i) => document.getElementById("chart-ytick-" + i));
+        const xTicks = [0, 1, 2, 3].map((i) => document.getElementById("chart-x-" + i));
         const heroPriceEl = document.getElementById("price-hero-display");
         const heroDateEl = document.getElementById("price-date-display");
         const deltaEl = document.getElementById("price-delta-display");
 
+        const PAD_L = ${DETAIL_PAD_L};
+        const PAD_T = ${DETAIL_PAD_T};
+        const PLOT_W = ${DETAIL_PLOT_W};
+        const PLOT_H = ${DETAIL_PLOT_H};
+        const BASE_Y = ${DETAIL_BASE_Y};
+        const COLS = ${DETAIL_DOT_COLS};
+        const ROWS = ${DETAIL_DOT_ROWS};
+        const N_LEVELS = ${DOT_LEVELS};
+
         let activeRange = "7d";
         let activeCoords = [];
         let activePoints = [];
-        let activeStroke = "#00884c";
+        let activeColor = "var(--chart-up)";
+        let defaultPillY = PAD_T + 10;
+        let defaultPillLabel = "";
 
         function fmtP(v) {
           if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
@@ -2312,6 +2400,18 @@ ${SHARED_THEME_CSS}
           return { text: "0.00%", tone: "flat" };
         }
 
+        function setPricePill(y, label, color) {
+          const clamped = Math.max(PAD_T + 10, Math.min(BASE_Y - 10, y));
+          if (pillRect) {
+            pillRect.setAttribute("y", (clamped - 10).toFixed(1));
+            pillRect.setAttribute("fill", color);
+          }
+          if (pillText) {
+            pillText.setAttribute("y", (clamped + 3.5).toFixed(1));
+            pillText.textContent = label;
+          }
+        }
+
         function updateChart(range) {
           activeRange = range;
           const pts = range === "24h" ? chartData.day : chartData.full;
@@ -2327,13 +2427,6 @@ ${SHARED_THEME_CSS}
                   ? "neg"
                   : "flat";
 
-          const left = 8;
-          const right = 594;
-          const top = 16;
-          const bottom = 196;
-          const plotW = right - left;
-          const plotH = bottom - top;
-
           let min = pts[0];
           let max = pts[0];
           for (const p of pts) {
@@ -2341,60 +2434,86 @@ ${SHARED_THEME_CSS}
             if (p > max) max = p;
           }
           const rawRange = max - min;
-          const padVal = rawRange > 0 ? rawRange * 0.06 : max * 0.01 || 1;
+          const padVal = rawRange > 0 ? rawRange * 0.08 : max * 0.01 || 1;
           const lo = Math.max(0, min - padVal);
           const hi = max + padVal;
           const span = hi - lo || 1;
 
-          const lastIdx = pts.length - 1;
-          const parts = [];
+          // Smooth 3-pt moving average for LED dot matrix (matching DotSpark)
+          const smooth = pts.map((_, i) => {
+            const s = Math.max(0, i - 1);
+            const e = Math.min(pts.length, i + 2);
+            let sum = 0;
+            for (let j = s; j < e; j += 1) sum += pts[j];
+            return sum / (e - s);
+          });
+          const at = (f) => {
+            const pos = f * (smooth.length - 1);
+            const idx = Math.floor(pos);
+            const a = smooth[idx];
+            const b = smooth[Math.min(idx + 1, smooth.length - 1)];
+            return a + (b - a) * (pos - idx);
+          };
+          const yOfVal = (v) => PAD_T + (0.06 + (1 - (v - lo) / span) * 0.8) * PLOT_H;
+
+          const pitchX = PLOT_W / COLS;
+          const pitchY = PLOT_H / ROWS;
+          const levels = Array.from({ length: N_LEVELS }, () => "");
+          let endX = PAD_L;
+          let endY = PAD_T + PLOT_H / 2;
+
+          for (let c = 0; c < COLS; c += 1) {
+            const x = Math.round((PAD_L + (c + 0.5) * pitchX) * 10) / 10;
+            const lineY = yOfVal(at(c / (COLS - 1)));
+            const first = Math.max(0, Math.min(ROWS - 1, Math.ceil((lineY - PAD_T - pitchY / 2) / pitchY - 0.5)));
+            for (let r = first; r < ROWS; r += 1) {
+              const y = Math.round((PAD_T + (r + 0.5) * pitchY) * 10) / 10;
+              const depth = (r - first - 1) / Math.max(1, ROWS - 2 - first);
+              const lvl = r === first ? 0 : 1 + Math.min(N_LEVELS - 2, Math.floor(depth * (N_LEVELS - 1)));
+              levels[lvl] += "M" + x + " " + y + "h0";
+            }
+            if (c === COLS - 1) {
+              endX = x;
+              endY = Math.round((PAD_T + (first + 0.5) * pitchY) * 10) / 10;
+            }
+          }
+
+          // Exact coordinate lookup for hover snapping across raw points
           const coords = [];
-          let firstX = left;
-          let lastX = right;
-          let lastY = bottom;
+          const lastIdx = pts.length - 1;
           for (let i = 0; i < pts.length; i += 1) {
-            const x = left + (i / lastIdx) * plotW;
-            const y = top + plotH - ((pts[i] - lo) / span) * plotH;
+            const x = PAD_L + (i / lastIdx) * PLOT_W;
+            const y = yOfVal(pts[i]);
             coords.push({ x, y });
-            parts.push((i === 0 ? "M" : "L") + x.toFixed(1) + "," + y.toFixed(1));
-            if (i === 0) firstX = x;
-            lastX = x;
-            lastY = y;
           }
 
           activeCoords = coords;
           activePoints = pts;
-          const lineD = parts.join(" ");
-          const areaD = lineD + " L" + lastX.toFixed(1) + "," + bottom + " L" + firstX.toFixed(1) + "," + bottom + " Z";
-          const stroke = tone === "pos" ? "#00884c" : tone === "neg" ? "#9f0712" : "#2d2d2d";
-          const grad = tone === "pos" ? "#00a544" : tone === "neg" ? "#e11d48" : "#67656f";
-          activeStroke = stroke;
+          const color = tone === "neg" ? "var(--chart-down)" : tone === "pos" ? "var(--chart-up)" : "var(--chart-axis)";
+          activeColor = color;
+          defaultPillY = endY;
+          defaultPillLabel = fmtP(pts[lastIdx]);
 
-          if (linePath) {
-            linePath.setAttribute("d", lineD);
-            linePath.setAttribute("stroke", stroke);
+          for (let i = 0; i < N_LEVELS; i += 1) {
+            if (lvlPaths[i]) {
+              lvlPaths[i].setAttribute("d", levels[i]);
+              lvlPaths[i].setAttribute("stroke", color);
+            }
           }
-          if (areaPath) areaPath.setAttribute("d", areaD);
-          if (refLine) {
-            refLine.setAttribute("y1", lastY.toFixed(1));
-            refLine.setAttribute("y2", lastY.toFixed(1));
+          if (endHalo) {
+            endHalo.setAttribute("d", "M" + endX + " " + endY + "h0");
+            endHalo.setAttribute("stroke", color);
           }
-          if (dot) {
-            dot.setAttribute("cx", lastX.toFixed(1));
-            dot.setAttribute("cy", lastY.toFixed(1));
-            dot.setAttribute("fill", stroke);
+          if (endCore) {
+            endCore.setAttribute("d", "M" + endX + " " + endY + "h0");
+            endCore.setAttribute("stroke", color);
           }
-          if (dotHalo) {
-            dotHalo.setAttribute("cx", lastX.toFixed(1));
-            dotHalo.setAttribute("cy", lastY.toFixed(1));
-            dotHalo.setAttribute("fill", stroke);
+          if (hoverDot) hoverDot.setAttribute("fill", color);
+          setPricePill(defaultPillY, defaultPillLabel, color);
+
+          for (let i = 0; i < 4; i += 1) {
+            if (yTicks[i]) yTicks[i].textContent = fmtP(hi - (span * i) / 3);
           }
-          if (hoverDot) hoverDot.setAttribute("fill", stroke);
-          if (stopTop) stopTop.setAttribute("stop-color", grad);
-          if (stopBot) stopBot.setAttribute("stop-color", grad);
-          if (tickTop) tickTop.textContent = fmtP(max);
-          if (tickMid) tickMid.textContent = fmtP((max + min) / 2);
-          if (tickBot) tickBot.textContent = fmtP(min);
           const xl = range === "24h" ? chartData.xLabels24h : chartData.xLabels7d;
           if (Array.isArray(xl)) {
             for (let k = 0; k < 4; k += 1) {
@@ -2407,7 +2526,7 @@ ${SHARED_THEME_CSS}
           }
         }
 
-        // Seed initial coordinate array for hover crosshair
+        // Initialize hover coordinate tables
         updateChart("7d");
 
         if (chartSvg) {
@@ -2415,13 +2534,16 @@ ${SHARED_THEME_CSS}
             if (activeCoords.length < 2) return;
             const rect = chartSvg.getBoundingClientRect();
             if (!rect.width) return;
-            const svgX = ((ev.clientX - rect.left) / rect.width) * 680;
-            const clampedX = Math.max(8, Math.min(594, svgX));
-            const ratio = (clampedX - 8) / (594 - 8);
+            const svgX = ((ev.clientX - rect.left) / rect.width) * ${DETAIL_SVG_W};
+            const clampedX = Math.max(PAD_L, Math.min(PAD_L + PLOT_W, svgX));
+            const ratio = (clampedX - PAD_L) / PLOT_W;
             const idx = Math.max(0, Math.min(activeCoords.length - 1, Math.round(ratio * (activeCoords.length - 1))));
             const pt = activeCoords[idx];
             const val = activePoints[idx];
+            const startVal = activePoints[0];
             if (!pt || typeof val !== "number") return;
+
+            const priceStr = fmtP(val);
             if (hoverLine) {
               hoverLine.hidden = false;
               hoverLine.setAttribute("x1", pt.x.toFixed(1));
@@ -2431,19 +2553,48 @@ ${SHARED_THEME_CSS}
               hoverDot.hidden = false;
               hoverDot.setAttribute("cx", pt.x.toFixed(1));
               hoverDot.setAttribute("cy", pt.y.toFixed(1));
-              hoverDot.setAttribute("fill", activeStroke);
+              hoverDot.setAttribute("fill", activeColor);
             }
-            if (heroPriceEl) heroPriceEl.textContent = fmtP(val);
-            if (heroDateEl && detailPayload && typeof detailPayload.updatedAt === "number") {
+            setPricePill(pt.y, priceStr, activeColor);
+
+            let shortTime = "";
+            if (detailPayload && typeof detailPayload.updatedAt === "number") {
               const spanMs = activeRange === "24h" ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
               const ts = detailPayload.updatedAt - spanMs * (1 - idx / (activeCoords.length - 1));
               const d = new Date(ts);
-              heroDateEl.textContent = d.toUTCString().replace("GMT", "UTC");
+              const fullUtc = d.toUTCString().replace("GMT", "UTC");
+              shortTime = d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) +
+                " " + d.toISOString().slice(11, 16);
+              if (heroDateEl) heroDateEl.textContent = fullUtc;
+            }
+            if (heroPriceEl) heroPriceEl.textContent = priceStr;
+
+            // Floating cursor-tracking hover bubble (flips left/right cleanly)
+            if (hoverFo) {
+              const bubbleW = 154;
+              const bubbleH = 46;
+              const rightEdge = PAD_L + PLOT_W;
+              const fitsRight = pt.x + 12 + bubbleW <= rightEdge;
+              const rawX = fitsRight ? pt.x + 12 : pt.x - 12 - bubbleW;
+              const bx = Math.max(PAD_L + 2, Math.min(rightEdge - bubbleW - 2, rawX));
+              const by = Math.max(PAD_T + 2, Math.min(BASE_Y - bubbleH - 2, pt.y - bubbleH / 2));
+              hoverFo.setAttribute("x", bx.toFixed(1));
+              hoverFo.setAttribute("y", by.toFixed(1));
+              hoverFo.hidden = false;
+              if (hoverVal) hoverVal.textContent = priceStr;
+              if (hoverTime) hoverTime.textContent = shortTime;
+              if (hoverPct && typeof startVal === "number" && startVal > 0) {
+                const chg = ((val - startVal) / startVal) * 100;
+                hoverPct.textContent = (chg >= 0 ? "+" : "\u2212") + Math.abs(chg).toFixed(2) + "%";
+                hoverPct.className = chg >= 0 ? "chart-hover-up" : "chart-hover-down";
+              }
             }
           });
           chartSvg.addEventListener("pointerleave", () => {
             if (hoverLine) hoverLine.hidden = true;
             if (hoverDot) hoverDot.hidden = true;
+            if (hoverFo) hoverFo.hidden = true;
+            setPricePill(defaultPillY, defaultPillLabel, activeColor);
             if (heroPriceEl && detailPayload && detailPayload.latestPriceText) {
               heroPriceEl.textContent = detailPayload.latestPriceText;
             }

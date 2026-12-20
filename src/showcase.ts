@@ -247,13 +247,13 @@ function buildHighlightCardHtml(options: {
     sparkPoints && sparkPoints.length >= 2
       ? renderMiniSparklineSvg(sparkPoints, {
           width: 280,
-          height: 46,
+          height: 62,
           tone: resolvedSparkTone,
           className: "hl-spark-svg",
-          showArea: true,
+          variant: "card",
           gradId,
         })
-      : `<div class="hl-spark-empty">Live 7d history unavailable</div>`;
+      : `<div class="hl-spark-empty"><span class="dot-empty-track"><span class="dot-empty-pill">Chart unavailable</span></span></div>`;
 
   const metricClass =
     metricTone === "pos"
@@ -302,10 +302,10 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   const sparkPoints = sliceSparkline24h(token.market.sparkline7d);
   const sparkHtml = renderMiniSparklineSvg(sparkPoints, {
     width: 108,
-    height: 30,
+    height: 34,
     tone: change24.tone,
     className: "row-spark-svg",
-    showArea: true,
+    variant: "mini",
     gradId: `row-sp-${rowIdx}`,
   });
 
@@ -532,24 +532,21 @@ ${SHARED_THEME_CSS}
     }
 
     .hl-spark {
-      height: 46px;
+      height: 62px;
       display: flex;
       align-items: center;
     }
 
     .hl-spark-svg {
       width: 100%;
-      height: 46px;
+      height: 62px;
       display: block;
+      overflow: visible;
     }
 
     .hl-spark-empty {
       width: 100%;
-      height: 46px;
-      border-radius: 8px;
-      background: var(--surface);
-      color: var(--text-extra-low);
-      font-size: 11.5px;
+      height: 62px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -873,6 +870,7 @@ ${SHARED_THEME_CSS}
     .row-spark-svg {
       display: inline-block;
       vertical-align: middle;
+      overflow: visible;
     }
 
     .empty-state {
@@ -1107,52 +1105,90 @@ ${rowsHtml}
         if (!Array.isArray(points) || points.length < 2) {
           return el("span", "spark-empty", "\u2014");
         }
-        const width = 108;
-        const height = 30;
-        const padX = 3;
-        const rightPad = 6;
-        const padY = 4;
-        const innerW = width - padX - rightPad;
-        const innerH = height - padY * 2;
-        let min = points[0];
-        let max = points[0];
-        for (const pt of points) {
-          if (pt < min) min = pt;
-          if (pt > max) max = pt;
+        // Pennysia signature LED DotSpark (8 depth levels + glowing terminal dot)
+        const cols = 24;
+        const rows = 9;
+        const scale = 0.52;
+        const nLevels = 8;
+        const smooth = points.map((_, i) => {
+          const s = Math.max(0, i - 1);
+          const e = Math.min(points.length, i + 2);
+          let sum = 0;
+          for (let j = s; j < e; j += 1) sum += points[j];
+          return sum / (e - s);
+        });
+        let lo = smooth[0];
+        let hi = smooth[0];
+        for (const v of smooth) {
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
         }
-        const range = max - min;
-        const lastIdx = points.length - 1;
-        const parts = [];
-        let lastX = padX;
-        let lastY = height / 2;
-        for (let i = 0; i < points.length; i += 1) {
-          const x = padX + (i / lastIdx) * innerW;
-          const y = range === 0 ? height / 2 : padY + innerH - ((points[i] - min) / range) * innerH;
-          parts.push((i === 0 ? "M" : "L") + x.toFixed(1) + "," + y.toFixed(1));
-          lastX = x;
-          lastY = y;
+        const span = hi - lo || 1;
+        const at = (f) => {
+          const pos = f * (smooth.length - 1);
+          const idx = Math.floor(pos);
+          const a = smooth[idx];
+          const b = smooth[Math.min(idx + 1, smooth.length - 1)];
+          return a + (b - a) * (pos - idx);
+        };
+        const pitchY = 100 / rows;
+        const levels = Array.from({ length: nLevels }, () => "");
+        let endX = 0;
+        let endY = 50;
+        for (let c = 0; c < cols; c += 1) {
+          const x = Math.round((((c + 0.5) / cols) * 300) * 10) / 10;
+          const lineY = 12 + (1 - (at(c / (cols - 1)) - lo) / span) * 64;
+          const first = Math.max(0, Math.min(rows - 1, Math.ceil((lineY - pitchY / 2) / pitchY - 0.5)));
+          for (let r = first; r < rows; r += 1) {
+            const y = Math.round(((r + 0.5) * pitchY) * 10) / 10;
+            const depth = (r - first - 1) / Math.max(1, rows - 2 - first);
+            const lvl = r === first ? 0 : 1 + Math.min(nLevels - 2, Math.floor(depth * (nLevels - 1)));
+            levels[lvl] += "M" + x + " " + y + "h0";
+          }
+          if (c === cols - 1) {
+            endX = x;
+            endY = Math.round(((first + 0.5) * pitchY) * 10) / 10;
+          }
         }
-        const color = tone === "neg" ? "#e11d48" : tone === "pos" ? "#00a544" : "#67656f";
+        const color = tone === "neg" ? "var(--chart-down)" : tone === "pos" ? "var(--chart-up)" : "var(--chart-axis)";
         const svg = document.createElementNS(SVG_NS, "svg");
         svg.setAttribute("class", "row-spark-svg");
-        svg.setAttribute("viewBox", "0 0 108 30");
+        svg.setAttribute("viewBox", "0 0 300 100");
         svg.setAttribute("width", "108");
-        svg.setAttribute("height", "30");
+        svg.setAttribute("height", "34");
+        svg.setAttribute("preserveAspectRatio", "none");
         svg.setAttribute("fill", "none");
         svg.setAttribute("aria-hidden", "true");
-        const path = document.createElementNS(SVG_NS, "path");
-        path.setAttribute("d", parts.join(" "));
-        path.setAttribute("stroke", color);
-        path.setAttribute("stroke-width", "1.65");
-        path.setAttribute("stroke-linecap", "round");
-        path.setAttribute("stroke-linejoin", "round");
-        const dot = document.createElementNS(SVG_NS, "circle");
-        dot.setAttribute("cx", lastX.toFixed(1));
-        dot.setAttribute("cy", lastY.toFixed(1));
-        dot.setAttribute("r", "2.3");
-        dot.setAttribute("fill", color);
-        svg.appendChild(path);
-        svg.appendChild(dot);
+        for (let i = 0; i < nLevels; i += 1) {
+          if (!levels[i]) continue;
+          const p = document.createElementNS(SVG_NS, "path");
+          p.setAttribute("d", levels[i]);
+          p.setAttribute("fill", "none");
+          p.setAttribute("stroke", color);
+          p.setAttribute("stroke-width", String(Math.round((4.4 - (3 * i) / (nLevels - 1)) * scale * 100) / 100));
+          const op = i === 0 ? 1 : Math.round((0.34 - (0.29 * (i - 1)) / (nLevels - 2)) * 100) / 100;
+          p.setAttribute("stroke-opacity", String(op));
+          p.setAttribute("stroke-linecap", "round");
+          p.setAttribute("vector-effect", "non-scaling-stroke");
+          svg.appendChild(p);
+        }
+        const halo = document.createElementNS(SVG_NS, "path");
+        halo.setAttribute("d", "M" + endX + " " + endY + "h0");
+        halo.setAttribute("fill", "none");
+        halo.setAttribute("stroke", color);
+        halo.setAttribute("stroke-width", String(Math.round(13 * scale * 100) / 100));
+        halo.setAttribute("stroke-opacity", "0.22");
+        halo.setAttribute("stroke-linecap", "round");
+        halo.setAttribute("vector-effect", "non-scaling-stroke");
+        svg.appendChild(halo);
+        const core = document.createElementNS(SVG_NS, "path");
+        core.setAttribute("d", "M" + endX + " " + endY + "h0");
+        core.setAttribute("fill", "none");
+        core.setAttribute("stroke", color);
+        core.setAttribute("stroke-width", String(Math.round(6.5 * scale * 100) / 100));
+        core.setAttribute("stroke-linecap", "round");
+        core.setAttribute("vector-effect", "non-scaling-stroke");
+        svg.appendChild(core);
         return svg;
       }
 

@@ -1,3 +1,8 @@
+import {
+  buildDotMatrixField,
+  renderDotMatrixPathsMarkup,
+  resolveChartToneColor,
+} from "./dot-chart.js";
 import { CURATED_LIST_SPECS, isSafeHttpsUrl, type RegistryToken } from "./types.js";
 
 export function escapeHtml(value: string): string {
@@ -156,8 +161,9 @@ export function sliceSparkline24h(
 }
 
 /**
- * Renders a crisp inline SVG sparkline with a trailing dot from real observed
- * points. Fails closed to a muted em-dash when no real points exist.
+ * Renders Pennysia's signature LED dot-matrix sparkline (`DotSpark`) from real
+ * observed points using pure SVG attributes (zero inline styles).
+ * Fails closed to a muted em-dash when no real points exist.
  */
 export function renderMiniSparklineSvg(
   points: readonly number[] | null | undefined,
@@ -166,6 +172,7 @@ export function renderMiniSparklineSvg(
     height?: number;
     tone?: "pos" | "neg" | "flat";
     className?: string;
+    variant?: "mini" | "card";
     showArea?: boolean;
     gradId?: string;
   } = {},
@@ -174,38 +181,15 @@ export function renderMiniSparklineSvg(
     return `<span class="spark-empty" aria-label="No sparkline data">&mdash;</span>`;
   }
 
-  const width = options.width ?? 108;
-  const height = options.height ?? 30;
-  const padX = 3;
-  const rightPad = 6;
-  const padY = 4;
-  const innerW = width - padX - rightPad;
-  const innerH = height - padY * 2;
+  const variant = options.variant ?? (options.width && options.width >= 200 ? "card" : "mini");
+  const isCard = variant === "card";
+  const width = options.width ?? (isCard ? 280 : 108);
+  const height = options.height ?? (isCard ? 62 : 34);
+  const grid = isCard
+    ? { cols: 48, rows: 13, scale: 0.65 }
+    : { cols: 24, rows: 9, scale: 0.52 };
 
-  let min = points[0]!;
-  let max = points[0]!;
-  for (const pt of points) {
-    if (pt < min) min = pt;
-    if (pt > max) max = pt;
-  }
-  const range = max - min;
-
-  const coords: Array<{ x: number; y: number }> = [];
   const lastIdx = points.length - 1;
-  for (let i = 0; i < points.length; i += 1) {
-    const pt = points[i]!;
-    const x = padX + (i / lastIdx) * innerW;
-    const y =
-      range === 0 ? height / 2 : padY + innerH - ((pt - min) / range) * innerH;
-    coords.push({ x, y });
-  }
-
-  const lineD = coords
-    .map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
-    .join(" ");
-
-  const first = coords[0]!;
-  const last = coords[coords.length - 1]!;
   const inferredTone: "pos" | "neg" | "flat" =
     options.tone ??
     (points[lastIdx]! > points[0]!
@@ -214,22 +198,17 @@ export function renderMiniSparklineSvg(
         ? "neg"
         : "flat");
 
-  const strokeColor =
-    inferredTone === "neg"
-      ? "#e11d48"
-      : inferredTone === "pos"
-        ? "#00a544"
-        : "#67656f";
-
+  const color = resolveChartToneColor(inferredTone);
+  const field = buildDotMatrixField(
+    points,
+    { x: 0, y: 0, width: 300, height: 100 },
+    { cols: grid.cols, rows: grid.rows },
+    { headroomRatio: 0.12, floorRatio: 0.24 },
+  );
+  const pathsMarkup = renderDotMatrixPathsMarkup(field, color, grid.scale);
   const svgClass = escapeHtml(options.className ?? "spark-svg");
-  let areaMarkup = "";
-  if (options.showArea && options.gradId) {
-    const safeGrad = escapeHtml(options.gradId);
-    const areaD = `${lineD} L${last.x.toFixed(1)},${height} L${first.x.toFixed(1)},${height} Z`;
-    areaMarkup = `<defs><linearGradient id="${safeGrad}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${strokeColor}" stop-opacity="0.16"/><stop offset="100%" stop-color="${strokeColor}" stop-opacity="0"/></linearGradient></defs><path d="${areaD}" fill="url(#${safeGrad})"/>`;
-  }
 
-  return `<svg class="${svgClass}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" fill="none" aria-hidden="true">${areaMarkup}<path d="${lineD}" stroke="${strokeColor}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="2.3" fill="${strokeColor}"/></svg>`;
+  return `<svg class="${svgClass}" viewBox="0 0 300 100" width="${width}" height="${height}" preserveAspectRatio="none" fill="none" aria-hidden="true">${pathsMarkup}</svg>`;
 }
 
 export const PENNYSIA_EMBLEM_SVG = `<svg class="brand-emblem" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
@@ -617,6 +596,12 @@ export const SHARED_THEME_CSS = `
       --warn-bg: #fdf4e3;
       --warn-border: #deb866;
       --warn-badge: #ffeecd;
+      /* Pennysia main-app chart tokens (apps/web/styles/tokens.css) */
+      --chart-up: #019e64;
+      --chart-down: #ea3943;
+      --chart-axis: #8d8d8d;
+      --chart-cursor: #bdbdbb;
+      --chart-grid: #c2cfd8;
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     }
@@ -830,10 +815,47 @@ export const SHARED_THEME_CSS = `
     .tone-neg { color: var(--neg); }
     .tone-flat { color: var(--text-low); }
 
-    .spark-svg { display: block; }
+    .spark-svg { display: block; overflow: visible; }
     .spark-empty {
       color: var(--text-extra-low);
       font-variant-numeric: tabular-nums;
+    }
+
+    /* Pennysia dotted empty-chart track & pill (DotSpark.module.css) */
+    .dot-empty-track {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+    }
+    .dot-empty-track::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 4px;
+      transform: translateY(-50%);
+      background-image: radial-gradient(circle, var(--chart-grid) 1.25px, transparent 1.5px);
+      background-size: 6px 4px;
+      background-repeat: repeat-x;
+      opacity: 0.75;
+    }
+    .dot-empty-pill {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border: 1px solid var(--border-light);
+      border-radius: 9999px;
+      background: #ffffff;
+      color: var(--text-low);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
     }
 
     /* Copyable Mint Pill */
