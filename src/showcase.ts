@@ -186,7 +186,7 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
     highestVolume = pool.find((t) => t.mint !== featured?.mint) ?? featured;
   }
 
-  // 3. Biggest Gainer (24H): highest positive verified change24hPct (preferring liquid tokens >= $500K vol with real sparkline)
+  // 3. Biggest Gainer (24H): highest positive verified change24hPct (preferring liquid tokens >= $500K vol & >= $100K liq with real sparkline)
   const sparkLiquidGainers = pool.filter(
     (t) =>
       t.mint !== featured?.mint &&
@@ -194,6 +194,7 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
       t.market.change24hPct !== null &&
       t.market.change24hPct > 0.05 &&
       (t.market.volume24hUsd ?? 0) >= 500_000 &&
+      (t.market.liquidityUsd ?? 0) >= 100_000 &&
       hasSparkline(t),
   );
   const sparkAnyGainers = pool.filter(
@@ -238,7 +239,7 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
       ) ?? featured;
   }
 
-  // 4. Biggest Loser (24H): sharpest negative verified change24hPct (preferring liquid tokens >= $500K vol with real sparkline)
+  // 4. Biggest Loser (24H): sharpest negative verified change24hPct (preferring liquid tokens >= $500K vol & >= $100K liq with real sparkline)
   const sparkLiquidLosers = pool.filter(
     (t) =>
       t.mint !== featured?.mint &&
@@ -247,6 +248,7 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
       t.market.change24hPct !== null &&
       t.market.change24hPct < -0.05 &&
       (t.market.volume24hUsd ?? 0) >= 500_000 &&
+      (t.market.liquidityUsd ?? 0) >= 100_000 &&
       hasSparkline(t),
   );
   const sparkAnyLosers = pool.filter(

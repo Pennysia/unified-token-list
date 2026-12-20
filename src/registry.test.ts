@@ -10,6 +10,7 @@ import {
   clearAllRegistryCaches,
   getCuratedSeed,
   getPrivateRegistry,
+  getStaticBlockedMints,
   REGISTRY_CACHE_TTL_MS,
 } from "./registry.js";
 import {
@@ -469,10 +470,10 @@ afterEach(() => {
   clearCoinGeckoCache();
 });
 
-describe("data/curated.json integrity", () => {
-  it("contains 120 unique, strictly valid canonical Solana mainnet mints", () => {
+describe("data/curated.json & data/blocked.json integrity", () => {
+  it("contains 122 unique, strictly valid canonical Solana mainnet mints and 7 permanent safety-blocked mints", () => {
     expect(Array.isArray(rawCuratedData)).toBe(true);
-    expect(rawCuratedData.length).toBe(120);
+    expect(rawCuratedData.length).toBe(122);
 
     const seenMints = new Set<string>();
     for (let i = 0; i < rawCuratedData.length; i += 1) {
@@ -490,7 +491,13 @@ describe("data/curated.json integrity", () => {
       }
     }
 
-    expect(getCuratedSeed().length).toBe(120);
+    expect(getCuratedSeed().length).toBe(122);
+    const staticBlocked = getStaticBlockedMints();
+    expect(staticBlocked.length).toBe(7);
+    // Insolvent Sollet bridge mints must never appear in curated.json
+    for (const b of staticBlocked) {
+      expect(seenMints.has(b.mint)).toBe(false);
+    }
   });
 
   it("rejects non-Solana addresses and unsafe URLs", () => {
@@ -790,10 +797,14 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       "jupiter",
       "coingecko",
     ]);
-    // 120 curated + NVDAx + FLAG + JUP22 + wOBSCURE = 124 (CG_ONLY_MINT excluded!)
-    expect(body.totalCount).toBe(124);
-    expect(body.tokens).toHaveLength(124);
-    expect(body.blockedMints).toEqual([]);
+    // 122 curated + NVDAx + FLAG + JUP22 + wOBSCURE = 126 (CG_ONLY_MINT excluded!)
+    expect(body.totalCount).toBe(126);
+    expect(body.tokens).toHaveLength(126);
+    expect(body.blockedMints).toEqual(
+      getStaticBlockedMints()
+        .map((b) => b.mint)
+        .sort(),
+    );
 
     // Sorting check: Pennysia-verified majors (USDT, SOL, USDC, JUP) appear right at the top
     // ahead of obscure rank-1 wrapped token (wOBSCURE with $1.9T mcap)!
@@ -806,7 +817,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const obscureIdx = body.tokens.findIndex(
       (t) => t.mint === WRAPPED_RANK1_MINT,
     );
-    expect(obscureIdx).toBeGreaterThanOrEqual(120);
+    expect(obscureIdx).toBeGreaterThanOrEqual(122);
 
     // Exact token shape check on SOL (merged across all 4 sources)
     const sol = body.tokens.find((t) => t.mint === SOL_MINT);
@@ -901,10 +912,14 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const worker = new PennysiaTokensWorker(createFakeExecutionContext(), env);
 
     const rpcPayload = await worker.getPrivateRegistry();
-    expect(rpcPayload.totalCount).toBe(120);
-    expect(rpcPayload.verifiedCount).toBe(120);
+    expect(rpcPayload.totalCount).toBe(122);
+    expect(rpcPayload.verifiedCount).toBe(122);
     expect(rpcPayload.verifiedMints).toContain(SOL_MINT);
-    expect(rpcPayload.blockedMints).toEqual([]);
+    expect(rpcPayload.blockedMints).toEqual(
+      getStaticBlockedMints()
+        .map((b) => b.mint)
+        .sort(),
+    );
 
     const httpRes = await worker.fetch(
       new Request("https://tokens.pennysia.com/private/v1/tokens", {
@@ -930,7 +945,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       getPrivateRegistry(env, { nowMs: 1_800_000_000_000 }),
     ]);
 
-    expect(a.totalCount).toBe(124);
+    expect(a.totalCount).toBe(126);
     expect(b).toBe(a);
     expect(c).toBe(a);
     const callsAfterFirst = fetchCount;
@@ -965,10 +980,10 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual({
       ok: true,
-      count: 120,
-      totalCount: 120,
+      count: 122,
+      totalCount: 122,
       pricedCount: 0,
-      categorizedCount: 120,
+      categorizedCount: 122,
       cacheState: "fresh",
       sourcesActive: ["pennysia"],
     });
@@ -1114,10 +1129,13 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
     );
     const snapshot = (await privateRes.json()) as PennysiaPrivateRegistryPayload;
 
-    // Blocked mints MUST be excluded from `tokens` and listed in `blockedMints`
+    // Blocked mints MUST be excluded from `tokens` and listed in `blockedMints` (alongside static safety blocklist)
+    const staticBlockedMints = getStaticBlockedMints().map((b) => b.mint);
     expect(snapshot.tokens.find((t) => t.mint === SOL_MINT)).toBeUndefined();
     expect(snapshot.tokens.find((t) => t.mint === SCAM_MINT)).toBeUndefined();
-    expect(snapshot.blockedMints).toEqual([SCAM_MINT, SOL_MINT].sort());
+    expect(snapshot.blockedMints).toEqual(
+      [...staticBlockedMints, SCAM_MINT, SOL_MINT].sort(),
+    );
     expect(snapshot.verifiedMints).not.toContain(SOL_MINT);
     expect(snapshot.verifiedMints).not.toContain(USDC_MINT);
     expect(snapshot.verifiedMints).toContain(LIVE_NEW_MINT);
@@ -1170,7 +1188,9 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
     );
     const restored = (await restoredRes.json()) as PennysiaPrivateRegistryPayload;
     expect(restored.verifiedMints).toContain(SOL_MINT);
-    expect(restored.blockedMints).toEqual([SCAM_MINT]);
+    expect(restored.blockedMints).toEqual(
+      [...staticBlockedMints, SCAM_MINT].sort(),
+    );
   });
 
   it("enforces blocked > upstream in pure buildRegistrySnapshot", () => {
@@ -1291,9 +1311,9 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
     expect(reg?.market.trades1h).toBe(2500);
     expect(reg?.lists).toContain("stablecoins");
 
+    // Spoofed Jupiter-only pool (both spoofed vol & liq nulled out, no CG backing) is pruned entirely
     const spoof = snapshot.tokens.find((t) => t.mint === spoofMint);
-    expect(spoof?.market.volume24hUsd).toBeNull();
-    expect(spoof?.market.liquidityUsd).toBeNull();
+    expect(spoof).toBeUndefined();
 
     const xstock = snapshot.tokens.find((t) => t.mint === xstockMint);
     expect(xstock?.lists).toContain("stocks");
@@ -1303,6 +1323,70 @@ describe("KV override precedence (blocked excludes from tokens)", () => {
     // Dormant unpriced Jupiter-only shell is pruned from the curated directory
     expect(
       snapshot.tokens.find((t) => t.mint === deadShellMint),
+    ).toBeUndefined();
+  });
+
+  it("blocks insolvent legacy Sollet mints and prunes dust-pool xStock shells with distorted prices", () => {
+    const soEthMint = "2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk";
+    const dustStockMint = LIVE_NEW_MINT;
+    const snapshot = buildRegistrySnapshot({
+      tokensXyz: new Map([
+        [
+          dustStockMint,
+          {
+            mint: dustStockMint,
+            symbol: "CLSKx",
+            name: "CleanSpark xStock",
+            decimals: 8,
+            program: "token-2022",
+            lists: ["rwas", "stocks"],
+            logoUrl: "https://cdn.example.com/clskx.png",
+            coingeckoId: null,
+            website: null,
+            advisory: "none",
+            priceUsd: 685.15,
+            change1hPct: null,
+            change24hPct: null,
+            volume24hUsd: 0.02,
+            marketCapUsd: 584_000_000,
+            fdvUsd: 584_000_000,
+            liquidityUsd: 0.05,
+          },
+        ],
+      ]),
+      jupiter: new Map([
+        [
+          soEthMint,
+          {
+            mint: soEthMint,
+            symbol: "soETH",
+            name: "Wrapped Ethereum (Sollet)",
+            decimals: 6,
+            program: "spl-token",
+            logoUrl: "https://cdn.example.com/soeth.png",
+            website: null,
+            priceUsd: 2000,
+            marketCapUsd: 58_000_000,
+            fdvUsd: 58_000_000,
+            liquidityUsd: 9_000,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 5000,
+            organicScore: 50,
+            change24hPct: 0,
+            volume24hUsd: 2_600,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: ["verified"],
+          },
+        ],
+      ]),
+    });
+
+    expect(snapshot.tokens.find((t) => t.mint === soEthMint)).toBeUndefined();
+    expect(snapshot.blockedMints).toContain(soEthMint);
+    expect(
+      snapshot.tokens.find((t) => t.mint === dustStockMint),
     ).toBeUndefined();
   });
 });
@@ -1372,7 +1456,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Perps");
     expect(html).toContain("AI &amp; DePIN");
     expect(html).toContain("Verified only");
-    expect(html).toContain("124 tokens · 4 sources");
+    expect(html).toContain("126 tokens · 4 sources");
     expect(html).toContain('property="og:title"');
     expect(html).toContain('data-sort="name">Token');
     expect(html).toContain('data-sort="mcap">Market Cap');

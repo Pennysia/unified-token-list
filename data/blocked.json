@@ -1,0 +1,44 @@
+[
+  {
+    "mint": "2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk",
+    "symbol": "soETH",
+    "reason": "Insolvent legacy FTX/Sollet wrapped Ethereum bridge token (deprecated; use Wormhole WETH).",
+    "blockedAt": 1797724800000
+  },
+  {
+    "mint": "9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E",
+    "symbol": "soBTC",
+    "reason": "Insolvent legacy FTX/Sollet wrapped Bitcoin bridge token (deprecated; use cbBTC/WBTC/tBTC).",
+    "blockedAt": 1797724800000
+  },
+  {
+    "mint": "AGFEad2et2ZJif9jaGpdMixQqvW5i81aBdvKe7PHNfz3",
+    "symbol": "soFTT",
+    "reason": "Insolvent legacy FTX/Sollet wrapped FTT bridge token.",
+    "blockedAt": 1797724800000
+  },
+  {
+    "mint": "BQcdHdAQW1hczDbBi9hiegXAR7A98Q9jx3XAtP8b2yrV",
+    "symbol": "soUSDT",
+    "reason": "Insolvent legacy FTX/Sollet wrapped USDT bridge token (use native USDT).",
+    "blockedAt": 1797724800000
+  },
+  {
+    "mint": "BXXkv6z8ykpG1yuvUDPgh732wzVHB69RnB9YgSYh3itW",
+    "symbol": "soUSDC",
+    "reason": "Insolvent legacy FTX/Sollet wrapped USDC bridge token (use native USDC).",
+    "blockedAt": 1797724800000
+  },
+  {
+    "mint": "CWE8jPTUYhdCTZYWPTe1o5DFqfdjzWKc9WKz6rSjQUdG",
+    "symbol": "soLINK",
+    "reason": "Insolvent legacy FTX/Sollet wrapped Chainlink bridge token (use CCIP LINK).",
+    "blockedAt": 1797724800000
+  },
+  {
+    "mint": "SRMuApVNdxXokk5GT7XD5cUUgXMBCoAz2LHeuAoKWRt",
+    "symbol": "SRM",
+    "reason": "Deprecated Serum token with compromised legacy FTX upgrade authority.",
+    "blockedAt": 1797724800000
+  }
+]

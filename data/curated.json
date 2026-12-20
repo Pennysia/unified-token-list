@@ -1149,7 +1149,7 @@
       "memes",
       "perps"
     ],
-    "logoUrl": "https://coin-images.coingecko.com/coins/images/33760/large/popcat.png",
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/7079c4bc49c3527b333c9c483335c7d80c052f3e66d94f903ce1a2cbaecdf553.webp",
     "coingeckoId": "popcat",
     "website": "https://popcatsolana.xyz/",
     "notes": "High-liquidity Solana community meme token.",
@@ -1957,7 +1957,7 @@
       "stablecoins",
       "defi"
     ],
-    "logoUrl": "https://apyx-token-logos.apxusd-supply-1337.workers.dev/apxusd-256.png",
+    "logoUrl": "https://coin-images.coingecko.com/coins/images/102172243/large/apxUSD.png?1772448502",
     "coingeckoId": "apxusd",
     "website": "https://apyx.fi",
     "notes": "Apyx yield-bearing USD stablecoin on Solana.",
@@ -1993,6 +1993,40 @@
     "coingeckoId": "peaq-2",
     "website": "https://www.peaq.xyz",
     "notes": "peaq DePIN & machine economy infrastructure token bridged to Solana.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "GyWgeqpy5GueU2YbkE8xqUeVEokCMMCEeUrfbtMw6phr",
+    "symbol": "BUIDL",
+    "name": "BlackRock USD Institutional Digital Liquidity Fund",
+    "decimals": 6,
+    "program": "token-2022",
+    "status": "verified",
+    "lists": [
+      "stablecoins",
+      "rwas"
+    ],
+    "logoUrl": "https://coin-images.coingecko.com/coins/images/36291/large/blackrock.png?1711013223",
+    "coingeckoId": "blackrock-usd-institutional-digital-liquidity-fund",
+    "website": "https://securitize.io",
+    "notes": "BlackRock Securitize institutional USD liquidity fund tokenized on Solana Token-2022.",
+    "updatedAt": 1797724800000
+  },
+  {
+    "mint": "7LWanZteUKtvFjv4MHYgKXXdAuCQYFPJysL9pxxdRQGn",
+    "symbol": "USYC",
+    "name": "US Yield Coin",
+    "decimals": 6,
+    "program": "token-2022",
+    "status": "verified",
+    "lists": [
+      "stablecoins",
+      "rwas"
+    ],
+    "logoUrl": "https://coin-images.coingecko.com/coins/images/51054/large/Hashnote_SDYC_200x200.png?1730370965",
+    "coingeckoId": "hashnote-usyc",
+    "website": "https://www.circle.com/usyc",
+    "notes": "Circle / Hashnote short-duration US Treasury yield coin on Solana Token-2022.",
     "updatedAt": 1797724800000
   }
 ]

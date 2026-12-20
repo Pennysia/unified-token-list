@@ -1,3 +1,4 @@
+import rawBlockedData from "../data/blocked.json";
 import rawCuratedData from "../data/curated.json";
 import {
   classifyJupiterTags,
@@ -82,6 +83,48 @@ export function loadCuratedSeed(): CuratedSeedToken[] {
 const CURATED_SEED_CACHE: readonly CuratedSeedToken[] = Object.freeze(
   loadCuratedSeed(),
 );
+
+export interface StaticBlockedMint {
+  mint: string;
+  symbol: string;
+  reason: string;
+  blockedAt: number;
+}
+
+export function loadStaticBlockedMints(): StaticBlockedMint[] {
+  if (!Array.isArray(rawBlockedData)) {
+    throw new Error("data/blocked.json must be a JSON array");
+  }
+  const list: StaticBlockedMint[] = [];
+  const seen = new Set<string>();
+  for (const item of rawBlockedData) {
+    if (
+      typeof item !== "object" ||
+      item === null ||
+      !isValidSolanaMint((item as { mint?: unknown }).mint) ||
+      typeof (item as { symbol?: unknown }).symbol !== "string" ||
+      typeof (item as { reason?: unknown }).reason !== "string" ||
+      typeof (item as { blockedAt?: unknown }).blockedAt !== "number"
+    ) {
+      throw new Error("Invalid entry in data/blocked.json");
+    }
+    const entry = item as StaticBlockedMint;
+    if (seen.has(entry.mint)) {
+      throw new Error(`Duplicate mint in data/blocked.json: ${entry.mint}`);
+    }
+    seen.add(entry.mint);
+    list.push(entry);
+  }
+  return list;
+}
+
+const STATIC_BLOCKED_CACHE: readonly StaticBlockedMint[] = Object.freeze(
+  loadStaticBlockedMints(),
+);
+
+export function getStaticBlockedMints(): readonly StaticBlockedMint[] {
+  return STATIC_BLOCKED_CACHE;
+}
 
 export function getCuratedSeed(): readonly CuratedSeedToken[] {
   return CURATED_SEED_CACHE;
@@ -366,14 +409,28 @@ export function buildRegistrySnapshot(
   }
 
   const blockedSet = new Set<string>();
+  const staticBlockedMints = new Set<string>(
+    STATIC_BLOCKED_CACHE.map((entry) => entry.mint),
+  );
+  for (const mint of staticBlockedMints) {
+    const ov = overrideByMint.get(mint);
+    if (!ov || ov.status === "blocked") {
+      blockedSet.add(mint);
+    }
+  }
+
   const tokens: RegistryToken[] = [];
 
   for (const mint of allMints) {
     const override = overrideByMint.get(mint);
     const seedItem = seedByMint.get(mint);
 
-    // Layer 1: Blocked takes absolute precedence — exclude from `tokens`, add to `blockedMints`
-    if (override?.status === "blocked" || seedItem?.status === "blocked") {
+    // Layer 1: Blocked takes absolute precedence (KV override > static data/blocked.json > seed)
+    if (
+      override?.status === "blocked" ||
+      seedItem?.status === "blocked" ||
+      (staticBlockedMints.has(mint) && !override)
+    ) {
       blockedSet.add(mint);
       continue;
     }
@@ -514,10 +571,11 @@ export function buildRegistrySnapshot(
       topHoldersPct: jup?.topHoldersPct ?? null,
     };
 
-    // Fail-closed metric sanity checks on Jupiter DEX stats (stocks, uncorroborated
-    // pre-minted mcap outliers like tSAT, spoofed wash volume / liquidity pools).
+    // Fail-closed metric sanity checks on Jupiter & tokens.xyz DEX stats (stocks,
+    // uncorroborated pre-minted mcap outliers like tSAT/CLSKx, spoofed wash volume / liquidity).
+    const isStockLike = lists.includes("stocks");
     const safeJup = sanitizeJupiterMarketMetrics({
-      isStockLike: lists.includes("stocks"),
+      isStockLike,
       isCoreCurated,
       hasTokensXyz: Boolean(txyz),
       cgMarketCapUsd: cg?.marketCapUsd ?? null,
@@ -528,6 +586,21 @@ export function buildRegistrySnapshot(
       jupLiquidityUsd: jup?.liquidityUsd ?? null,
     });
 
+    const observedLiquidityUsd = safeJup.liquidityUsd ?? txyz?.liquidityUsd ?? null;
+    const observedVolume24hUsd =
+      cg?.volume24hUsd ?? txyz?.volume24hUsd ?? safeJup.volume24hUsd ?? null;
+
+    // For tokenized equities/ETFs, never trust uncorroborated tokens.xyz mcap/fdv
+    // when on-chain DEX liquidity is negligible (< $10K) — prevents $584M CLSKx / $66M WBDx distortion.
+    const safeTxyzMcap =
+      isStockLike && (observedLiquidityUsd ?? 0) < 10_000
+        ? null
+        : (txyz?.marketCapUsd ?? null);
+    const safeTxyzFdv =
+      isStockLike && (observedLiquidityUsd ?? 0) < 10_000
+        ? null
+        : (txyz?.fdvUsd ?? null);
+
     const market: TokenMarket = {
       priceUsd: observedPriceUsd,
       change1hPct:
@@ -535,11 +608,10 @@ export function buildRegistrySnapshot(
       change24hPct:
         cg?.change24hPct ?? txyz?.change24hPct ?? jup?.change24hPct ?? null,
       change7dPct: cg?.change7dPct ?? null,
-      marketCapUsd: cg?.marketCapUsd ?? txyz?.marketCapUsd ?? safeJup.marketCapUsd,
-      fdvUsd: cg?.fdvUsd ?? txyz?.fdvUsd ?? safeJup.fdvUsd,
+      marketCapUsd: cg?.marketCapUsd ?? safeTxyzMcap ?? safeJup.marketCapUsd,
+      fdvUsd: cg?.fdvUsd ?? safeTxyzFdv ?? safeJup.fdvUsd,
       marketCapRank: cg?.marketCapRank ?? null,
-      volume24hUsd:
-        cg?.volume24hUsd ?? txyz?.volume24hUsd ?? safeJup.volume24hUsd ?? null,
+      volume24hUsd: observedVolume24hUsd,
       circulatingSupply:
         cg?.circulatingSupply ??
         jup?.circulatingSupply ??
@@ -548,7 +620,7 @@ export function buildRegistrySnapshot(
       totalSupply:
         cg?.totalSupply ?? jup?.totalSupply ?? txyz?.totalSupply ?? null,
       maxSupply: cg?.maxSupply ?? null,
-      liquidityUsd: safeJup.liquidityUsd ?? txyz?.liquidityUsd ?? null,
+      liquidityUsd: observedLiquidityUsd,
       holders: jup?.holders ?? txyz?.holders ?? null,
       volume1hUsd: safeJup.volume1hUsd ?? txyz?.volume1hUsd ?? null,
       trades1h: jup?.trades1h ?? txyz?.trades1h ?? null,
@@ -558,22 +630,36 @@ export function buildRegistrySnapshot(
       sparkline7d: cg?.sparkline7d ?? null,
     };
 
-    // Active Curated Quality Gate:
+    // Active Curated Quality Gate (production data hygiene):
     // Always keep 100% of Pennysia Curated (data/curated.json) & KV overrides.
-    // For external tokens (tokens.xyz / Jupiter Verified), exclude dormant/abandoned
-    // zero-price shells (e.g. ~1,500 unpriced xStock/legacy mints with no market data)
-    // and logo-less / illiquid legacy Jupiter-only shells so every listed asset in the
-    // curated registry is active, priced, and trustworthy.
+    // For external tokens (tokens.xyz / Jupiter Verified):
+    //   1. Must have a live observed price.
+    //   2. Tokenized equities/stocks must have real tradeable DEX liquidity (>= $1K) or 24h vol (>= $500)
+    //      — eliminates ~220 dust-pool xStock/Ondo shells with distorted spot prices.
+    //   3. Non-stock Jupiter-only tokens must have a logo and real activity (liq >= $1K, vol >= $500,
+    //      or corroborated institutional RWA/stablecoin mcap >= $1M).
     if (!isCoreCurated) {
       if (market.priceUsd === null) {
         continue;
       }
+      const hasTradeActivity =
+        (market.liquidityUsd !== null && market.liquidityUsd >= 1_000) ||
+        (market.volume24hUsd !== null && market.volume24hUsd >= 500);
+      if (isStockLike && !hasTradeActivity) {
+        continue;
+      }
       if (!txyz) {
         const hasLogo = logoUrl !== null;
+        const isRwaOrStable =
+          lists.includes("rwas") || lists.includes("stablecoins");
         const hasActivity =
-          (market.liquidityUsd !== null && market.liquidityUsd >= 1_000) ||
-          (market.volume24hUsd !== null && market.volume24hUsd >= 500) ||
-          (market.marketCapUsd !== null && market.marketCapUsd >= 50_000);
+          hasTradeActivity ||
+          (isRwaOrStable &&
+            market.marketCapUsd !== null &&
+            market.marketCapUsd >= 1_000_000) ||
+          (cg?.marketCapUsd !== null &&
+            cg?.marketCapUsd !== undefined &&
+            cg.marketCapUsd >= 500_000);
         if (!hasLogo || !hasActivity) {
           continue;
         }

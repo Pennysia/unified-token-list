@@ -4,13 +4,60 @@ import { fileURLToPath } from "node:url";
 import {
   CURATED_LIST_IDS,
   type CuratedSeedToken,
+  isValidSolanaMint,
   TOKEN_2022_PROGRAM_ID,
   validateCuratedSeedToken,
 } from "../src/types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CURATED_PATH = resolve(__dirname, "../data/curated.json");
+const BLOCKED_PATH = resolve(__dirname, "../data/blocked.json");
 const SOLANA_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
+
+async function verifyLogoReachability(
+  tokens: readonly CuratedSeedToken[],
+): Promise<number> {
+  let broken = 0;
+  const BATCH = 20;
+  for (let i = 0; i < tokens.length; i += BATCH) {
+    const chunk = tokens.slice(i, i + BATCH);
+    await Promise.all(
+      chunk.map(async (tok) => {
+        if (!tok.logoUrl) return;
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 5_000);
+          let res = await fetch(tok.logoUrl, {
+            method: "HEAD",
+            signal: ctrl.signal,
+          });
+          clearTimeout(timer);
+          if (!res.ok) {
+            const ctrl2 = new AbortController();
+            const timer2 = setTimeout(() => ctrl2.abort(), 5_000);
+            res = await fetch(tok.logoUrl, {
+              method: "GET",
+              signal: ctrl2.signal,
+            });
+            clearTimeout(timer2);
+          }
+          if (!res.ok) {
+            console.error(
+              `  [LOGO] HTTP ${res.status} for ${tok.symbol}: ${tok.logoUrl}`,
+            );
+            broken += 1;
+          }
+        } catch (err) {
+          console.error(
+            `  [LOGO] Unreachable for ${tok.symbol}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          broken += 1;
+        }
+      }),
+    );
+  }
+  return broken;
+}
 
 async function verifyOnChainRpc(tokens: readonly CuratedSeedToken[]): Promise<number> {
   let mismatches = 0;
@@ -71,6 +118,28 @@ async function verifyOnChainRpc(tokens: readonly CuratedSeedToken[]): Promise<nu
 async function main(): Promise<void> {
   const args = new Set(process.argv.slice(2));
   const checkRpc = args.has("--rpc");
+  const checkLogos = args.has("--logos");
+
+  // Validate static safety blocklist (data/blocked.json)
+  const rawBlocked: unknown = JSON.parse(readFileSync(BLOCKED_PATH, "utf8"));
+  if (!Array.isArray(rawBlocked)) {
+    console.error("data/blocked.json must be a JSON array");
+    process.exit(1);
+  }
+  const blockedMints = new Set<string>();
+  for (const item of rawBlocked) {
+    const obj = item as { mint?: unknown; symbol?: unknown; reason?: unknown };
+    if (
+      !obj ||
+      !isValidSolanaMint(obj.mint) ||
+      typeof obj.symbol !== "string" ||
+      typeof obj.reason !== "string"
+    ) {
+      console.error("Invalid entry in data/blocked.json");
+      process.exit(1);
+    }
+    blockedMints.add(obj.mint);
+  }
 
   const rawText = readFileSync(CURATED_PATH, "utf8");
   const parsed: unknown = JSON.parse(rawText);
@@ -127,7 +196,9 @@ async function main(): Promise<void> {
     }
   }
 
-  console.log(`Curated Audit: ${tokens.length} valid canonical Solana mints (SPL=${splCount}, Token-2022=${t22Count})`);
+  console.log(
+    `Curated Audit: ${tokens.length} valid canonical Solana mints (SPL=${splCount}, Token-2022=${t22Count}), ${blockedMints.size} permanently blocked mints`,
+  );
   console.log(
     `Coverage: logos=${tokens.length - missingLogo.length}/${tokens.length}, websites=${tokens.length - missingWebsite.length}/${tokens.length}, coingeckoId=${tokens.length - missingCg.length}/${tokens.length}, notes=${tokens.length - missingNotes.length}/${tokens.length}`,
   );
@@ -150,6 +221,16 @@ async function main(): Promise<void> {
       process.exit(1);
     }
     console.log(`On-chain RPC audit passed: ${tokens.length}/${tokens.length} mints verified.`);
+  }
+
+  if (checkLogos) {
+    console.log("Verifying HTTP reachability for all curated logos...");
+    const broken = await verifyLogoReachability(tokens);
+    if (broken > 0) {
+      console.error(`Logo reachability audit failed with ${broken} broken URL(s).`);
+      process.exit(1);
+    }
+    console.log(`Logo reachability audit passed: ${tokens.length}/${tokens.length} logos live.`);
   }
 }
 
