@@ -1,0 +1,261 @@
+import {
+  isSafeHttpsUrl,
+  isValidCoingeckoId,
+  isValidSolanaMint,
+  SOL_NATIVE_MINT,
+} from "../types.js";
+import {
+  DEFAULT_UPSTREAM_TIMEOUT_MS,
+  fetchJsonWithTimeout,
+  finiteNumberOrNull,
+  isRecord,
+  positiveIntOrNull,
+  positiveNumberOrNull,
+  trimmedStringOrNull,
+} from "./fetch-utils.js";
+
+export const COINGECKO_PRO_BASE_URL = "https://pro-api.coingecko.com/api/v3";
+export const COINGECKO_PUBLIC_BASE_URL = "https://api.coingecko.com/api/v3";
+
+/**
+ * COMPLIANCE: CoinGecko market data MUST ONLY live in short-lived in-memory
+ * cache (<= 5 min fresh TTL, hard ceiling <= 15 min) and MUST NEVER be written
+ * to Cloudflare KV or disk.
+ */
+export const COINGECKO_CACHE_TTL_MS = 5 * 60 * 1000;
+export const MAX_COINGECKO_CACHE_TTL_MS = 15 * 60 * 1000;
+
+export interface CoinGeckoMarketRecord {
+  coingeckoId: string;
+  mint: string | null;
+  symbol: string;
+  name: string;
+  logoUrl: string | null;
+  priceUsd: number | null;
+  change1hPct: number | null;
+  change24hPct: number | null;
+  change7dPct: number | null;
+  marketCapUsd: number | null;
+  fdvUsd: number | null;
+  marketCapRank: number | null;
+  volume24hUsd: number | null;
+  circulatingSupply: number | null;
+  totalSupply: number | null;
+  maxSupply: number | null;
+}
+
+export interface CoinGeckoSourceData {
+  byMint: Map<string, CoinGeckoMarketRecord>;
+  byId: Map<string, CoinGeckoMarketRecord>;
+}
+
+export interface FetchCoinGeckoOptions {
+  apiKey?: string;
+  plan?: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  nowMs?: number;
+  bypassCache?: boolean;
+}
+
+interface CoinGeckoCacheEntry {
+  fingerprint: string;
+  fetchedAt: number;
+  data: CoinGeckoSourceData;
+}
+
+let inMemoryCoinGeckoCache: CoinGeckoCacheEntry | null = null;
+let inFlightCoinGeckoFetch: Promise<CoinGeckoSourceData> | null = null;
+let inFlightFingerprint: string | null = null;
+
+export function clearCoinGeckoCache(): void {
+  inMemoryCoinGeckoCache = null;
+  inFlightCoinGeckoFetch = null;
+  inFlightFingerprint = null;
+}
+
+export function resolveCoinGeckoEndpoint(
+  apiKey?: string,
+  plan?: string,
+): { baseUrl: string; headers: Record<string, string>; mode: "pro" | "demo" | "public" } {
+  const key = apiKey?.trim();
+  const normalizedPlan = plan?.trim().toLowerCase();
+
+  if (key && normalizedPlan !== "demo") {
+    return {
+      baseUrl: COINGECKO_PRO_BASE_URL,
+      headers: { "x-cg-pro-api-key": key },
+      mode: "pro",
+    };
+  }
+
+  if (key) {
+    return {
+      baseUrl: COINGECKO_PUBLIC_BASE_URL,
+      headers: { "x-cg-demo-api-key": key },
+      mode: "demo",
+    };
+  }
+
+  return {
+    baseUrl: COINGECKO_PUBLIC_BASE_URL,
+    headers: {},
+    mode: "public",
+  };
+}
+
+function emptyCoinGeckoData(): CoinGeckoSourceData {
+  return {
+    byMint: new Map(),
+    byId: new Map(),
+  };
+}
+
+async function fetchCoinGeckoUncached(
+  options: FetchCoinGeckoOptions,
+): Promise<CoinGeckoSourceData> {
+  const { baseUrl, headers } = resolveCoinGeckoEndpoint(
+    options.apiKey,
+    options.plan,
+  );
+  const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
+  const fetchImpl = options.fetchImpl;
+
+  const listUrl = `${baseUrl}/coins/list?include_platform=true`;
+  const marketPage1Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=1&price_change_percentage=1h,24h,7d`;
+  const marketPage2Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=2&price_change_percentage=1h,24h,7d`;
+
+  const [listPayload, page1Payload, page2Payload] = await Promise.all([
+    fetchJsonWithTimeout(listUrl, { headers, timeoutMs, fetchImpl }),
+    fetchJsonWithTimeout(marketPage1Url, { headers, timeoutMs, fetchImpl }),
+    fetchJsonWithTimeout(marketPage2Url, { headers, timeoutMs, fetchImpl }),
+  ]);
+
+  // Extract coingeckoId -> Solana mint mapping from coins/list?include_platform=true
+  const idToMint = new Map<string, string>();
+  idToMint.set("solana", SOL_NATIVE_MINT);
+
+  if (Array.isArray(listPayload)) {
+    for (const item of listPayload) {
+      if (!isRecord(item)) continue;
+      if (!isValidCoingeckoId(item.id)) continue;
+      if (!isRecord(item.platforms)) continue;
+      const solAddress = item.platforms.solana;
+      if (typeof solAddress === "string") {
+        const cleaned = solAddress.trim();
+        if (isValidSolanaMint(cleaned)) {
+          idToMint.set(item.id, cleaned);
+        }
+      }
+    }
+  }
+
+  const byMint = new Map<string, CoinGeckoMarketRecord>();
+  const byId = new Map<string, CoinGeckoMarketRecord>();
+
+  const marketItems: unknown[] = [
+    ...(Array.isArray(page1Payload) ? page1Payload : []),
+    ...(Array.isArray(page2Payload) ? page2Payload : []),
+  ];
+
+  for (const item of marketItems) {
+    if (!isRecord(item)) continue;
+    if (!isValidCoingeckoId(item.id)) continue;
+
+    const rawSymbol = trimmedStringOrNull(item.symbol, 32);
+    const name = trimmedStringOrNull(item.name, 120);
+    if (!rawSymbol || !name) continue;
+
+    const mint = idToMint.get(item.id) ?? null;
+
+    const record: CoinGeckoMarketRecord = {
+      coingeckoId: item.id,
+      mint,
+      symbol: rawSymbol.toUpperCase(),
+      name,
+      logoUrl: isSafeHttpsUrl(item.image) ? item.image : null,
+      priceUsd: positiveNumberOrNull(item.current_price),
+      change1hPct: finiteNumberOrNull(
+        item.price_change_percentage_1h_in_currency,
+      ),
+      change24hPct:
+        finiteNumberOrNull(item.price_change_percentage_24h_in_currency) ??
+        finiteNumberOrNull(item.price_change_percentage_24h),
+      change7dPct: finiteNumberOrNull(
+        item.price_change_percentage_7d_in_currency,
+      ),
+      marketCapUsd: positiveNumberOrNull(item.market_cap),
+      fdvUsd: positiveNumberOrNull(item.fully_diluted_valuation),
+      marketCapRank: positiveIntOrNull(item.market_cap_rank),
+      volume24hUsd: positiveNumberOrNull(item.total_volume),
+      circulatingSupply: positiveNumberOrNull(item.circulating_supply),
+      totalSupply: positiveNumberOrNull(item.total_supply),
+      maxSupply: positiveNumberOrNull(item.max_supply),
+    };
+
+    if (!byId.has(record.coingeckoId)) {
+      byId.set(record.coingeckoId, record);
+    }
+    if (mint && !byMint.has(mint)) {
+      byMint.set(mint, record);
+    }
+  }
+
+  return { byMint, byId };
+}
+
+/**
+ * Fetches CoinGecko Solana Ecosystem markets + Solana platform mint index.
+ * Strictly cached in memory only (<= 5 min TTL, hard ceiling <= 15 min) — never KV or disk.
+ * Fails closed silently to empty maps on error or HTTP 429.
+ */
+export async function fetchCoinGeckoSource(
+  options: FetchCoinGeckoOptions = {},
+): Promise<CoinGeckoSourceData> {
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const now = options.nowMs ?? Date.now();
+  const { mode } = resolveCoinGeckoEndpoint(options.apiKey, options.plan);
+  // Fingerprint never stores raw API keys
+  const fingerprint = `${mode}:${options.apiKey?.trim() ? "key" : "nokey"}`;
+
+  if (
+    useCache &&
+    inMemoryCoinGeckoCache &&
+    inMemoryCoinGeckoCache.fingerprint === fingerprint
+  ) {
+    const age = now - inMemoryCoinGeckoCache.fetchedAt;
+    if (age >= 0 && age < Math.min(COINGECKO_CACHE_TTL_MS, MAX_COINGECKO_CACHE_TTL_MS)) {
+      return inMemoryCoinGeckoCache.data;
+    }
+  }
+
+  if (useCache && inFlightCoinGeckoFetch && inFlightFingerprint === fingerprint) {
+    return inFlightCoinGeckoFetch;
+  }
+
+  const promise = fetchCoinGeckoUncached(options)
+    .then((data) => {
+      if (useCache && (data.byMint.size > 0 || data.byId.size > 0)) {
+        inMemoryCoinGeckoCache = {
+          fingerprint,
+          fetchedAt: options.nowMs ?? Date.now(),
+          data,
+        };
+      }
+      return data;
+    })
+    .catch(() => emptyCoinGeckoData())
+    .finally(() => {
+      if (inFlightCoinGeckoFetch === promise) {
+        inFlightCoinGeckoFetch = null;
+        inFlightFingerprint = null;
+      }
+    });
+
+  if (useCache) {
+    inFlightCoinGeckoFetch = promise;
+    inFlightFingerprint = fingerprint;
+  }
+
+  return promise;
+}

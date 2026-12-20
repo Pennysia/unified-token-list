@@ -6,6 +6,7 @@ import {
 } from "./auth.js";
 import {
   deleteKvOverride,
+  type GetPrivateRegistryOptions,
   getPrivateRegistry,
   listKvOverrides,
   selectShowcaseTokens,
@@ -13,8 +14,13 @@ import {
 } from "./registry.js";
 import { buildShowcaseCsp, renderShowcaseHtml } from "./showcase.js";
 import {
+  buildTokenDetailCsp,
+  renderTokenDetailHtml,
+  renderTokenNotFoundHtml,
+} from "./token-detail.js";
+import {
   isValidSolanaMint,
-  type PrivateRegistryResponse,
+  type PennysiaPrivateRegistryPayload,
   type WorkerEnv,
 } from "./types.js";
 
@@ -37,14 +43,38 @@ function jsonResponse(
   });
 }
 
+function htmlSecurityHeaders(
+  csp: string,
+  cacheControl: string,
+): Record<string, string> {
+  return {
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy": csp,
+    "cache-control": cacheControl,
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  };
+}
+
 async function readJsonBodyBounded(
   request: Request,
-): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
+): Promise<
+  { ok: true; data: unknown } | { ok: false; status: number; error: string }
+> {
   const contentLength = request.headers.get("content-length");
   if (contentLength) {
     const parsedLength = Number(contentLength);
-    if (Number.isFinite(parsedLength) && parsedLength > MAX_OVERRIDE_BODY_BYTES) {
-      return { ok: false, status: 413, error: "Request body exceeds size limit" };
+    if (
+      Number.isFinite(parsedLength) &&
+      parsedLength > MAX_OVERRIDE_BODY_BYTES
+    ) {
+      return {
+        ok: false,
+        status: 413,
+        error: "Request body exceeds size limit",
+      };
     }
   }
 
@@ -56,7 +86,11 @@ async function readJsonBodyBounded(
   }
 
   if (new TextEncoder().encode(text).byteLength > MAX_OVERRIDE_BODY_BYTES) {
-    return { ok: false, status: 413, error: "Request body exceeds size limit" };
+    return {
+      ok: false,
+      status: 413,
+      error: "Request body exceeds size limit",
+    };
   }
 
   try {
@@ -69,48 +103,127 @@ async function readJsonBodyBounded(
 export async function handleRequest(
   request: Request,
   env: WorkerEnv,
+  registryOptions: GetPrivateRegistryOptions = {},
 ): Promise<Response> {
   const url = new URL(request.url);
   const { pathname } = url;
   const method = request.method.toUpperCase();
 
-  // 1. Public Showcase: GET / (and HEAD /)
+  // 1. Public Asset Directory: GET / (and HEAD /)
   if (pathname === "/" && (method === "GET" || method === "HEAD")) {
-    const snapshot = await getPrivateRegistry(env.OVERRIDES_KV);
+    const snapshot = await getPrivateRegistry(env, registryOptions);
     const publicTokens = selectShowcaseTokens(snapshot);
     const nonce = generateCspNonce();
     const html = renderShowcaseHtml({
       tokens: publicTokens,
+      sourcesActive: snapshot.sourcesActive,
+      updatedAt: snapshot.updatedAt,
+      nonce,
+      upbAppUrl: env.UPB_APP_URL,
+      snapshot,
+    });
+
+    return new Response(method === "HEAD" ? null : html, {
+      status: 200,
+      headers: htmlSecurityHeaders(
+        buildShowcaseCsp(nonce),
+        "public, max-age=60, stale-while-revalidate=300",
+      ),
+    });
+  }
+
+  // 2. Public Dedicated Asset Detail Page: GET /token/:mint (and HEAD /token/:mint)
+  if (
+    pathname.startsWith("/token/") &&
+    (method === "GET" || method === "HEAD")
+  ) {
+    const rawSegment = pathname.slice("/token/".length);
+    const nonce = generateCspNonce();
+    const csp = buildTokenDetailCsp(nonce);
+
+    // Reject multi-segment paths like /token/foo/bar
+    if (rawSegment.length === 0 || rawSegment.includes("/")) {
+      const html = renderTokenNotFoundHtml({
+        nonce,
+        upbAppUrl: env.UPB_APP_URL,
+      });
+      return new Response(method === "HEAD" ? null : html, {
+        status: 404,
+        headers: htmlSecurityHeaders(csp, "no-store"),
+      });
+    }
+
+    let mint: string;
+    try {
+      mint = decodeURIComponent(rawSegment);
+    } catch {
+      const html = renderTokenNotFoundHtml({
+        nonce,
+        upbAppUrl: env.UPB_APP_URL,
+      });
+      return new Response(method === "HEAD" ? null : html, {
+        status: 404,
+        headers: htmlSecurityHeaders(csp, "no-store"),
+      });
+    }
+
+    if (!isValidSolanaMint(mint)) {
+      const html = renderTokenNotFoundHtml({
+        mint,
+        nonce,
+        upbAppUrl: env.UPB_APP_URL,
+      });
+      return new Response(method === "HEAD" ? null : html, {
+        status: 404,
+        headers: htmlSecurityHeaders(csp, "no-store"),
+      });
+    }
+
+    const snapshot = await getPrivateRegistry(env, registryOptions);
+    const blockedSet = new Set(snapshot.blockedMints);
+    const token = !blockedSet.has(mint)
+      ? snapshot.tokens.find((t) => t.mint === mint && t.status !== "blocked")
+      : undefined;
+
+    if (!token) {
+      const html = renderTokenNotFoundHtml({
+        mint,
+        nonce,
+        upbAppUrl: env.UPB_APP_URL,
+      });
+      return new Response(method === "HEAD" ? null : html, {
+        status: 404,
+        headers: htmlSecurityHeaders(csp, "no-store"),
+      });
+    }
+
+    const html = renderTokenDetailHtml({
+      token,
       updatedAt: snapshot.updatedAt,
       nonce,
       upbAppUrl: env.UPB_APP_URL,
     });
 
-    const headers = {
-      "content-type": "text/html; charset=utf-8",
-      "content-security-policy": buildShowcaseCsp(nonce),
-      "cache-control": "public, max-age=60, stale-while-revalidate=300",
-      "x-content-type-options": "nosniff",
-      "x-frame-options": "DENY",
-      "referrer-policy": "no-referrer",
-      "permissions-policy": "camera=(), microphone=(), geolocation=()",
-    };
-
     return new Response(method === "HEAD" ? null : html, {
       status: 200,
-      headers,
+      headers: htmlSecurityHeaders(
+        csp,
+        "public, max-age=60, stale-while-revalidate=300",
+      ),
     });
   }
 
-  // 2. Minimal health check: GET /health (no tokens, mints, or secrets leaked)
+  // 3. Minimal health check: GET /health (no tokens, mints, or secrets leaked)
   if (pathname === "/health" && (method === "GET" || method === "HEAD")) {
-    const snapshot = await getPrivateRegistry(env.OVERRIDES_KV);
+    const snapshot = await getPrivateRegistry(env, registryOptions);
     return new Response(
       method === "HEAD"
         ? null
         : JSON.stringify({
             ok: true,
-            count: snapshot.verifiedMints.length,
+            count: snapshot.verifiedCount,
+            totalCount: snapshot.totalCount,
+            sourcesActive: snapshot.sourcesActive,
           }),
       {
         status: 200,
@@ -123,7 +236,7 @@ export async function handleRequest(
     );
   }
 
-  // 3. Strictly private token registry endpoint: GET /private/v1/tokens
+  // 4. Strictly private token registry endpoint: GET /private/v1/tokens
   if (pathname === "/private/v1/tokens" && method === "GET") {
     const authorized = await verifyBearerSecret(
       request,
@@ -133,11 +246,11 @@ export async function handleRequest(
       return opaqueNotFound();
     }
 
-    const snapshot = await getPrivateRegistry(env.OVERRIDES_KV);
+    const snapshot = await getPrivateRegistry(env, registryOptions);
     return jsonResponse(snapshot, 200);
   }
 
-  // 4. Strictly private admin override endpoints: /private/v1/overrides[/:mint]
+  // 5. Strictly private admin override endpoints: /private/v1/overrides[/:mint]
   if (
     pathname === "/private/v1/overrides" ||
     pathname.startsWith("/private/v1/overrides/")
@@ -213,13 +326,13 @@ export async function handleRequest(
     return opaqueNotFound();
   }
 
-  // 5. All other routes (including any public JSON paths) return opaque 404
+  // 6. All other routes (including any public JSON paths) return opaque 404
   return opaqueNotFound();
 }
 
 /**
  * Cloudflare Worker entrypoint serving:
- * - Public SSR showcase on GET /
+ * - Public SSR directory on GET / and dedicated asset detail on GET /token/:mint
  * - Private Bearer-authenticated HTTP API on /private/v1/*
  * - Direct Worker RPC via Service Binding (`getPrivateRegistry()`)
  */
@@ -248,8 +361,8 @@ export class PennysiaTokensWorker extends WorkerEntrypoint<WorkerEnv> {
   /**
    * Service Binding RPC method for trusted Pennysia Workers (zero internet hop).
    */
-  async getPrivateRegistry(): Promise<PrivateRegistryResponse> {
-    return getPrivateRegistry(this.env.OVERRIDES_KV);
+  async getPrivateRegistry(): Promise<PennysiaPrivateRegistryPayload> {
+    return getPrivateRegistry(this.env);
   }
 }
 

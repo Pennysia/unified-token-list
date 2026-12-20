@@ -1,49 +1,77 @@
 import {
   CURATED_LIST_SPECS,
   isSafeHttpsUrl,
+  type PennysiaPrivateRegistryPayload,
   type RegistryToken,
   resolveUpbAppUrl,
 } from "./types.js";
+import {
+  buildStrictCsp,
+  escapeHtml,
+  formatChangePct,
+  formatCompactUsd,
+  formatListLabel,
+  formatPriceUsd,
+  formatSourceLabel,
+  formatUpdatedDate,
+  safeJsonForScript,
+  SHARED_THEME_CSS,
+  shortenMint,
+} from "./ui-shared.js";
+
+const PAGE_SIZE = 50;
 
 export interface ShowcaseRenderInput {
   tokens: readonly RegistryToken[];
+  sourcesActive?: readonly string[];
   updatedAt: number;
   nonce: string;
   upbAppUrl?: string;
+  snapshot?: PennysiaPrivateRegistryPayload;
 }
 
-export function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+export { escapeHtml };
+
+export function buildShowcaseCsp(nonce: string): string {
+  return buildStrictCsp(nonce);
 }
 
-function shortenMint(mint: string): string {
-  if (mint.length <= 12) return mint;
-  return `${mint.slice(0, 6)}...${mint.slice(-4)}`;
+interface CompactClientToken {
+  m: string; // mint
+  s: string; // symbol
+  n: string; // name
+  d: number | null; // decimals
+  p: string; // program
+  st: string; // status
+  l: string[]; // lists
+  sr: string[]; // sources
+  lg: string | null; // logoUrl
+  a: string; // advisory
+  pr: number | null; // priceUsd
+  c24: number | null; // change24hPct
+  mc: number | null; // marketCapUsd
+  v24: number | null; // volume24hUsd
+  rk: number | null; // marketCapRank
 }
 
-function formatUpdatedDate(updatedAt: number): string {
-  if (!Number.isFinite(updatedAt) || updatedAt <= 0) return "—";
-  return new Date(updatedAt).toISOString().slice(0, 10);
-}
-
-function formatSourceLabel(source: string): string {
-  switch (source) {
-    case "pennysia":
-      return "Pennysia";
-    case "kv-override":
-      return "Override";
-    case "jupiter-verified":
-      return "Jupiter";
-    case "tokens-xyz":
-      return "tokens.xyz";
-    default:
-      return source;
-  }
+function toCompactClientToken(token: RegistryToken): CompactClientToken {
+  return {
+    m: token.mint,
+    s: token.symbol,
+    n: token.name,
+    d: token.decimals,
+    p: token.program,
+    st: token.status,
+    l: token.lists,
+    sr: token.sources,
+    lg: token.logoUrl && isSafeHttpsUrl(token.logoUrl) ? token.logoUrl : null,
+    a: token.advisory,
+    pr: token.market.priceUsd,
+    c24: token.market.change24hPct,
+    mc: token.market.marketCapUsd,
+    v24: token.market.volume24hUsd,
+    rk: token.market.marketCapRank,
+  };
 }
 
 function buildLogoMarkup(token: RegistryToken): string {
@@ -61,31 +89,41 @@ function buildTokenRow(token: RegistryToken, tradeBaseUrl: string): string {
   const safeName = escapeHtml(token.name);
   const safeMint = escapeHtml(token.mint);
   const shortMint = escapeHtml(shortenMint(token.mint));
-  const searchIndex = escapeHtml(
-    `${token.symbol} ${token.name} ${token.mint} ${token.lists.join(" ")} ${token.program}`.toLowerCase(),
-  );
-  const listsAttr = escapeHtml(token.lists.join(","));
+  const detailHref = `/token/${encodeURIComponent(token.mint)}`;
   const tradeHref = escapeHtml(
     `${tradeBaseUrl}/t/${encodeURIComponent(token.symbol)}`,
   );
 
   const statusBadge =
     token.status === "verified"
-      ? `<span class="badge badge-verified" title="Verified by Pennysia"><svg class="icon-check" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M6.5 11.4 3.2 8.1l1.1-1.1 2.2 2.2 5.2-5.2 1.1 1.1-6.3 6.3Z"/></svg>Verified</span>`
-      : `<span class="badge badge-unverified">Unverified</span>`;
+      ? `<span class="badge badge-verified" title="Verified token"><svg class="icon-check" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M6.5 11.4 3.2 8.1l1.1-1.1 2.2 2.2 5.2-5.2 1.1 1.1-6.3 6.3Z"/></svg>Verified</span>`
+      : `<span class="badge badge-listed">Listed</span>`;
 
   const programBadge =
     token.program === "token-2022"
       ? `<span class="pill pill-program" title="SPL Token-2022 Program">Token-2022</span>`
-      : `<span class="pill pill-program pill-spl" title="SPL Token Program">SPL</span>`;
+      : "";
 
-  const listPills = token.lists
-    .map((listId) => {
-      const spec = CURATED_LIST_SPECS.find((s) => s.id === listId);
-      const label = spec ? spec.label : listId;
-      return `<span class="pill pill-list">${escapeHtml(label)}</span>`;
-    })
-    .join("");
+  const advisoryBadge =
+    token.advisory === "flagged"
+      ? `<span class="badge badge-warn" title="Operator advisory flagged">Flagged</span>`
+      : "";
+
+  const priceText = escapeHtml(formatPriceUsd(token.market.priceUsd));
+  const change24 = formatChangePct(token.market.change24hPct);
+  const mcapText = escapeHtml(formatCompactUsd(token.market.marketCapUsd));
+  const volText = escapeHtml(formatCompactUsd(token.market.volume24hUsd));
+  const decText = token.decimals !== null ? `${token.decimals} dec` : "—";
+
+  const listPills =
+    token.lists.length > 0
+      ? token.lists
+          .map(
+            (listId) =>
+              `<span class="pill pill-list">${escapeHtml(formatListLabel(listId))}</span>`,
+          )
+          .join("")
+      : `<span class="muted-dash">&mdash;</span>`;
 
   const sourcePills = token.sources
     .map(
@@ -94,61 +132,44 @@ function buildTokenRow(token: RegistryToken, tradeBaseUrl: string): string {
     )
     .join("");
 
-  const notesLine = token.notes
-    ? `<div class="token-notes">${escapeHtml(token.notes)}</div>`
-    : "";
-
-  return `<tr class="token-row" data-lists="${listsAttr}" data-search="${searchIndex}">
+  return `<tr class="token-row">
   <td class="col-asset">
     <div class="asset-cell">
-      ${buildLogoMarkup(token)}
+      <a class="asset-link-avatar" href="${detailHref}" tabindex="-1" aria-hidden="true">${buildLogoMarkup(token)}</a>
       <div class="asset-meta">
         <div class="asset-top">
-          <span class="asset-symbol">${safeSymbol}</span>
+          <a class="asset-link" href="${detailHref}"><span class="asset-symbol">${safeSymbol}</span></a>
           ${statusBadge}
           ${programBadge}
+          ${advisoryBadge}
         </div>
-        <div class="asset-name">${safeName}</div>
-        ${notesLine}
+        <a class="asset-name-link" href="${detailHref}">${safeName}</a>
       </div>
     </div>
   </td>
+  <td class="col-num">${priceText}</td>
+  <td class="col-num tone-${change24.tone}">${escapeHtml(change24.text)}</td>
+  <td class="col-num">${mcapText}</td>
+  <td class="col-num col-vol">${volText}</td>
+  <td class="col-lists"><div class="pill-group">${listPills}</div></td>
+  <td class="col-sources"><div class="pill-group">${sourcePills}</div></td>
   <td class="col-mint">
     <button type="button" class="mint-copy" data-copy-mint="${safeMint}" title="Copy mint address: ${safeMint}" aria-label="Copy ${safeSymbol} mint address">
       <code class="mint-code">${shortMint}</code>
       <span class="copy-label">Copy</span>
     </button>
-    <div class="mint-decimals">${token.decimals} dec</div>
-  </td>
-  <td class="col-lists">
-    <div class="pill-group">${listPills}</div>
-  </td>
-  <td class="col-provenance">
-    <div class="pill-group">${sourcePills}</div>
+    <div class="mint-decimals">${decText}</div>
   </td>
   <td class="col-action">
-    <a class="trade-link" href="${tradeHref}" target="_blank" rel="noopener noreferrer">Trade on Pennysia <span aria-hidden="true">&rarr;</span></a>
+    <a class="trade-link" href="${tradeHref}" target="_blank" rel="noopener noreferrer">Trade <span aria-hidden="true">&rarr;</span></a>
   </td>
 </tr>`;
 }
 
-export function buildShowcaseCsp(nonce: string): string {
-  return [
-    "default-src 'none'",
-    `script-src 'nonce-${nonce}'`,
-    `style-src 'nonce-${nonce}'`,
-    "img-src 'self' https: data:",
-    "font-src 'self'",
-    "connect-src 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
-    "frame-ancestors 'none'",
-    "object-src 'none'",
-  ].join("; ");
-}
-
 export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
-  const { tokens, updatedAt, nonce } = input;
+  const tokens = input.tokens;
+  const updatedAt = input.updatedAt;
+  const nonce = input.nonce;
   const tradeBaseUrl = resolveUpbAppUrl(input.upbAppUrl);
   const safeTradeBaseUrl = escapeHtml(tradeBaseUrl);
   const safeNonce = escapeHtml(nonce);
@@ -157,211 +178,81 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   for (const spec of CURATED_LIST_SPECS) {
     listCounts.set(spec.id, 0);
   }
+
   let verifiedCount = 0;
-  let token2022Count = 0;
+  const activeSourceSet = new Set<string>(input.sourcesActive ?? []);
 
   for (const token of tokens) {
     if (token.status === "verified") verifiedCount += 1;
-    if (token.program === "token-2022") token2022Count += 1;
     for (const listId of token.lists) {
       listCounts.set(listId, (listCounts.get(listId) ?? 0) + 1);
     }
+    if (!input.sourcesActive) {
+      for (const src of token.sources) activeSourceSet.add(src);
+    }
   }
 
+  const activeSourcesList = Array.from(activeSourceSet);
+  const activeSourcesSummary =
+    activeSourcesList.length > 0
+      ? activeSourcesList.map(formatSourceLabel).join(", ")
+      : "Pennysia";
+
+  const populatedListsCount = CURATED_LIST_SPECS.filter(
+    (spec) => (listCounts.get(spec.id) ?? 0) > 0,
+  ).length;
+
   const tabsHtml = [
-    `<button type="button" class="tab is-active" data-tab="all" aria-pressed="true">All <span class="tab-count">${tokens.length}</span></button>`,
+    `<button type="button" class="tab is-active" data-tab="all" aria-pressed="true">All <span class="tab-count">${tokens.length.toLocaleString("en-US")}</span></button>`,
     ...CURATED_LIST_SPECS.map((spec) => {
       const count = listCounts.get(spec.id) ?? 0;
-      return `<button type="button" class="tab" data-tab="${escapeHtml(spec.id)}" aria-pressed="false" title="${escapeHtml(spec.description)}">${escapeHtml(spec.label)} <span class="tab-count">${count}</span></button>`;
+      return `<button type="button" class="tab" data-tab="${escapeHtml(spec.id)}" aria-pressed="false" title="${escapeHtml(spec.description)}">${escapeHtml(spec.label)} <span class="tab-count">${count.toLocaleString("en-US")}</span></button>`;
     }),
   ].join("\n        ");
 
-  const rowsHtml = tokens
+  const initialTokens = tokens.slice(0, PAGE_SIZE);
+  const rowsHtml = initialTokens
     .map((token) => buildTokenRow(token, tradeBaseUrl))
     .join("\n");
 
+  const remainingInitial = Math.max(0, tokens.length - initialTokens.length);
   const updatedDate = escapeHtml(formatUpdatedDate(updatedAt));
+
+  const clientDataPayload = safeJsonForScript({
+    tradeBaseUrl,
+    pageSize: PAGE_SIZE,
+    listLabels: Object.fromEntries(
+      CURATED_LIST_SPECS.map((s) => [s.id, s.label]),
+    ),
+    tokens: tokens.map(toCompactClientToken),
+  });
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Pennysia Curated Token Registry</title>
-  <meta name="description" content="Canonical Solana mainnet tokens verified and curated by Pennysia." />
+  <title>Pennysia Token Directory — Solana Mainnet Asset Registry</title>
+  <meta name="description" content="Multi-source Solana mainnet token directory aggregating Pennysia Curated, Solana Foundation tokens.xyz, Jupiter Verified, and CoinGecko market intelligence." />
   <meta name="color-scheme" content="dark light" />
   <style nonce="${safeNonce}">
-    :root {
-      --bg: #08090c;
-      --bg-elevated: #0f1218;
-      --bg-hover: #151923;
-      --bg-subtle: #121620;
-      --border: #1e2430;
-      --border-strong: #2d3546;
-      --text: #eef1f6;
-      --text-secondary: #9aa4b6;
-      --text-muted: #697489;
-      --accent: #e5e9f2;
-      --accent-ink: #090b0f;
-      --verified-bg: rgba(16, 185, 129, 0.12);
-      --verified-border: rgba(16, 185, 129, 0.3);
-      --verified-text: #34d399;
-      --pill-bg: #141923;
-      --pill-border: #232b3a;
-      --pill-text: #b7c0d1;
-      --program-bg: rgba(99, 102, 241, 0.12);
-      --program-border: rgba(129, 140, 248, 0.28);
-      --program-text: #a5b4fc;
-      --radius: 10px;
-      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    }
-
-    @media (prefers-color-scheme: light) {
-      :root:not([data-theme="dark"]) {
-        --bg: #f7f8fa;
-        --bg-elevated: #ffffff;
-        --bg-hover: #f2f4f8;
-        --bg-subtle: #eef1f6;
-        --border: #e2e6ef;
-        --border-strong: #cbd2e0;
-        --text: #0f131a;
-        --text-secondary: #4e596c;
-        --text-muted: #768298;
-        --accent: #0f131a;
-        --accent-ink: #ffffff;
-        --verified-bg: rgba(5, 150, 105, 0.1);
-        --verified-border: rgba(5, 150, 105, 0.28);
-        --verified-text: #047857;
-        --pill-bg: #f1f3f8;
-        --pill-border: #dfe4ee;
-        --pill-text: #3e4758;
-        --program-bg: rgba(79, 70, 229, 0.08);
-        --program-border: rgba(79, 70, 229, 0.22);
-        --program-text: #4338ca;
-      }
-    }
-
-    :root[data-theme="light"] {
-      --bg: #f7f8fa;
-      --bg-elevated: #ffffff;
-      --bg-hover: #f2f4f8;
-      --bg-subtle: #eef1f6;
-      --border: #e2e6ef;
-      --border-strong: #cbd2e0;
-      --text: #0f131a;
-      --text-secondary: #4e596c;
-      --text-muted: #768298;
-      --accent: #0f131a;
-      --accent-ink: #ffffff;
-      --verified-bg: rgba(5, 150, 105, 0.1);
-      --verified-border: rgba(5, 150, 105, 0.28);
-      --verified-text: #047857;
-      --pill-bg: #f1f3f8;
-      --pill-border: #dfe4ee;
-      --pill-text: #3e4758;
-      --program-bg: rgba(79, 70, 229, 0.08);
-      --program-border: rgba(79, 70, 229, 0.22);
-      --program-text: #4338ca;
-    }
-
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; }
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font-sans);
-      font-size: 14px;
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .shell {
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 28px 20px 64px;
-    }
-
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding-bottom: 24px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-      color: var(--text);
-    }
-
-    .brand-mark {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      background: var(--accent);
-      color: var(--accent-ink);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: 15px;
-      letter-spacing: -0.04em;
-    }
-
-    .brand-title {
-      font-weight: 600;
-      font-size: 15px;
-      letter-spacing: -0.02em;
-    }
-
-    .brand-sub {
-      color: var(--text-muted);
-      font-size: 12px;
-      margin-left: 6px;
-    }
-
-    .topbar-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .btn-ghost {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 34px;
-      padding: 0 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text-secondary);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 500;
-      text-decoration: none;
-      cursor: pointer;
-      transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
-    }
-
-    .btn-ghost:hover {
-      border-color: var(--border-strong);
-      color: var(--text);
-      background: var(--bg-hover);
-    }
-
+${SHARED_THEME_CSS}
     .hero {
       display: flex;
       flex-wrap: wrap;
       align-items: flex-end;
       justify-content: space-between;
       gap: 20px;
-      padding: 28px 0 22px;
+      padding: 26px 0 22px;
+    }
+
+    .hero-eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--verified-text);
+      margin-bottom: 6px;
     }
 
     .hero h1 {
@@ -375,36 +266,46 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     .hero p {
       margin: 0;
       color: var(--text-secondary);
-      max-width: 600px;
+      max-width: 620px;
       font-size: 14px;
     }
 
-    .stats {
-      display: flex;
-      flex-wrap: wrap;
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(112px, 1fr));
       gap: 10px;
     }
 
-    .stat {
+    .kpi {
       background: var(--bg-elevated);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 10px 14px;
-      min-width: 112px;
+      padding: 11px 14px;
     }
 
-    .stat-label {
+    .kpi-label {
       font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--text-muted);
     }
 
-    .stat-value {
-      font-size: 16px;
-      font-weight: 600;
+    .kpi-value {
+      font-size: 18px;
+      font-weight: 650;
       font-variant-numeric: tabular-nums;
       margin-top: 2px;
+      letter-spacing: -0.02em;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 150px;
     }
 
     .controls {
@@ -414,18 +315,17 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       margin-bottom: 16px;
     }
 
-    .search-row {
+    .toolbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
 
     .search-wrap {
-      position: relative;
-      flex: 1 1 320px;
-      max-width: 460px;
+      flex: 1 1 280px;
+      max-width: 440px;
     }
 
     .search-input {
@@ -444,6 +344,62 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
 
     .search-input::placeholder { color: var(--text-muted); }
     .search-input:focus { border-color: var(--border-strong); }
+
+    .toolbar-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--bg-elevated);
+      padding: 2px;
+    }
+
+    .seg-btn {
+      height: 32px;
+      padding: 0 12px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .seg-btn:hover { color: var(--text); }
+
+    .seg-btn.is-active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .sort-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-muted);
+      font-size: 12.5px;
+    }
+
+    .sort-select {
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
 
     .result-meta {
       color: var(--text-muted);
@@ -515,9 +471,15 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--text-muted);
-      padding: 12px 16px;
+      padding: 12px 14px;
       border-bottom: 1px solid var(--border);
       background: var(--bg-subtle);
+      white-space: nowrap;
+    }
+
+    thead th.col-num, td.col-num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
 
@@ -530,33 +492,38 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     tbody tr:hover { background: var(--bg-hover); }
 
     td {
-      padding: 13px 16px;
+      padding: 12px 14px;
       vertical-align: middle;
     }
 
     .asset-cell {
       display: flex;
       align-items: center;
-      gap: 12px;
-      min-width: 220px;
+      gap: 11px;
+      min-width: 210px;
+    }
+
+    .asset-link-avatar {
+      text-decoration: none;
+      display: inline-flex;
     }
 
     .token-avatar {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       border-radius: 999px;
       background: var(--bg-subtle);
       border: 1px solid var(--border);
       overflow: hidden;
-      flex: 0 0 34px;
+      flex: 0 0 32px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
     }
 
     .token-logo {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       object-fit: cover;
       display: block;
     }
@@ -574,123 +541,42 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px;
-    }
-
-    .asset-symbol {
-      font-weight: 650;
-      font-size: 14px;
-      letter-spacing: -0.01em;
-    }
-
-    .asset-name {
-      color: var(--text-secondary);
-      font-size: 12.5px;
-      margin-top: 1px;
-    }
-
-    .token-notes {
-      color: var(--text-muted);
-      font-size: 11.5px;
-      margin-top: 2px;
-    }
-
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      height: 20px;
-      padding: 0 7px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      border: 1px solid transparent;
-    }
-
-    .badge-verified {
-      background: var(--verified-bg);
-      border-color: var(--verified-border);
-      color: var(--verified-text);
-    }
-
-    .badge-unverified {
-      background: var(--pill-bg);
-      border-color: var(--pill-border);
-      color: var(--text-muted);
-    }
-
-    .icon-check { display: block; }
-
-    .pill-group {
-      display: flex;
-      flex-wrap: wrap;
       gap: 5px;
     }
 
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      height: 21px;
-      padding: 0 8px;
-      border-radius: 6px;
-      border: 1px solid var(--pill-border);
-      background: var(--pill-bg);
-      color: var(--pill-text);
-      font-size: 11.5px;
-      font-weight: 500;
-      white-space: nowrap;
-    }
-
-    .pill-program {
-      background: var(--program-bg);
-      border-color: var(--program-border);
-      color: var(--program-text);
-      height: 20px;
-      font-size: 10.5px;
-    }
-
-    .pill-spl {
-      background: var(--pill-bg);
-      border-color: var(--pill-border);
-      color: var(--text-muted);
-    }
-
-    .mint-copy {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 8px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--bg-subtle);
+    .asset-link {
       color: var(--text);
-      font-family: var(--font-mono);
+      text-decoration: none;
+    }
+
+    .asset-link:hover .asset-symbol { text-decoration: underline; }
+
+    .asset-symbol {
+      font-weight: 650;
+      font-size: 13.5px;
+      letter-spacing: -0.01em;
+    }
+
+    .asset-name-link {
+      display: block;
+      color: var(--text-secondary);
       font-size: 12px;
-      cursor: pointer;
-      transition: border-color 120ms ease, background-color 120ms ease;
+      margin-top: 1px;
+      text-decoration: none;
+      max-width: 220px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .mint-copy:hover {
-      border-color: var(--border-strong);
-      background: var(--bg-hover);
-    }
+    .asset-name-link:hover { color: var(--text); }
 
-    .mint-copy.is-copied {
-      border-color: var(--verified-border);
-      color: var(--verified-text);
-    }
-
-    .copy-label {
-      font-family: var(--font-sans);
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .mint-copy.is-copied .copy-label { color: var(--verified-text); }
+    .icon-check { display: block; }
+    .muted-dash { color: var(--text-muted); }
 
     .mint-decimals {
-      margin-top: 4px;
-      font-size: 11px;
+      margin-top: 3px;
+      font-size: 10.5px;
       color: var(--text-muted);
       font-variant-numeric: tabular-nums;
       padding-left: 2px;
@@ -704,14 +590,14 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     .trade-link {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      height: 32px;
-      padding: 0 12px;
-      border-radius: 8px;
+      gap: 4px;
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 7px;
       border: 1px solid var(--border-strong);
       background: var(--bg-subtle);
       color: var(--text);
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 550;
       text-decoration: none;
       transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
@@ -729,28 +615,42 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       color: var(--text-secondary);
     }
 
-    .footer {
-      margin-top: 24px;
-      padding-top: 18px;
-      border-top: 1px solid var(--border);
+    .pager {
       display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 12px;
-      color: var(--text-muted);
-      font-size: 12px;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-subtle);
     }
 
-    .footer a {
-      color: var(--text-secondary);
-      text-decoration: none;
+    .show-more-btn {
+      height: 36px;
+      padding: 0 18px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 550;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease;
     }
 
-    .footer a:hover { text-decoration: underline; }
+    .show-more-btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--text-muted);
+    }
+
+    @media (max-width: 980px) {
+      .kpis { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+      .col-sources, .col-vol { display: none; }
+    }
 
     @media (max-width: 720px) {
-      .col-provenance { display: none; }
-      td, thead th { padding: 11px 12px; }
+      .col-lists { display: none; }
+      td, thead th { padding: 10px 10px; }
     }
   </style>
 </head>
@@ -761,7 +661,7 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
         <span class="brand-mark" aria-hidden="true">P</span>
         <span>
           <span class="brand-title">Pennysia Tokens</span>
-          <span class="brand-sub">Solana Mainnet Registry</span>
+          <span class="brand-sub">Solana Asset Directory</span>
         </span>
       </a>
       <div class="topbar-actions">
@@ -772,27 +672,36 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
 
     <section class="hero">
       <div>
+        <div class="hero-eyebrow">Solana Mainnet Registry &middot; Updated ${updatedDate}</div>
         <h1>Curated Solana Token Registry</h1>
-        <p>Canonical Solana mainnet mints reviewed and verified for Pennysia Prime Broker routing. Read-only public showcase.</p>
+        <p>Multi-source asset directory aggregating Pennysia Curated, Solana Foundation tokens.xyz, Jupiter Verified, and live CoinGecko market intelligence.</p>
       </div>
-      <div class="stats">
-        <div class="stat">
-          <div class="stat-label">Verified</div>
-          <div class="stat-value">${verifiedCount}</div>
+      <div class="kpis" aria-label="Registry summary">
+        <div class="kpi">
+          <div class="kpi-label">Total Tokens</div>
+          <div class="kpi-value">${tokens.length.toLocaleString("en-US")}</div>
+          <div class="kpi-sub">Active mints</div>
         </div>
-        <div class="stat">
-          <div class="stat-label">Token-2022</div>
-          <div class="stat-value">${token2022Count}</div>
+        <div class="kpi">
+          <div class="kpi-label">Verified</div>
+          <div class="kpi-value">${verifiedCount.toLocaleString("en-US")}</div>
+          <div class="kpi-sub">Attested assets</div>
         </div>
-        <div class="stat">
-          <div class="stat-label">Updated</div>
-          <div class="stat-value">${updatedDate}</div>
+        <div class="kpi">
+          <div class="kpi-label">Curated Lists</div>
+          <div class="kpi-value">${populatedListsCount}</div>
+          <div class="kpi-sub">Asset categories</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Active Sources</div>
+          <div class="kpi-value">${Math.max(1, activeSourcesList.length)}</div>
+          <div class="kpi-sub" title="${escapeHtml(activeSourcesSummary)}">${escapeHtml(activeSourcesSummary)}</div>
         </div>
       </div>
     </section>
 
-    <section class="controls" aria-label="Filter tokens">
-      <div class="search-row">
+    <section class="controls" aria-label="Filter and sort tokens">
+      <div class="toolbar">
         <div class="search-wrap">
           <input
             id="token-search"
@@ -801,10 +710,26 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
             placeholder="Search symbol, name, or Solana mint address..."
             autocomplete="off"
             spellcheck="false"
-            aria-label="Search curated tokens"
+            aria-label="Search tokens"
           />
         </div>
-        <div class="result-meta" id="result-count">Showing ${tokens.length} of ${tokens.length} tokens</div>
+        <div class="toolbar-right">
+          <div class="segmented" role="group" aria-label="Verification status filter">
+            <button type="button" class="seg-btn is-active" data-status-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="seg-btn" data-status-filter="verified" aria-pressed="false">Verified</button>
+          </div>
+          <label class="sort-wrap" for="token-sort">
+            <span>Sort</span>
+            <select id="token-sort" class="sort-select" aria-label="Sort tokens">
+              <option value="mcap">Market Cap</option>
+              <option value="vol24h">24h Volume</option>
+              <option value="chg24h">24h Change</option>
+              <option value="rank">Rank</option>
+              <option value="symbol">Symbol</option>
+            </select>
+          </label>
+          <div class="result-meta" id="result-count">Showing ${initialTokens.length.toLocaleString("en-US")} of ${tokens.length.toLocaleString("en-US")} tokens</div>
+        </div>
       </div>
       <div class="tabs" role="group" aria-label="Token categories">
         ${tabsHtml}
@@ -817,9 +742,13 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
           <thead>
             <tr>
               <th>Asset</th>
+              <th class="col-num">Price</th>
+              <th class="col-num">24h</th>
+              <th class="col-num">Market Cap</th>
+              <th class="col-num col-vol">24h Vol</th>
+              <th class="col-lists">Lists</th>
+              <th class="col-sources">Sources</th>
               <th>Mint</th>
-              <th>Categories</th>
-              <th class="col-provenance">Provenance</th>
               <th class="col-action">Trade</th>
             </tr>
           </thead>
@@ -828,43 +757,281 @@ ${rowsHtml}
           </tbody>
         </table>
       </div>
-      <div class="empty-state" id="empty-state" hidden>No curated tokens match your filter.</div>
+      <div class="empty-state" id="empty-state" ${tokens.length > 0 ? "hidden" : ""}>No tokens match your filter.</div>
+      <div class="pager" id="pager" ${remainingInitial > 0 ? "" : "hidden"}>
+        <button type="button" class="show-more-btn" id="show-more-btn">Show more (${remainingInitial.toLocaleString("en-US")} remaining)</button>
+      </div>
     </main>
 
     <footer class="footer">
       <div>Curated by Pennysia. Always verify mint addresses before signing on-chain transactions.</div>
-      <div>Token artwork referenced via CoinGecko where available. <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">upb.pennysia.com</a></div>
+      <div>Market data and token artwork provided by CoinGecko where available. <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">upb.pennysia.com</a></div>
     </footer>
   </div>
 
+  <script type="application/json" id="directory-data" nonce="${safeNonce}">${clientDataPayload}</script>
   <script nonce="${safeNonce}">
     (() => {
+      const dataEl = document.getElementById("directory-data");
+      const payload = dataEl && dataEl.textContent ? JSON.parse(dataEl.textContent) : null;
+      const allTokens = payload && Array.isArray(payload.tokens) ? payload.tokens : [];
+      const listLabels = (payload && payload.listLabels) || {};
+      const tradeBaseUrl = (payload && payload.tradeBaseUrl) || "https://upb.pennysia.com";
+      const pageSize = (payload && payload.pageSize) || 50;
+
+      const tbody = document.getElementById("token-tbody");
       const searchInput = document.getElementById("token-search");
+      const sortSelect = document.getElementById("token-sort");
       const tabs = Array.from(document.querySelectorAll("[data-tab]"));
-      const rows = Array.from(document.querySelectorAll(".token-row"));
+      const statusBtns = Array.from(document.querySelectorAll("[data-status-filter]"));
       const resultCount = document.getElementById("result-count");
       const emptyState = document.getElementById("empty-state");
+      const pager = document.getElementById("pager");
+      const showMoreBtn = document.getElementById("show-more-btn");
       const themeToggle = document.getElementById("theme-toggle");
-      let activeTab = "all";
 
-      function applyFilters() {
-        const query = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
-        let visible = 0;
-        for (const row of rows) {
-          const lists = (row.getAttribute("data-lists") || "").split(",");
-          const haystack = row.getAttribute("data-search") || "";
-          const matchesTab = activeTab === "all" || lists.includes(activeTab);
-          const matchesQuery = query.length === 0 || haystack.includes(query);
-          const show = matchesTab && matchesQuery;
-          row.hidden = !show;
-          if (show) visible += 1;
+      let activeTab = "all";
+      let statusFilter = "all";
+      let sortBy = "mcap";
+      let visibleLimit = pageSize;
+      let filteredTokens = allTokens.slice();
+
+      const SOURCE_LABELS = {
+        pennysia: "Pennysia",
+        "tokens.xyz": "tokens.xyz",
+        jupiter: "Jupiter",
+        coingecko: "CoinGecko",
+        "kv-override": "Override",
+      };
+
+      function fmtPrice(v) {
+        if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
+        if (v === 0) return "$0.00";
+        const a = Math.abs(v);
+        if (a >= 1000) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+        if (a >= 0.01) return "$" + v.toFixed(4);
+        if (a >= 0.0001) return "$" + v.toFixed(6);
+        return "$" + v.toPrecision(3);
+      }
+
+      function fmtPct(v) {
+        if (typeof v !== "number" || !Number.isFinite(v)) return { text: "\u2014", tone: "flat" };
+        const s = Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2);
+        if (v > 0) return { text: "+" + s + "%", tone: "pos" };
+        if (v < 0) return { text: s + "%", tone: "neg" };
+        return { text: "0.00%", tone: "flat" };
+      }
+
+      function fmtCompactUsd(v) {
+        if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
+        const a = Math.abs(v);
+        const sign = v < 0 ? "-" : "";
+        if (a >= 1e12) return sign + "$" + (a / 1e12).toFixed(2) + "T";
+        if (a >= 1e9) return sign + "$" + (a / 1e9).toFixed(2) + "B";
+        if (a >= 1e6) return sign + "$" + (a / 1e6).toFixed(2) + "M";
+        if (a >= 1e3) return sign + "$" + (a / 1e3).toFixed(1) + "K";
+        return sign + "$" + a.toFixed(a < 10 ? 2 : 0);
+      }
+
+      function shortMint(m) {
+        return m.length <= 12 ? m : m.slice(0, 6) + "..." + m.slice(-4);
+      }
+
+      function cmpDesc(a, b) {
+        const aOk = typeof a === "number" && Number.isFinite(a);
+        const bOk = typeof b === "number" && Number.isFinite(b);
+        if (aOk && bOk) return b - a;
+        if (aOk) return -1;
+        if (bOk) return 1;
+        return 0;
+      }
+
+      function cmpAsc(a, b) {
+        const aOk = typeof a === "number" && Number.isFinite(a);
+        const bOk = typeof b === "number" && Number.isFinite(b);
+        if (aOk && bOk) return a - b;
+        if (aOk) return -1;
+        if (bOk) return 1;
+        return 0;
+      }
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+
+      function buildRowNode(t) {
+        const tr = el("tr", "token-row");
+        const detailHref = "/token/" + encodeURIComponent(t.m);
+
+        // Asset cell
+        const tdAsset = el("td", "col-asset");
+        const cell = el("div", "asset-cell");
+        const avatarLink = el("a", "asset-link-avatar");
+        avatarLink.href = detailHref;
+        avatarLink.tabIndex = -1;
+        avatarLink.setAttribute("aria-hidden", "true");
+
+        const avatar = el("span", "token-avatar");
+        const monogram = el("span", "token-monogram", t.s.slice(0, 2).toUpperCase());
+        if (t.lg) {
+          const img = el("img", "token-logo");
+          img.src = t.lg;
+          img.alt = t.s + " icon";
+          img.width = 32;
+          img.height = 32;
+          img.loading = "lazy";
+          img.decoding = "async";
+          img.referrerPolicy = "no-referrer";
+          monogram.hidden = true;
+          img.addEventListener("error", () => {
+            img.hidden = true;
+            monogram.hidden = false;
+          });
+          avatar.appendChild(img);
         }
+        avatar.appendChild(monogram);
+        avatarLink.appendChild(avatar);
+        cell.appendChild(avatarLink);
+
+        const meta = el("div", "asset-meta");
+        const top = el("div", "asset-top");
+        const symLink = el("a", "asset-link");
+        symLink.href = detailHref;
+        symLink.appendChild(el("span", "asset-symbol", t.s));
+        top.appendChild(symLink);
+
+        if (t.st === "verified") {
+          top.appendChild(el("span", "badge badge-verified", "Verified"));
+        } else {
+          top.appendChild(el("span", "badge badge-listed", "Listed"));
+        }
+        if (t.p === "token-2022") {
+          top.appendChild(el("span", "pill pill-program", "Token-2022"));
+        }
+        if (t.a === "flagged") {
+          top.appendChild(el("span", "badge badge-warn", "Flagged"));
+        }
+        meta.appendChild(top);
+
+        const nameLink = el("a", "asset-name-link", t.n);
+        nameLink.href = detailHref;
+        meta.appendChild(nameLink);
+        cell.appendChild(meta);
+        tdAsset.appendChild(cell);
+        tr.appendChild(tdAsset);
+
+        // Price, 24h, Market Cap, 24h Vol
+        tr.appendChild(el("td", "col-num", fmtPrice(t.pr)));
+        const ch = fmtPct(t.c24);
+        tr.appendChild(el("td", "col-num tone-" + ch.tone, ch.text));
+        tr.appendChild(el("td", "col-num", fmtCompactUsd(t.mc)));
+        tr.appendChild(el("td", "col-num col-vol", fmtCompactUsd(t.v24)));
+
+        // Lists
+        const tdLists = el("td", "col-lists");
+        const listGroup = el("div", "pill-group");
+        if (t.l.length > 0) {
+          for (const lid of t.l) {
+            listGroup.appendChild(el("span", "pill pill-list", listLabels[lid] || lid));
+          }
+        } else {
+          listGroup.appendChild(el("span", "muted-dash", "\u2014"));
+        }
+        tdLists.appendChild(listGroup);
+        tr.appendChild(tdLists);
+
+        // Sources
+        const tdSources = el("td", "col-sources");
+        const srcGroup = el("div", "pill-group");
+        for (const src of t.sr) {
+          srcGroup.appendChild(el("span", "pill pill-source", SOURCE_LABELS[src] || src));
+        }
+        tdSources.appendChild(srcGroup);
+        tr.appendChild(tdSources);
+
+        // Mint
+        const tdMint = el("td", "col-mint");
+        const copyBtn = el("button", "mint-copy");
+        copyBtn.type = "button";
+        copyBtn.setAttribute("data-copy-mint", t.m);
+        copyBtn.title = "Copy mint address: " + t.m;
+        copyBtn.setAttribute("aria-label", "Copy " + t.s + " mint address");
+        copyBtn.appendChild(el("code", "mint-code", shortMint(t.m)));
+        copyBtn.appendChild(el("span", "copy-label", "Copy"));
+        tdMint.appendChild(copyBtn);
+        tdMint.appendChild(el("div", "mint-decimals", typeof t.d === "number" ? t.d + " dec" : "\u2014"));
+        tr.appendChild(tdMint);
+
+        // Trade action
+        const tdAct = el("td", "col-action");
+        const trade = el("a", "trade-link", "Trade \u2192");
+        trade.href = tradeBaseUrl + "/t/" + encodeURIComponent(t.s);
+        trade.target = "_blank";
+        trade.rel = "noopener noreferrer";
+        tdAct.appendChild(trade);
+        tr.appendChild(tdAct);
+
+        return tr;
+      }
+
+      function renderRows() {
+        if (!tbody) return;
+        const slice = filteredTokens.slice(0, visibleLimit);
+        const frag = document.createDocumentFragment();
+        for (const token of slice) {
+          frag.appendChild(buildRowNode(token));
+        }
+        tbody.replaceChildren(frag);
+
         if (resultCount) {
-          resultCount.textContent = "Showing " + visible + " of " + rows.length + " tokens";
+          resultCount.textContent =
+            "Showing " + slice.length.toLocaleString("en-US") + " of " + filteredTokens.length.toLocaleString("en-US") + " tokens";
         }
         if (emptyState) {
-          emptyState.hidden = visible > 0;
+          emptyState.hidden = filteredTokens.length > 0;
         }
+        const remaining = Math.max(0, filteredTokens.length - slice.length);
+        if (pager) {
+          pager.hidden = remaining === 0;
+        }
+        if (showMoreBtn && remaining > 0) {
+          showMoreBtn.textContent = "Show more (" + remaining.toLocaleString("en-US") + " remaining)";
+        }
+      }
+
+      function recompute(resetPage) {
+        if (resetPage) visibleLimit = pageSize;
+        const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
+
+        filteredTokens = allTokens.filter((t) => {
+          if (statusFilter === "verified" && t.st !== "verified") return false;
+          if (activeTab !== "all" && !t.l.includes(activeTab)) return false;
+          if (q.length > 0) {
+            return (
+              t.s.toLowerCase().includes(q) ||
+              t.n.toLowerCase().includes(q) ||
+              t.m.toLowerCase().includes(q)
+            );
+          }
+          return true;
+        });
+
+        if (sortBy === "vol24h") {
+          filteredTokens.sort((a, b) => cmpDesc(a.v24, b.v24) || cmpDesc(a.mc, b.mc));
+        } else if (sortBy === "chg24h") {
+          filteredTokens.sort((a, b) => cmpDesc(a.c24, b.c24) || cmpDesc(a.mc, b.mc));
+        } else if (sortBy === "rank") {
+          filteredTokens.sort((a, b) => cmpAsc(a.rk, b.rk) || cmpDesc(a.mc, b.mc));
+        } else if (sortBy === "symbol") {
+          filteredTokens.sort((a, b) => a.s.localeCompare(b.s, "en", { sensitivity: "base" }));
+        }
+        // "mcap" preserves canonical server-sorted Pennysia-verified / marketCapUsd order
+
+        renderRows();
       }
 
       for (const tab of tabs) {
@@ -875,12 +1042,38 @@ ${rowsHtml}
             t.classList.toggle("is-active", active);
             t.setAttribute("aria-pressed", active ? "true" : "false");
           }
-          applyFilters();
+          recompute(true);
+        });
+      }
+
+      for (const btn of statusBtns) {
+        btn.addEventListener("click", () => {
+          statusFilter = btn.getAttribute("data-status-filter") || "all";
+          for (const b of statusBtns) {
+            const active = b === btn;
+            b.classList.toggle("is-active", active);
+            b.setAttribute("aria-pressed", active ? "true" : "false");
+          }
+          recompute(true);
+        });
+      }
+
+      if (sortSelect) {
+        sortSelect.addEventListener("change", () => {
+          sortBy = sortSelect.value || "mcap";
+          recompute(true);
         });
       }
 
       if (searchInput) {
-        searchInput.addEventListener("input", applyFilters);
+        searchInput.addEventListener("input", () => recompute(true));
+      }
+
+      if (showMoreBtn) {
+        showMoreBtn.addEventListener("click", () => {
+          visibleLimit += pageSize;
+          renderRows();
+        });
       }
 
       document.addEventListener("click", (event) => {
@@ -902,8 +1095,8 @@ ${rowsHtml}
         }
       });
 
-      const avatars = document.querySelectorAll("[data-avatar] img");
-      for (const img of avatars) {
+      const initialAvatars = document.querySelectorAll("[data-avatar] img");
+      for (const img of initialAvatars) {
         img.addEventListener("error", () => {
           img.hidden = true;
           const fallback = img.nextElementSibling;

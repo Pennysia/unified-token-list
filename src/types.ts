@@ -1,8 +1,16 @@
 export const TOKEN_PROGRAMS = ["spl-token", "token-2022"] as const;
 export type TokenProgram = (typeof TOKEN_PROGRAMS)[number];
 
-export const TOKEN_STATUSES = ["verified", "unverified", "blocked"] as const;
+export const TOKEN_STATUSES = [
+  "verified",
+  "listed",
+  "unverified",
+  "blocked",
+] as const;
 export type TokenStatus = (typeof TOKEN_STATUSES)[number];
+
+export const TOKEN_ADVISORIES = ["none", "flagged"] as const;
+export type TokenAdvisory = (typeof TOKEN_ADVISORIES)[number];
 
 export const CURATED_LIST_SPECS = [
   {
@@ -17,7 +25,7 @@ export const CURATED_LIST_SPECS = [
   },
   {
     id: "lsts",
-    label: "Liquid Staking",
+    label: "LSTs",
     description: "Liquid staked SOL tokens",
   },
   {
@@ -26,24 +34,19 @@ export const CURATED_LIST_SPECS = [
     description: "Solana DEX, lending, oracle, and infrastructure protocols",
   },
   {
-    id: "perps",
-    label: "Perps",
-    description: "Perpetual futures ecosystem assets and LP tokens",
-  },
-  {
-    id: "memes",
-    label: "Memes",
-    description: "High-liquidity Solana community tokens",
-  },
-  {
     id: "rwas",
     label: "RWAs",
     description: "Tokenized real-world assets and commodities",
   },
   {
     id: "stocks",
-    label: "Equities",
-    description: "Tokenized public equities on Solana",
+    label: "Stocks",
+    description: "Tokenized public equities, ETFs, and pre-IPO assets on Solana",
+  },
+  {
+    id: "memes",
+    label: "Memes",
+    description: "High-liquidity Solana community tokens",
   },
   {
     id: "ai",
@@ -54,6 +57,11 @@ export const CURATED_LIST_SPECS = [
     id: "depin",
     label: "DePIN",
     description: "Decentralized physical infrastructure networks",
+  },
+  {
+    id: "perps",
+    label: "Perps",
+    description: "Perpetual futures ecosystem assets and LP tokens",
   },
 ] as const;
 
@@ -83,11 +91,33 @@ export interface CuratedSeedToken {
   updatedAt: number;
 }
 
+export interface TokenRisk {
+  mintAuthorityRevoked: boolean | null;
+  freezeAuthorityRevoked: boolean | null;
+  organicScore: number | null;
+}
+
+export interface TokenMarket {
+  priceUsd: number | null;
+  change1hPct: number | null;
+  change24hPct: number | null;
+  change7dPct: number | null;
+  marketCapUsd: number | null;
+  fdvUsd: number | null;
+  marketCapRank: number | null;
+  volume24hUsd: number | null;
+  circulatingSupply: number | null;
+  totalSupply: number | null;
+  maxSupply: number | null;
+  liquidityUsd: number | null;
+  holders: number | null;
+}
+
 export interface RegistryToken {
   mint: string;
   symbol: string;
   name: string;
-  decimals: number;
+  decimals: number | null;
   program: TokenProgram;
   status: TokenStatus;
   lists: CuratedListId[];
@@ -96,14 +126,30 @@ export interface RegistryToken {
   coingeckoId: string | null;
   website: string | null;
   notes: string | null;
+  advisory: TokenAdvisory;
+  risk: TokenRisk;
+  market: TokenMarket;
 }
 
-export interface PrivateRegistryResponse {
+export interface RegistryListInfo {
+  id: CuratedListId;
+  label: string;
+  description: string;
+  count: number;
+}
+
+export interface PennysiaPrivateRegistryPayload {
   updatedAt: number;
+  totalCount: number;
+  verifiedCount: number;
+  sourcesActive: string[];
+  lists: RegistryListInfo[];
   tokens: RegistryToken[];
   verifiedMints: string[];
   blockedMints: string[];
 }
+
+export type PrivateRegistryResponse = PennysiaPrivateRegistryPayload;
 
 export interface TokenOverride {
   mint: string;
@@ -125,6 +171,9 @@ export interface WorkerEnv {
   ADMIN_TOKEN?: string;
   UPB_APP_URL?: string;
   TOKENS_XYZ_API_KEY?: string;
+  JUPITER_API_KEY?: string;
+  COINGECKO_API_KEY?: string;
+  COINGECKO_PLAN?: string;
   OVERRIDES_KV?: KVNamespace;
 }
 
@@ -133,6 +182,9 @@ export type ValidationResult<T> =
   | { ok: false; errors: string[] };
 
 export const DEFAULT_UPB_APP_URL = "https://upb.pennysia.com";
+export const SOL_NATIVE_MINT = "So11111111111111111111111111111111111111112";
+export const TOKEN_2022_PROGRAM_ID =
+  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
 const BASE58_ALPHABET =
   "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -258,6 +310,32 @@ export function resolveUpbAppUrl(raw?: string): string {
   return DEFAULT_UPB_APP_URL;
 }
 
+export function emptyTokenRisk(): TokenRisk {
+  return {
+    mintAuthorityRevoked: null,
+    freezeAuthorityRevoked: null,
+    organicScore: null,
+  };
+}
+
+export function emptyTokenMarket(): TokenMarket {
+  return {
+    priceUsd: null,
+    change1hPct: null,
+    change24hPct: null,
+    change7dPct: null,
+    marketCapUsd: null,
+    fdvUsd: null,
+    marketCapRank: null,
+    volume24hUsd: null,
+    circulatingSupply: null,
+    totalSupply: null,
+    maxSupply: null,
+    liquidityUsd: null,
+    holders: null,
+  };
+}
+
 function validateLists(
   raw: unknown,
   prefix: string,
@@ -306,8 +384,14 @@ function validateNullableString(
   errors: string[],
 ): string | null {
   if (raw === null) return null;
-  if (typeof raw !== "string" || raw.trim().length === 0 || raw.length > maxLen) {
-    errors.push(`${prefix}${field} must be null or a non-empty string (max ${maxLen} chars)`);
+  if (
+    typeof raw !== "string" ||
+    raw.trim().length === 0 ||
+    raw.length > maxLen
+  ) {
+    errors.push(
+      `${prefix}${field} must be null or a non-empty string (max ${maxLen} chars)`,
+    );
     return null;
   }
   return raw.trim();
@@ -340,7 +424,9 @@ export function validateCuratedSeedToken(
     raw.symbol.trim() !== raw.symbol ||
     raw.symbol.length > 32
   ) {
-    errors.push(`${prefix}symbol must be a trimmed non-empty string (1..32 chars)`);
+    errors.push(
+      `${prefix}symbol must be a trimmed non-empty string (1..32 chars)`,
+    );
   }
 
   if (
@@ -349,7 +435,9 @@ export function validateCuratedSeedToken(
     raw.name.trim() !== raw.name ||
     raw.name.length > 120
   ) {
-    errors.push(`${prefix}name must be a trimmed non-empty string (1..120 chars)`);
+    errors.push(
+      `${prefix}name must be a trimmed non-empty string (1..120 chars)`,
+    );
   }
 
   if (
@@ -370,8 +458,18 @@ export function validateCuratedSeedToken(
   }
 
   const lists = validateLists(raw.lists, prefix, errors);
-  const logoUrl = validateNullableHttpsUrl(raw.logoUrl, "logoUrl", prefix, errors);
-  const website = validateNullableHttpsUrl(raw.website, "website", prefix, errors);
+  const logoUrl = validateNullableHttpsUrl(
+    raw.logoUrl,
+    "logoUrl",
+    prefix,
+    errors,
+  );
+  const website = validateNullableHttpsUrl(
+    raw.website,
+    "website",
+    prefix,
+    errors,
+  );
 
   let coingeckoId: string | null = null;
   if (raw.coingeckoId !== null) {
@@ -390,7 +488,9 @@ export function validateCuratedSeedToken(
     !Number.isInteger(raw.updatedAt) ||
     raw.updatedAt <= 0
   ) {
-    errors.push(`${prefix}updatedAt must be a positive integer epoch ms timestamp`);
+    errors.push(
+      `${prefix}updatedAt must be a positive integer epoch ms timestamp`,
+    );
   }
 
   if (errors.length > 0 || lists === null) {
@@ -440,11 +540,16 @@ export function validateOverrideInput(
     errors.push(`status must be one of: ${TOKEN_STATUSES.join(", ")}`);
   }
 
-  const isBrandNewNonBlocked = existingSeed === undefined && raw.status !== "blocked";
+  const isBrandNewNonBlocked =
+    existingSeed === undefined && raw.status !== "blocked";
 
   let symbol: string | undefined;
   if (raw.symbol !== undefined) {
-    if (typeof raw.symbol !== "string" || raw.symbol.trim().length === 0 || raw.symbol.trim().length > 32) {
+    if (
+      typeof raw.symbol !== "string" ||
+      raw.symbol.trim().length === 0 ||
+      raw.symbol.trim().length > 32
+    ) {
       errors.push("symbol must be a non-empty string (1..32 chars)");
     } else {
       symbol = raw.symbol.trim();
@@ -455,7 +560,11 @@ export function validateOverrideInput(
 
   let name: string | undefined;
   if (raw.name !== undefined) {
-    if (typeof raw.name !== "string" || raw.name.trim().length === 0 || raw.name.trim().length > 120) {
+    if (
+      typeof raw.name !== "string" ||
+      raw.name.trim().length === 0 ||
+      raw.name.trim().length > 120
+    ) {
       errors.push("name must be a non-empty string (1..120 chars)");
     } else {
       name = raw.name.trim();
@@ -466,7 +575,12 @@ export function validateOverrideInput(
 
   let decimals: number | undefined;
   if (raw.decimals !== undefined) {
-    if (typeof raw.decimals !== "number" || !Number.isInteger(raw.decimals) || raw.decimals < 0 || raw.decimals > 18) {
+    if (
+      typeof raw.decimals !== "number" ||
+      !Number.isInteger(raw.decimals) ||
+      raw.decimals < 0 ||
+      raw.decimals > 18
+    ) {
       errors.push("decimals must be an integer between 0 and 18");
     } else {
       decimals = raw.decimals;

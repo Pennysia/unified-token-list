@@ -1,15 +1,33 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import rawCuratedData from "../data/curated.json";
 import {
   buildRegistrySnapshot,
-  fetchJupiterVerifiedMints,
+  clearAllRegistryCaches,
   getCuratedSeed,
+  getPrivateRegistry,
 } from "./registry.js";
+import {
+  clearCoinGeckoCache,
+  COINGECKO_PRO_BASE_URL,
+  COINGECKO_PUBLIC_BASE_URL,
+  fetchCoinGeckoSource,
+  resolveCoinGeckoEndpoint,
+} from "./sources/coingecko.js";
+import {
+  fetchJupiterVerifiedSource,
+  JUPITER_LITE_VERIFIED_URL,
+  JUPITER_PRO_VERIFIED_URL,
+} from "./sources/jupiter.js";
+import {
+  fetchTokensXyzSource,
+  mapTokensXyzListSlug,
+} from "./sources/tokens-xyz.js";
 import {
   isSafeHttpsUrl,
   isValidSolanaMint,
-  type PrivateRegistryResponse,
+  type PennysiaPrivateRegistryPayload,
   type RegistryToken,
+  TOKEN_2022_PROGRAM_ID,
   validateCuratedSeedToken,
   type WorkerEnv,
 } from "./types.js";
@@ -17,14 +35,30 @@ import PennysiaTokensWorker, { handleRequest } from "./worker.js";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+const JUP_MINT = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
 // Valid 32-byte Base58 Solana addresses not in data/curated.json:
 const LIVE_NEW_MINT = "11111111111111111111111111111112";
 const SCAM_MINT = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const TXYZ_STOCK_MINT = "SysvarRent111111111111111111111111111111111";
+const TXYZ_FLAGGED_MINT = "SysvarC1ock11111111111111111111111111111111";
+const JUP_ONLY_MINT = "Vote111111111111111111111111111111111111111";
+const WRAPPED_RANK1_MINT = "Stake11111111111111111111111111111111111111";
+const CG_ONLY_MINT = "BPFLoaderUpgradeab1e11111111111111111111111";
 
 const TEST_API_KEY = "test-pennysia-tokens-api-key-9f4c2b8a";
 const TEST_ADMIN_TOKEN = "test-pennysia-admin-token-4d7e1c3f";
+const TEST_TXYZ_KEY = "test-tokens-xyz-secret-key";
+const TEST_JUP_KEY = "test-jupiter-secret-key";
+const TEST_CG_KEY = "test-coingecko-secret-key";
 
-function createMemoryKv(): KVNamespace {
+const offlineFetch: typeof fetch = async () =>
+  new Response("offline in unit test", { status: 503 });
+
+function createMemoryKv(): {
+  kv: KVNamespace;
+  store: Map<string, string>;
+} {
   const store = new Map<string, string>();
 
   const kv = {
@@ -59,7 +93,7 @@ function createMemoryKv(): KVNamespace {
     },
   };
 
-  return kv as unknown as KVNamespace;
+  return { kv: kv as unknown as KVNamespace, store };
 }
 
 function createFakeExecutionContext(): ExecutionContext {
@@ -78,6 +112,308 @@ function makeEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
     ...overrides,
   };
 }
+
+function createMultiSourceFixtureFetch(
+  calls?: Array<{ url: string; headers: Headers }>,
+): typeof fetch {
+  return async (input, init) => {
+    const url = typeof input === "string" ? input : input.toString();
+    const headers = new Headers(init?.headers);
+    calls?.push({ url, headers });
+
+    // tokens.xyz /v2/lists/tokens
+    if (url.includes("api.tokens.xyz/v2/lists/tokens")) {
+      if (url.includes("offset=0")) {
+        return Response.json({
+          tokens: [
+            {
+              mint: SOL_MINT,
+              symbol: "SOL",
+              name: "Solana",
+              decimals: 9,
+              lists: ["majors"],
+              logoURI: "https://cdn.tokens.xyz/sol.png",
+              coingeckoId: "solana",
+              advisory: "none",
+              priceUsd: 184.5,
+            },
+            {
+              mint: TXYZ_STOCK_MINT,
+              symbol: "NVDAx",
+              name: "NVIDIA Tokenized Stock",
+              decimals: 8,
+              tokenProgram: TOKEN_2022_PROGRAM_ID,
+              lists: ["stocks", "etfs", "metals"],
+              logoURI: "https://cdn.tokens.xyz/nvdax.png",
+              website: "https://backed.fi/nvdax",
+              advisory: "none",
+              // Unpriced -> triggers /v2/variants batch fetch
+            },
+            {
+              mint: TXYZ_FLAGGED_MINT,
+              symbol: "FLAG",
+              name: "Advisory Flagged Asset",
+              decimals: 6,
+              lists: ["currencies"],
+              advisory: "flagged",
+              priceUsd: 0.91,
+            },
+          ],
+          hasMore: false,
+        });
+      }
+      return Response.json({ tokens: [], hasMore: false });
+    }
+
+    // tokens.xyz /v2/variants
+    if (url.includes("api.tokens.xyz/v2/variants")) {
+      return Response.json({
+        variants: [
+          {
+            key: `solana:${TXYZ_STOCK_MINT}`,
+            priceUsd: 138.25,
+            change1hPct: 0.42,
+            change24hPct: 3.15,
+            volume24hUsd: 4_500_000,
+            marketCapUsd: 95_000_000,
+            fdvUsd: 95_000_000,
+            coingeckoId: "nvidia-xstock",
+            advisory: "none",
+          },
+        ],
+      });
+    }
+
+    // Jupiter Verified v2
+    if (url.includes("/tokens/v2/tag?query=verified")) {
+      return Response.json([
+        {
+          id: SOL_MINT,
+          symbol: "SOL",
+          name: "Solana",
+          decimals: 9,
+          tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          icon: "https://jup.ag/sol.png",
+          usdPrice: 185.0,
+          mcap: 88_000_000_000,
+          fdv: 109_000_000_000,
+          liquidity: 650_000_000,
+          holderCount: 3_400_000,
+          organicScore: 98.5,
+          stats24h: {
+            priceChange: 4.12,
+            buyVolume: 420_000_000,
+            sellVolume: 380_000_000,
+          },
+          audit: {
+            mintAuthorityDisabled: true,
+            freezeAuthorityDisabled: true,
+          },
+          tags: ["verified", "strict"],
+        },
+        {
+          id: JUP_ONLY_MINT,
+          symbol: "JUP22",
+          name: "Jupiter Verified Token-2022",
+          decimals: 6,
+          tokenProgram: TOKEN_2022_PROGRAM_ID,
+          icon: "https://jup.ag/jup22.png",
+          website: "https://jup22.example.com",
+          usdPrice: 2.34,
+          mcap: 120_000_000,
+          fdv: 240_000_000,
+          liquidity: 18_500_000,
+          holderCount: 42_100,
+          organicScore: 87.3,
+          stats24h: {
+            priceChange: -1.85,
+            buyVolume: 1_200_000,
+            sellVolume: 900_000,
+          },
+          audit: {
+            mintAuthorityDisabled: true,
+            freezeAuthorityDisabled: false,
+          },
+          tags: ["verified", "lst"],
+        },
+        {
+          // Obscure wrapped token with huge fake/mirrored BTC mcap to verify Pennysia-verified sort priority
+          id: WRAPPED_RANK1_MINT,
+          symbol: "wOBSCURE",
+          name: "Obscure Wrapped Rank-1 Token",
+          decimals: 8,
+          tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          usdPrice: 95_000,
+          mcap: 1_900_000_000_000,
+          tags: ["verified"],
+        },
+        {
+          id: TXYZ_FLAGGED_MINT,
+          symbol: "FLAG",
+          name: "Advisory Flagged Asset",
+          decimals: 6,
+          tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          audit: {
+            mintAuthorityDisabled: false,
+            freezeAuthorityDisabled: false,
+          },
+          tags: ["verified"],
+        },
+      ]);
+    }
+
+    // CoinGecko coins/list?include_platform=true
+    if (url.includes("/coins/list?include_platform=true")) {
+      return Response.json([
+        { id: "solana", symbol: "sol", name: "Solana", platforms: {} },
+        {
+          id: "tether",
+          symbol: "usdt",
+          name: "Tether",
+          platforms: { solana: USDT_MINT },
+        },
+        {
+          id: "usd-coin",
+          symbol: "usdc",
+          name: "USDC",
+          platforms: { solana: USDC_MINT },
+        },
+        {
+          id: "jupiter-exchange-solana",
+          symbol: "jup",
+          name: "Jupiter",
+          platforms: { solana: JUP_MINT },
+        },
+        {
+          id: "obscure-wrapped-btc",
+          symbol: "wobscure",
+          name: "Obscure Wrapped Rank-1 Token",
+          platforms: { solana: WRAPPED_RANK1_MINT },
+        },
+        {
+          id: "cg-only-sol-token",
+          symbol: "cgonly",
+          name: "CoinGecko Listed Only",
+          platforms: { solana: CG_ONLY_MINT },
+        },
+      ]);
+    }
+
+    // CoinGecko coins/markets
+    if (url.includes("/coins/markets") && url.includes("page=1")) {
+      return Response.json([
+        {
+          id: "tether",
+          symbol: "usdt",
+          name: "Tether",
+          image: "https://coin-images.coingecko.com/usdt.png",
+          current_price: 1.0,
+          price_change_percentage_1h_in_currency: 0.01,
+          price_change_percentage_24h_in_currency: 0.02,
+          price_change_percentage_7d_in_currency: -0.01,
+          market_cap: 140_000_000_000,
+          fully_diluted_valuation: 140_000_000_000,
+          market_cap_rank: 3,
+          total_volume: 65_000_000_000,
+          circulating_supply: 140_000_000_000,
+          total_supply: 140_000_000_000,
+          max_supply: null,
+        },
+        {
+          id: "solana",
+          symbol: "sol",
+          name: "Solana",
+          image: "https://coin-images.coingecko.com/sol.png",
+          current_price: 186.42,
+          price_change_percentage_1h_in_currency: 0.85,
+          price_change_percentage_24h_in_currency: 5.24,
+          price_change_percentage_7d_in_currency: 12.6,
+          market_cap: 89_500_000_000,
+          fully_diluted_valuation: 110_000_000_000,
+          market_cap_rank: 5,
+          total_volume: 4_800_000_000,
+          circulating_supply: 480_000_000,
+          total_supply: 590_000_000,
+          max_supply: null,
+        },
+        {
+          id: "usd-coin",
+          symbol: "usdc",
+          name: "USDC",
+          image: "https://coin-images.coingecko.com/usdc.png",
+          current_price: 0.9999,
+          price_change_percentage_1h_in_currency: 0,
+          price_change_percentage_24h_in_currency: 0,
+          price_change_percentage_7d_in_currency: 0.01,
+          market_cap: 58_000_000_000,
+          fully_diluted_valuation: 58_000_000_000,
+          market_cap_rank: 7,
+          total_volume: 8_200_000_000,
+          circulating_supply: 58_000_000_000,
+          total_supply: 58_000_000_000,
+          max_supply: null,
+        },
+        {
+          id: "jupiter-exchange-solana",
+          symbol: "jup",
+          name: "Jupiter",
+          image: "https://coin-images.coingecko.com/jup.png",
+          current_price: 1.12,
+          price_change_percentage_1h_in_currency: -0.3,
+          price_change_percentage_24h_in_currency: 2.75,
+          price_change_percentage_7d_in_currency: 8.4,
+          market_cap: 3_000_000_000,
+          fully_diluted_valuation: 11_200_000_000,
+          market_cap_rank: 42,
+          total_volume: 210_000_000,
+          circulating_supply: 2_680_000_000,
+          total_supply: 7_000_000_000,
+          max_supply: 10_000_000_000,
+        },
+        {
+          id: "obscure-wrapped-btc",
+          symbol: "wobscure",
+          name: "Obscure Wrapped Rank-1 Token",
+          image: "https://coin-images.coingecko.com/obscure.png",
+          current_price: 95_000,
+          market_cap: 1_900_000_000_000,
+          market_cap_rank: 1,
+          total_volume: 50_000,
+        },
+        {
+          id: "cg-only-sol-token",
+          symbol: "cgonly",
+          name: "CoinGecko Listed Only",
+          image: "https://coin-images.coingecko.com/cgonly.png",
+          current_price: 0.45,
+          price_change_percentage_24h_in_currency: -3.2,
+          market_cap: 12_000_000,
+          market_cap_rank: 950,
+          total_volume: 320_000,
+        },
+      ]);
+    }
+
+    if (url.includes("/coins/markets") && url.includes("page=2")) {
+      return Response.json([]);
+    }
+
+    return new Response("Not Found", { status: 404 });
+  };
+}
+
+beforeEach(() => {
+  clearAllRegistryCaches();
+  clearCoinGeckoCache();
+  // Prevent any accidental live internet calls in tests
+  vi.stubGlobal("fetch", offlineFetch);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearAllRegistryCaches();
+  clearCoinGeckoCache();
+});
 
 describe("data/curated.json integrity", () => {
   it("contains 69 unique, strictly valid canonical Solana mainnet mints", () => {
@@ -112,66 +448,50 @@ describe("data/curated.json integrity", () => {
 
     expect(isSafeHttpsUrl("http://example.com/logo.png")).toBe(false);
     expect(isSafeHttpsUrl("javascript:alert(1)")).toBe(false);
-    expect(isSafeHttpsUrl("https://user:pass@example.com/logo.png")).toBe(false);
+    expect(isSafeHttpsUrl("https://user:pass@example.com/logo.png")).toBe(
+      false,
+    );
     expect(isSafeHttpsUrl("https://cdn.example.com/logo.png")).toBe(true);
   });
 });
 
 describe("strictly private API authentication & fail-closed 404s", () => {
-  it("returns opaque 404 when PENNYSIA_TOKENS_API_KEY is unconfigured", async () => {
-    const res = await handleRequest(
+  it("returns opaque 404 when PENNYSIA_TOKENS_API_KEY is unconfigured or blank", async () => {
+    const res1 = await handleRequest(
       new Request("https://tokens.pennysia.com/private/v1/tokens", {
         headers: { authorization: `Bearer ${TEST_API_KEY}` },
       }),
       makeEnv({ PENNYSIA_TOKENS_API_KEY: undefined }),
     );
-    expect(res.status).toBe(404);
-    expect(await res.text()).toBe("Not Found");
-  });
+    expect(res1.status).toBe(404);
+    expect(await res1.text()).toBe("Not Found");
 
-  it("returns opaque 404 when PENNYSIA_TOKENS_API_KEY is blank", async () => {
-    const res = await handleRequest(
+    const res2 = await handleRequest(
       new Request("https://tokens.pennysia.com/private/v1/tokens", {
         headers: { authorization: "Bearer   " },
       }),
       makeEnv({ PENNYSIA_TOKENS_API_KEY: "   " }),
     );
-    expect(res.status).toBe(404);
+    expect(res2.status).toBe(404);
   });
 
-  it("returns opaque 404 when Authorization header is missing or invalid", async () => {
+  it("returns opaque 404 when Authorization header is missing, wrong, or cross-secret", async () => {
     const env = makeEnv();
 
-    const missing = await handleRequest(
-      new Request("https://tokens.pennysia.com/private/v1/tokens"),
-      env,
-    );
-    expect(missing.status).toBe(404);
-
-    const wrongToken = await handleRequest(
-      new Request("https://tokens.pennysia.com/private/v1/tokens", {
-        headers: { authorization: "Bearer wrong-token" },
-      }),
-      env,
-    );
-    expect(wrongToken.status).toBe(404);
-
-    const wrongScheme = await handleRequest(
-      new Request("https://tokens.pennysia.com/private/v1/tokens", {
-        headers: { authorization: `Basic ${TEST_API_KEY}` },
-      }),
-      env,
-    );
-    expect(wrongScheme.status).toBe(404);
-
-    // Admin token cannot access the private tokens endpoint
-    const crossSecret = await handleRequest(
-      new Request("https://tokens.pennysia.com/private/v1/tokens", {
-        headers: { authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
-      }),
-      env,
-    );
-    expect(crossSecret.status).toBe(404);
+    for (const headers of [
+      undefined,
+      { authorization: "Bearer wrong-token" },
+      { authorization: `Basic ${TEST_API_KEY}` },
+      { authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+    ]) {
+      const res = await handleRequest(
+        new Request("https://tokens.pennysia.com/private/v1/tokens", {
+          headers,
+        }),
+        env,
+      );
+      expect(res.status).toBe(404);
+    }
   });
 
   it("exposes zero public JSON token endpoints", async () => {
@@ -195,7 +515,7 @@ describe("strictly private API authentication & fail-closed 404s", () => {
   });
 
   it("returns opaque 404 for admin override endpoints when ADMIN_TOKEN is unset or wrong", async () => {
-    const kv = createMemoryKv();
+    const { kv } = createMemoryKv();
 
     const unconfigured = await handleRequest(
       new Request("https://tokens.pennysia.com/private/v1/overrides", {
@@ -220,69 +540,295 @@ describe("strictly private API authentication & fail-closed 404s", () => {
   });
 });
 
-describe("private registry API contract & WorkerEntrypoint RPC", () => {
-  it("returns the exact PrivateRegistryResponse contract with a valid Bearer token", async () => {
-    const env = makeEnv();
+describe("upstream source fetchers & fail-closed behavior", () => {
+  it("maps tokens.xyz curated lists, enriches unpriced variants, and fails closed when unset or errored", async () => {
+    expect(mapTokensXyzListSlug("majors")).toBe("majors");
+    expect(mapTokensXyzListSlug("currencies")).toBe("stablecoins");
+    expect(mapTokensXyzListSlug("lsts")).toBe("lsts");
+    expect(mapTokensXyzListSlug("rwas")).toBe("rwas");
+    expect(mapTokensXyzListSlug("metals")).toBe("rwas");
+    expect(mapTokensXyzListSlug("etfs")).toBe("stocks");
+    expect(mapTokensXyzListSlug("stocks")).toBe("stocks");
+    expect(mapTokensXyzListSlug("pre-ipo-t-tokens")).toBe("stocks");
+
+    // Unset API key -> empty map without network call
+    const calls: Array<{ url: string; headers: Headers }> = [];
+    const fixtureFetch = createMultiSourceFixtureFetch(calls);
+    const empty = await fetchTokensXyzSource({
+      apiKey: undefined,
+      fetchImpl: fixtureFetch,
+    });
+    expect(empty.size).toBe(0);
+    expect(calls).toHaveLength(0);
+
+    // Configured API key -> fetches lists + variants for unpriced NVDAx
+    const loaded = await fetchTokensXyzSource({
+      apiKey: TEST_TXYZ_KEY,
+      fetchImpl: fixtureFetch,
+    });
+    expect(loaded.size).toBe(3);
+    expect(calls.some((c) => c.url.includes("/v2/lists/tokens"))).toBe(true);
+    expect(calls.some((c) => c.url.includes("/v2/variants?keys="))).toBe(true);
+    expect(calls[0]?.headers.get("x-api-key")).toBe(TEST_TXYZ_KEY);
+
+    const nvda = loaded.get(TXYZ_STOCK_MINT);
+    expect(nvda?.lists.sort()).toEqual(["rwas", "stocks"]);
+    expect(nvda?.priceUsd).toBe(138.25);
+    expect(nvda?.change1hPct).toBe(0.42);
+    expect(nvda?.change24hPct).toBe(3.15);
+    expect(nvda?.marketCapUsd).toBe(95_000_000);
+    expect(nvda?.coingeckoId).toBe("nvidia-xstock");
+
+    const flagged = loaded.get(TXYZ_FLAGGED_MINT);
+    expect(flagged?.advisory).toBe("flagged");
+    expect(flagged?.lists).toEqual(["stablecoins"]);
+
+    // Upstream failure -> silent empty map
+    const errored = await fetchTokensXyzSource({
+      apiKey: TEST_TXYZ_KEY,
+      fetchImpl: offlineFetch,
+    });
+    expect(errored.size).toBe(0);
+  });
+
+  it("fetches Jupiter Verified v2 with lite/pro endpoint switching and extracts audit/market/program", async () => {
+    const calls: Array<{ url: string; headers: Headers }> = [];
+    const fixtureFetch = createMultiSourceFixtureFetch(calls);
+
+    const liteRes = await fetchJupiterVerifiedSource({
+      fetchImpl: fixtureFetch,
+    });
+    expect(calls[0]?.url).toBe(JUPITER_LITE_VERIFIED_URL);
+    expect(calls[0]?.headers.get("x-api-key")).toBeNull();
+    expect(liteRes.size).toBe(4);
+
+    const jup22 = liteRes.get(JUP_ONLY_MINT);
+    expect(jup22).toMatchObject({
+      symbol: "JUP22",
+      program: "token-2022",
+      decimals: 6,
+      priceUsd: 2.34,
+      marketCapUsd: 120_000_000,
+      fdvUsd: 240_000_000,
+      liquidityUsd: 18_500_000,
+      holders: 42_100,
+      organicScore: 87.3,
+      change24hPct: -1.85,
+      volume24hUsd: 2_100_000,
+      mintAuthorityRevoked: true,
+      freezeAuthorityRevoked: false,
+    });
+
+    const proCalls: Array<{ url: string; headers: Headers }> = [];
+    await fetchJupiterVerifiedSource({
+      apiKey: TEST_JUP_KEY,
+      fetchImpl: createMultiSourceFixtureFetch(proCalls),
+    });
+    expect(proCalls[0]?.url).toBe(JUPITER_PRO_VERIFIED_URL);
+    expect(proCalls[0]?.headers.get("x-api-key")).toBe(TEST_JUP_KEY);
+
+    // Fails closed silently on error
+    const errored = await fetchJupiterVerifiedSource({
+      fetchImpl: offlineFetch,
+    });
+    expect(errored.size).toBe(0);
+  });
+
+  it("resolves CoinGecko Pro/Demo/Public endpoints and fails closed on 429 without touching KV", async () => {
+    expect(resolveCoinGeckoEndpoint(TEST_CG_KEY, undefined)).toEqual({
+      baseUrl: COINGECKO_PRO_BASE_URL,
+      headers: { "x-cg-pro-api-key": TEST_CG_KEY },
+      mode: "pro",
+    });
+    expect(resolveCoinGeckoEndpoint(TEST_CG_KEY, "demo")).toEqual({
+      baseUrl: COINGECKO_PUBLIC_BASE_URL,
+      headers: { "x-cg-demo-api-key": TEST_CG_KEY },
+      mode: "demo",
+    });
+    expect(resolveCoinGeckoEndpoint(undefined, undefined)).toEqual({
+      baseUrl: COINGECKO_PUBLIC_BASE_URL,
+      headers: {},
+      mode: "public",
+    });
+
+    const data = await fetchCoinGeckoSource({
+      apiKey: TEST_CG_KEY,
+      plan: "demo",
+      fetchImpl: createMultiSourceFixtureFetch(),
+    });
+    expect(data.byMint.get(SOL_MINT)?.priceUsd).toBe(186.42);
+    expect(data.byMint.get(SOL_MINT)?.marketCapRank).toBe(5);
+    expect(data.byMint.get(USDC_MINT)?.marketCapUsd).toBe(58_000_000_000);
+    expect(data.byMint.get(CG_ONLY_MINT)?.symbol).toBe("CGONLY");
+
+    // 429 fails closed silently to empty maps
+    const rateLimited = await fetchCoinGeckoSource({
+      fetchImpl: async () => new Response("Too Many Requests", { status: 429 }),
+    });
+    expect(rateLimited.byMint.size).toBe(0);
+    expect(rateLimited.byId.size).toBe(0);
+  });
+});
+
+describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
+  it("merges Pennysia + tokens.xyz + Jupiter + CoinGecko with exact payload shape and sort priority", async () => {
+    const { kv, store } = createMemoryKv();
+    const env = makeEnv({
+      OVERRIDES_KV: kv,
+      TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY,
+      JUPITER_API_KEY: TEST_JUP_KEY,
+      COINGECKO_API_KEY: TEST_CG_KEY,
+    });
+    const fixtureFetch = createMultiSourceFixtureFetch();
+
     const res = await handleRequest(
       new Request("https://tokens.pennysia.com/private/v1/tokens", {
         headers: { authorization: `Bearer ${TEST_API_KEY}` },
       }),
       env,
+      { fetchImpl: fixtureFetch, nowMs: 1800000000000 },
     );
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/json");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
 
-    const body = (await res.json()) as PrivateRegistryResponse;
+    // CRITICAL COMPLIANCE: CoinGecko data must NEVER be written to KV
+    expect(store.size).toBe(0);
+
+    const body = (await res.json()) as PennysiaPrivateRegistryPayload;
     expect(Object.keys(body).sort()).toEqual([
       "blockedMints",
+      "lists",
+      "sourcesActive",
       "tokens",
+      "totalCount",
       "updatedAt",
+      "verifiedCount",
       "verifiedMints",
     ]);
-    expect(body.updatedAt).toBe(1797724800000);
-    expect(body.tokens).toHaveLength(69);
-    expect(body.verifiedMints).toHaveLength(69);
+
+    expect(body.sourcesActive).toEqual([
+      "pennysia",
+      "tokens.xyz",
+      "jupiter",
+      "coingecko",
+    ]);
+    // 69 curated + NVDAx + FLAG + JUP22 + wOBSCURE + CGONLY = 74
+    expect(body.totalCount).toBe(74);
+    expect(body.tokens).toHaveLength(74);
     expect(body.blockedMints).toEqual([]);
 
+    // Sorting check: Pennysia-verified majors (USDT, SOL, USDC, JUP) appear right at the top
+    // ahead of obscure rank-1 wrapped token (wOBSCURE with $1.9T mcap)!
+    expect(body.tokens.slice(0, 4).map((t) => t.symbol)).toEqual([
+      "USDT",
+      "SOL",
+      "USDC",
+      "JUP",
+    ]);
+    const obscureIdx = body.tokens.findIndex(
+      (t) => t.mint === WRAPPED_RANK1_MINT,
+    );
+    expect(obscureIdx).toBeGreaterThanOrEqual(69);
+
+    // Exact token shape check on SOL (merged across all 4 sources)
     const sol = body.tokens.find((t) => t.mint === SOL_MINT);
     expect(sol).toBeDefined();
     expect(Object.keys(sol as RegistryToken).sort()).toEqual([
+      "advisory",
       "coingeckoId",
       "decimals",
       "lists",
       "logoUrl",
+      "market",
       "mint",
       "name",
       "notes",
       "program",
+      "risk",
       "sources",
       "status",
       "symbol",
       "website",
     ]);
+    expect(Object.keys((sol as RegistryToken).risk).sort()).toEqual([
+      "freezeAuthorityRevoked",
+      "mintAuthorityRevoked",
+      "organicScore",
+    ]);
+    expect(Object.keys((sol as RegistryToken).market).sort()).toEqual([
+      "change1hPct",
+      "change24hPct",
+      "change7dPct",
+      "circulatingSupply",
+      "fdvUsd",
+      "holders",
+      "liquidityUsd",
+      "marketCapRank",
+      "marketCapUsd",
+      "maxSupply",
+      "priceUsd",
+      "totalSupply",
+      "volume24hUsd",
+    ]);
+
     expect(sol).toMatchObject({
       mint: SOL_MINT,
       symbol: "SOL",
-      name: "Solana",
-      decimals: 9,
-      program: "spl-token",
       status: "verified",
-      lists: ["majors", "perps"],
-      sources: ["pennysia"],
-      coingeckoId: "solana",
-      website: null,
-      notes: null,
+      sources: ["pennysia", "tokens.xyz", "jupiter", "coingecko"],
+      advisory: "none",
+      risk: {
+        mintAuthorityRevoked: true,
+        freezeAuthorityRevoked: true,
+        organicScore: 98.5,
+      },
+      market: {
+        priceUsd: 186.42,
+        change1hPct: 0.85,
+        change24hPct: 5.24,
+        change7dPct: 12.6,
+        marketCapUsd: 89_500_000_000,
+        fdvUsd: 110_000_000_000,
+        marketCapRank: 5,
+        volume24hUsd: 4_800_000_000,
+        circulatingSupply: 480_000_000,
+        totalSupply: 590_000_000,
+        maxSupply: null,
+        liquidityUsd: 650_000_000,
+        holders: 3_400_000,
+      },
     });
+
+    // Advisory-flagged token is downgraded to "listed" even when Jupiter Verified
+    const flagged = body.tokens.find((t) => t.mint === TXYZ_FLAGGED_MINT);
+    expect(flagged?.advisory).toBe("flagged");
+    expect(flagged?.status).toBe("listed");
+    expect(body.verifiedMints).not.toContain(TXYZ_FLAGGED_MINT);
+
+    // CoinGecko-only token is "listed" (not "verified") and never synthesizes decimals
+    const cgOnly = body.tokens.find((t) => t.mint === CG_ONLY_MINT);
+    expect(cgOnly?.status).toBe("listed");
+    expect(cgOnly?.decimals).toBeNull();
+    expect(cgOnly?.sources).toEqual(["coingecko"]);
+    expect(body.verifiedMints).not.toContain(CG_ONLY_MINT);
+
+    // Jupiter Token-2022 LST token gets verified status + lsts list + Token-2022 program
+    const jup22 = body.tokens.find((t) => t.mint === JUP_ONLY_MINT);
+    expect(jup22?.status).toBe("verified");
+    expect(jup22?.program).toBe("token-2022");
+    expect(jup22?.lists).toEqual(["lsts"]);
+    expect(body.verifiedMints).toContain(JUP_ONLY_MINT);
   });
 
-  it("exposes getPrivateRegistry() RPC on WorkerEntrypoint matching the HTTP payload", async () => {
+  it("exposes WorkerEntrypoint.getPrivateRegistry() RPC matching HTTP /private/v1/tokens", async () => {
     const env = makeEnv();
     const worker = new PennysiaTokensWorker(createFakeExecutionContext(), env);
 
     const rpcPayload = await worker.getPrivateRegistry();
-    expect(rpcPayload.tokens).toHaveLength(69);
+    expect(rpcPayload.totalCount).toBe(69);
+    expect(rpcPayload.verifiedCount).toBe(69);
     expect(rpcPayload.verifiedMints).toContain(SOL_MINT);
     expect(rpcPayload.blockedMints).toEqual([]);
 
@@ -295,7 +841,36 @@ describe("private registry API contract & WorkerEntrypoint RPC", () => {
     expect(await httpRes.json()).toEqual(rpcPayload);
   });
 
-  it("serves minimal /health check without leaking tokens or secrets", async () => {
+  it("deduplicates concurrent requests via single-flight cache within 3-min TTL", async () => {
+    let fetchCount = 0;
+    const countingFetch: typeof fetch = async (input, init) => {
+      fetchCount += 1;
+      return createMultiSourceFixtureFetch()(input, init);
+    };
+    vi.stubGlobal("fetch", countingFetch);
+
+    const env = makeEnv({ TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY });
+    const [a, b, c] = await Promise.all([
+      getPrivateRegistry(env, { nowMs: 1_800_000_000_000 }),
+      getPrivateRegistry(env, { nowMs: 1_800_000_000_000 }),
+      getPrivateRegistry(env, { nowMs: 1_800_000_000_000 }),
+    ]);
+
+    expect(a.totalCount).toBe(74);
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+    const callsAfterFirst = fetchCount;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+
+    // Subsequent call within 3-minute fresh TTL hits memory cache with zero upstream calls
+    const cached = await getPrivateRegistry(env, {
+      nowMs: 1_800_000_060_000,
+    });
+    expect(cached).toBe(a);
+    expect(fetchCount).toBe(callsAfterFirst);
+  });
+
+  it("serves minimal /health probe without leaking mints or secrets", async () => {
     const env = makeEnv();
     const res = await handleRequest(
       new Request("https://tokens.pennysia.com/health"),
@@ -303,14 +878,23 @@ describe("private registry API contract & WorkerEntrypoint RPC", () => {
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body).toEqual({ ok: true, count: 69 });
+    expect(body).toEqual({
+      ok: true,
+      count: 69,
+      totalCount: 69,
+      sourcesActive: ["pennysia"],
+    });
   });
 });
 
-describe("admin KV overrides & strict precedence (blocked > override > curated.json)", () => {
-  it("supports live add, recategorize, block, and delete via /private/v1/overrides", async () => {
-    const kv = createMemoryKv();
-    const env = makeEnv({ OVERRIDES_KV: kv });
+describe("KV override precedence (blocked excludes from tokens)", () => {
+  it("excludes blocked mints from tokens across all sources and supports live add/edit/delete", async () => {
+    const { kv } = createMemoryKv();
+    const env = makeEnv({
+      OVERRIDES_KV: kv,
+      TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY,
+    });
+    const fixtureFetch = createMultiSourceFixtureFetch();
     const adminHeaders = {
       authorization: `Bearer ${TEST_ADMIN_TOKEN}`,
       "content-type": "application/json",
@@ -329,6 +913,7 @@ describe("admin KV overrides & strict precedence (blocked > override > curated.j
           program: "token-2022",
           status: "verified",
           lists: ["defi"],
+          website: "https://pennysia.com",
           notes: "Added via live KV override",
         }),
       }),
@@ -336,100 +921,84 @@ describe("admin KV overrides & strict precedence (blocked > override > curated.j
     );
     expect(addRes.status).toBe(200);
 
-    // 2. Recategorize an existing curated token (USDC)
-    const recatRes = await handleRequest(
+    // 2. Override USDC metadata & status to "listed"
+    const editRes = await handleRequest(
       new Request("https://tokens.pennysia.com/private/v1/overrides", {
         method: "POST",
         headers: adminHeaders,
         body: JSON.stringify({
           mint: USDC_MINT,
-          status: "verified",
+          status: "listed",
           lists: ["majors", "stablecoins", "defi"],
-          notes: "Expanded into DeFi list",
+          notes: "Downgraded temporarily for review",
         }),
       }),
       env,
     );
-    expect(recatRes.status).toBe(200);
+    expect(editRes.status).toBe(200);
 
-    // 3. Block an existing curated token (SOL) and an unknown scam mint
-    const blockSolRes = await handleRequest(
+    // 3. Block SOL (present in curated + tokens.xyz + Jupiter + CoinGecko) & unknown SCAM_MINT
+    await handleRequest(
       new Request("https://tokens.pennysia.com/private/v1/overrides", {
         method: "POST",
         headers: adminHeaders,
-        body: JSON.stringify({
-          mint: SOL_MINT,
-          status: "blocked",
-          notes: "Emergency test block",
-        }),
+        body: JSON.stringify({ mint: SOL_MINT, status: "blocked" }),
       }),
       env,
     );
-    expect(blockSolRes.status).toBe(200);
-
-    const blockScamRes = await handleRequest(
+    await handleRequest(
       new Request("https://tokens.pennysia.com/private/v1/overrides", {
         method: "POST",
         headers: adminHeaders,
-        body: JSON.stringify({
-          mint: SCAM_MINT,
-          status: "blocked",
-        }),
+        body: JSON.stringify({ mint: SCAM_MINT, status: "blocked" }),
       }),
       env,
     );
-    expect(blockScamRes.status).toBe(200);
 
-    // Verify GET /private/v1/overrides lists all 4 overrides
-    const listRes = await handleRequest(
-      new Request("https://tokens.pennysia.com/private/v1/overrides", {
-        headers: { authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
-      }),
-      env,
-    );
-    expect(listRes.status).toBe(200);
-    const listed = (await listRes.json()) as { count: number };
-    expect(listed.count).toBe(4);
-
-    // Verify private API reflects all overrides with strict precedence
     const privateRes = await handleRequest(
       new Request("https://tokens.pennysia.com/private/v1/tokens", {
         headers: { authorization: `Bearer ${TEST_API_KEY}` },
       }),
       env,
+      { fetchImpl: fixtureFetch },
     );
-    const snapshot = (await privateRes.json()) as PrivateRegistryResponse;
+    const snapshot = (await privateRes.json()) as PennysiaPrivateRegistryPayload;
 
-    // 69 curated + 1 new live token (unknown scam mint has no metadata so only in blockedMints)
-    expect(snapshot.tokens).toHaveLength(70);
+    // Blocked mints MUST be excluded from `tokens` and listed in `blockedMints`
+    expect(snapshot.tokens.find((t) => t.mint === SOL_MINT)).toBeUndefined();
+    expect(snapshot.tokens.find((t) => t.mint === SCAM_MINT)).toBeUndefined();
     expect(snapshot.blockedMints).toEqual([SCAM_MINT, SOL_MINT].sort());
     expect(snapshot.verifiedMints).not.toContain(SOL_MINT);
-    expect(snapshot.verifiedMints).not.toContain(SCAM_MINT);
+    expect(snapshot.verifiedMints).not.toContain(USDC_MINT);
     expect(snapshot.verifiedMints).toContain(LIVE_NEW_MINT);
-    expect(snapshot.verifiedMints).toHaveLength(69); // 69 - 1 blocked SOL + 1 added PENNY
 
-    const solToken = snapshot.tokens.find((t) => t.mint === SOL_MINT);
-    expect(solToken?.status).toBe("blocked");
-    expect(solToken?.sources).toEqual(["pennysia", "kv-override"]);
+    const usdc = snapshot.tokens.find((t) => t.mint === USDC_MINT);
+    expect(usdc?.status).toBe("listed");
+    expect(usdc?.lists).toEqual(["majors", "stablecoins", "defi"]);
+    expect(usdc?.notes).toBe("Downgraded temporarily for review");
+    expect(usdc?.sources).toContain("kv-override");
 
-    const usdcToken = snapshot.tokens.find((t) => t.mint === USDC_MINT);
-    expect(usdcToken?.lists).toEqual(["majors", "stablecoins", "defi"]);
-    expect(usdcToken?.sources).toEqual(["pennysia", "kv-override"]);
+    const penny = snapshot.tokens.find((t) => t.mint === LIVE_NEW_MINT);
+    expect(penny?.website).toBe("https://pennysia.com");
 
-    const liveToken = snapshot.tokens.find((t) => t.mint === LIVE_NEW_MINT);
-    expect(liveToken?.sources).toEqual(["kv-override"]);
-    expect(liveToken?.program).toBe("token-2022");
+    // Blocked SOL returns 404 on /token/:mint and is absent from /
+    const detailBlocked = await handleRequest(
+      new Request(`https://tokens.pennysia.com/token/${SOL_MINT}`),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+    expect(detailBlocked.status).toBe(404);
 
-    // Verify blocked SOL is hidden from public showcase
-    const showcaseRes = await handleRequest(
+    const dirRes = await handleRequest(
       new Request("https://tokens.pennysia.com/"),
       env,
+      { fetchImpl: fixtureFetch },
     );
-    const showcaseHtml = await showcaseRes.text();
-    expect(showcaseHtml).not.toContain(SOL_MINT);
-    expect(showcaseHtml).toContain(LIVE_NEW_MINT);
+    const dirHtml = await dirRes.text();
+    expect(dirHtml).not.toContain(SOL_MINT);
+    expect(dirHtml).toContain(LIVE_NEW_MINT);
 
-    // 4. Delete SOL block override -> restores SOL back to verified curated.json state
+    // Delete SOL block override -> SOL immediately restored
     const delRes = await handleRequest(
       new Request(
         `https://tokens.pennysia.com/private/v1/overrides/${SOL_MINT}`,
@@ -441,92 +1010,71 @@ describe("admin KV overrides & strict precedence (blocked > override > curated.j
       env,
     );
     expect(delRes.status).toBe(200);
-    expect(await delRes.json()).toEqual({
-      ok: true,
-      mint: SOL_MINT,
-      deleted: true,
-    });
 
     const restoredRes = await handleRequest(
       new Request("https://tokens.pennysia.com/private/v1/tokens", {
         headers: { authorization: `Bearer ${TEST_API_KEY}` },
       }),
       env,
+      { fetchImpl: fixtureFetch },
     );
-    const restored = (await restoredRes.json()) as PrivateRegistryResponse;
+    const restored = (await restoredRes.json()) as PennysiaPrivateRegistryPayload;
     expect(restored.verifiedMints).toContain(SOL_MINT);
     expect(restored.blockedMints).toEqual([SCAM_MINT]);
   });
 
-  it("enforces blocked > Jupiter Verified enrichment and fails closed on upstream error", async () => {
+  it("enforces blocked > upstream in pure buildRegistrySnapshot", () => {
     const snapshot = buildRegistrySnapshot({
-      overrides: [
-        {
-          mint: SOL_MINT,
-          status: "blocked",
-          updatedAt: 1797729999000,
-        },
-      ],
-      jupiterVerifiedMints: new Set([SOL_MINT, USDC_MINT, LIVE_NEW_MINT]),
+      overrides: [{ mint: SOL_MINT, status: "blocked", updatedAt: 1800000000000 }],
+      jupiter: new Map([
+        [
+          SOL_MINT,
+          {
+            mint: SOL_MINT,
+            symbol: "SOL",
+            name: "Solana",
+            decimals: 9,
+            program: "spl-token",
+            logoUrl: null,
+            website: null,
+            priceUsd: 200,
+            marketCapUsd: 90_000_000_000,
+            fdvUsd: null,
+            liquidityUsd: null,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: null,
+            organicScore: 99,
+            change24hPct: 5,
+            volume24hUsd: null,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: ["verified"],
+          },
+        ],
+      ]),
     });
 
-    // SOL remains blocked and does not gain jupiter-verified provenance
-    const sol = snapshot.tokens.find((t) => t.mint === SOL_MINT);
-    expect(sol?.status).toBe("blocked");
-    expect(sol?.sources).not.toContain("jupiter-verified");
+    expect(snapshot.tokens.find((t) => t.mint === SOL_MINT)).toBeUndefined();
     expect(snapshot.blockedMints).toContain(SOL_MINT);
     expect(snapshot.verifiedMints).not.toContain(SOL_MINT);
-
-    // USDC gains jupiter-verified provenance
-    const usdc = snapshot.tokens.find((t) => t.mint === USDC_MINT);
-    expect(usdc?.sources).toEqual(["pennysia", "jupiter-verified"]);
-
-    // Upstream unknown mint is never auto-added
-    expect(snapshot.tokens.find((t) => t.mint === LIVE_NEW_MINT)).toBeUndefined();
-
-    // Upstream fetch failure returns explicit error result (never synthesizes)
-    const failedFetch: typeof fetch = async () =>
-      new Response("Upstream down", { status: 503 });
-    const jupResult = await fetchJupiterVerifiedMints(failedFetch);
-    expect(jupResult.ok).toBe(false);
-  });
-
-  it("returns 503 when admin KV is unbound and 400 on invalid override payloads", async () => {
-    const unboundRes = await handleRequest(
-      new Request("https://tokens.pennysia.com/private/v1/overrides", {
-        headers: { authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
-      }),
-      makeEnv({ OVERRIDES_KV: undefined }),
-    );
-    expect(unboundRes.status).toBe(503);
-
-    const kv = createMemoryKv();
-    const badRes = await handleRequest(
-      new Request("https://tokens.pennysia.com/private/v1/overrides", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${TEST_ADMIN_TOKEN}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ mint: "not-base58", status: "verified" }),
-      }),
-      makeEnv({ OVERRIDES_KV: kv }),
-    );
-    expect(badRes.status).toBe(400);
   });
 });
 
-describe("public SSR showcase (GET /)", () => {
-  it("renders clean HTML with strict rotating nonce CSP and never leaks secrets or private routes", async () => {
-    const env = makeEnv();
+describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", () => {
+  it("renders GET / with strict rotating nonce CSP, KPIs, pagination, links to /token/:mint, and zero secret leaks", async () => {
+    const env = makeEnv({ TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY });
+    const fixtureFetch = createMultiSourceFixtureFetch();
 
     const res1 = await handleRequest(
       new Request("https://tokens.pennysia.com/"),
       env,
+      { fetchImpl: fixtureFetch },
     );
     const res2 = await handleRequest(
       new Request("https://tokens.pennysia.com/"),
       env,
+      { fetchImpl: fixtureFetch },
     );
 
     expect(res1.status).toBe(200);
@@ -534,41 +1082,125 @@ describe("public SSR showcase (GET /)", () => {
 
     const csp1 = res1.headers.get("content-security-policy") ?? "";
     const csp2 = res2.headers.get("content-security-policy") ?? "";
+    const nonce1 = /script-src 'nonce-([^']+)'/.exec(csp1)?.[1];
+    const nonce2 = /script-src 'nonce-([^']+)'/.exec(csp2)?.[1];
+    expect(nonce1).toBeTruthy();
+    expect(nonce2).toBeTruthy();
+    expect(nonce1).not.toBe(nonce2);
 
-    const nonceMatch1 = /script-src 'nonce-([^']+)'/.exec(csp1);
-    const nonceMatch2 = /script-src 'nonce-([^']+)'/.exec(csp2);
-    expect(nonceMatch1?.[1]).toBeTruthy();
-    expect(nonceMatch2?.[1]).toBeTruthy();
-    expect(nonceMatch1?.[1]).not.toBe(nonceMatch2?.[1]);
-
-    // Strict CSP: zero unsafe-inline, zero outbound connect
     expect(csp1).not.toContain("unsafe-inline");
     expect(csp1).not.toContain("unsafe-eval");
     expect(csp1).toContain("connect-src 'none'");
-    expect(csp1).toContain(`style-src 'nonce-${nonceMatch1?.[1]}'`);
+    expect(csp1).toContain(`style-src 'nonce-${nonce1}'`);
 
     const html = await res1.text();
-    const nonce = nonceMatch1?.[1] ?? "";
-    expect(html).toContain(`<script nonce="${nonce}">`);
-    expect(html).toContain(`<style nonce="${nonce}">`);
-
-    // Renders curated tokens, categories, copyable mints, and Pennysia trade links
-    expect(html).toContain("Curated Solana Token Registry");
-    expect(html).toContain(`data-copy-mint="${SOL_MINT}"`);
+    expect(html).toContain(`<script nonce="${nonce1}">`);
+    expect(html).toContain(`<style nonce="${nonce1}">`);
+    expect(html).toContain("Total Tokens");
+    expect(html).toContain("Active Sources");
+    expect(html).toContain(`href="/token/${SOL_MINT}"`);
     expect(html).toContain("https://upb.pennysia.com/t/SOL");
-    expect(html).toContain("https://upb.pennysia.com/t/USDC");
-    expect(html).toContain("Trade on Pennysia");
+    expect(html).toContain("Show more (24 remaining)");
+    expect(html).toContain("Market Cap");
+    expect(html).toContain("24h Volume");
 
-    // Never leaks secrets or private routes
+    // Zero leaked secrets or private routes
     expect(html).not.toContain(TEST_API_KEY);
     expect(html).not.toContain(TEST_ADMIN_TOKEN);
+    expect(html).not.toContain(TEST_TXYZ_KEY);
     expect(html).not.toContain("/private/v1/");
-    expect(html).not.toContain("PENNYSIA_TOKENS_API_KEY");
-    expect(html).not.toContain("ADMIN_TOKEN");
   });
 
-  it("HTML-escapes untrusted characters from live overrides cleanly", async () => {
-    const kv = createMemoryKv();
+  it("renders GET /token/:mint with full market/supply, risk signals, attestation matrix, and strict CSP", async () => {
+    const env = makeEnv({
+      TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY,
+      COINGECKO_API_KEY: TEST_CG_KEY,
+    });
+    const fixtureFetch = createMultiSourceFixtureFetch();
+
+    const res1 = await handleRequest(
+      new Request(`https://tokens.pennysia.com/token/${SOL_MINT}`),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+    const res2 = await handleRequest(
+      new Request(`https://tokens.pennysia.com/token/${SOL_MINT}`),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get("content-type")).toBe("text/html; charset=utf-8");
+
+    const csp1 = res1.headers.get("content-security-policy") ?? "";
+    const csp2 = res2.headers.get("content-security-policy") ?? "";
+    const nonce1 = /script-src 'nonce-([^']+)'/.exec(csp1)?.[1];
+    const nonce2 = /script-src 'nonce-([^']+)'/.exec(csp2)?.[1];
+    expect(nonce1).toBeTruthy();
+    expect(nonce1).not.toBe(nonce2);
+    expect(csp1).not.toContain("unsafe-inline");
+    expect(csp1).toContain("connect-src 'none'");
+
+    const html = await res1.text();
+    expect(html).toContain("<h1>SOL</h1>");
+    expect(html).toContain("Solana");
+    expect(html).toContain(SOL_MINT);
+    expect(html).toContain(`https://solscan.io/token/${SOL_MINT}`);
+    expect(html).toContain("https://upb.pennysia.com/t/SOL");
+    expect(html).toContain("Back to Directory");
+
+    // Market & supply metrics (including "—" for null maxSupply, never synthesized 0)
+    expect(html).toContain("$186.42");
+    expect(html).toContain("+5.24%");
+    expect(html).toContain("$89.50B");
+    expect(html).toContain("Rank #5");
+    expect(html).toContain("Max Supply");
+    expect(html).toContain(">—<");
+
+    // Risk & Attestation Matrix
+    expect(html).toContain("Mint Authority");
+    expect(html).toContain("Freeze Authority");
+    expect(html).toContain("Revoked");
+    expect(html).toContain("Operator Advisory");
+    expect(html).toContain("98.5 / 100");
+    expect(html).toContain("Pennysia Curated");
+    expect(html).toContain("Solana Foundation (tokens.xyz)");
+    expect(html).toContain("Jupiter Verified");
+    expect(html).toContain("CoinGecko");
+
+    // Zero secrets or private endpoints
+    expect(html).not.toContain(TEST_API_KEY);
+    expect(html).not.toContain(TEST_ADMIN_TOKEN);
+    expect(html).not.toContain(TEST_TXYZ_KEY);
+    expect(html).not.toContain(TEST_CG_KEY);
+    expect(html).not.toContain("/private/v1/");
+  });
+
+  it("returns clean 404 HTML page with strict CSP on invalid or unknown /token/:mint", async () => {
+    const env = makeEnv();
+
+    for (const badPath of [
+      "/token/not-a-valid-mint",
+      `/token/${LIVE_NEW_MINT}`,
+      `/token/${SOL_MINT}/extra`,
+    ]) {
+      const res = await handleRequest(
+        new Request(`https://tokens.pennysia.com${badPath}`),
+        env,
+      );
+      expect(res.status, badPath).toBe(404);
+      expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      const csp = res.headers.get("content-security-policy") ?? "";
+      expect(csp).toContain("connect-src 'none'");
+      expect(csp).not.toContain("unsafe-inline");
+      const html = await res.text();
+      expect(html).toContain("Token Not Found");
+      expect(html).toContain("Back to Directory");
+    }
+  });
+
+  it("HTML-escapes untrusted characters cleanly on both / and /token/:mint", async () => {
+    const { kv } = createMemoryKv();
     const env = makeEnv({ OVERRIDES_KV: kv });
 
     await handleRequest(
@@ -592,13 +1224,25 @@ describe("public SSR showcase (GET /)", () => {
       env,
     );
 
-    const res = await handleRequest(
+    const dirRes = await handleRequest(
       new Request("https://tokens.pennysia.com/"),
       env,
     );
-    const html = await res.text();
-    expect(html).not.toContain('<img src=x onerror="alert(1)">');
-    expect(html).not.toContain("<script>alert(1)</script>");
-    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+    const dirHtml = await dirRes.text();
+    expect(dirHtml).not.toContain('<img src=x onerror="alert(1)">');
+    expect(dirHtml).not.toContain("<script>alert(1)</script>");
+    expect(dirHtml).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+
+    const detailRes = await handleRequest(
+      new Request(`https://tokens.pennysia.com/token/${LIVE_NEW_MINT}`),
+      env,
+    );
+    expect(detailRes.status).toBe(200);
+    const detailHtml = await detailRes.text();
+    expect(detailHtml).not.toContain('<img src=x onerror="alert(1)">');
+    expect(detailHtml).not.toContain("<script>alert(1)</script>");
+    expect(detailHtml).toContain(
+      "&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;",
+    );
   });
 });

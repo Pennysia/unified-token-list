@@ -1,17 +1,45 @@
 import rawCuratedData from "../data/curated.json";
 import {
+  clearCoinGeckoCache,
+  type CoinGeckoMarketRecord,
+  type CoinGeckoSourceData,
+  fetchCoinGeckoSource,
+} from "./sources/coingecko.js";
+import {
+  fetchJupiterVerifiedSource,
+  type JupiterTokenRecord,
+} from "./sources/jupiter.js";
+import {
+  fetchTokensXyzSource,
+  type TokensXyzTokenRecord,
+} from "./sources/tokens-xyz.js";
+import {
+  CURATED_LIST_IDS,
+  CURATED_LIST_SPECS,
+  type CuratedListId,
   type CuratedSeedToken,
   isValidSolanaMint,
-  type PrivateRegistryResponse,
+  type PennysiaPrivateRegistryPayload,
+  type RegistryListInfo,
   type RegistryToken,
+  type TokenAdvisory,
+  type TokenMarket,
   type TokenOverride,
+  type TokenProgram,
+  type TokenRisk,
+  type TokenStatus,
   validateCuratedSeedToken,
   validateOverrideInput,
+  type WorkerEnv,
 } from "./types.js";
 
 const OVERRIDE_KEY_PREFIX = "override:";
-const JUPITER_VERIFIED_V2_URL =
-  "https://lite-api.jup.ag/tokens/v2/tag?query=verified";
+
+/**
+ * In-memory fresh TTL for the aggregated multi-source registry snapshot (3 minutes).
+ * Never persisted to KV or disk (CoinGecko compliance).
+ */
+export const REGISTRY_CACHE_TTL_MS = 3 * 60 * 1000;
 
 /**
  * Returns the validated canonical seed tokens from data/curated.json.
@@ -31,7 +59,9 @@ export function loadCuratedSeed(): CuratedSeedToken[] {
       throw new Error(`Invalid curated seed data: ${result.errors.join("; ")}`);
     }
     if (seenMints.has(result.value.mint)) {
-      throw new Error(`Duplicate mint in curated seed data: ${result.value.mint}`);
+      throw new Error(
+        `Duplicate mint in curated seed data: ${result.value.mint}`,
+      );
     }
     seenMints.add(result.value.mint);
     tokens.push(result.value);
@@ -66,7 +96,11 @@ function parseStoredOverride(
 ): TokenOverride | null {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
       return null;
     }
     const obj = parsed as Record<string, unknown>;
@@ -150,8 +184,7 @@ export async function upsertKvOverride(
   input: unknown,
   nowMs: number = Date.now(),
 ): Promise<
-  | { ok: true; override: TokenOverride }
-  | { ok: false; errors: string[] }
+  { ok: true; override: TokenOverride } | { ok: false; errors: string[] }
 > {
   const seedMap = getCuratedSeedMap();
   const maybeMint =
@@ -174,6 +207,7 @@ export async function upsertKvOverride(
   };
 
   await kv.put(overrideStorageKey(override.mint), JSON.stringify(override));
+  invalidateRegistryCache(kv);
   return { ok: true, override };
 }
 
@@ -190,182 +224,395 @@ export async function deleteKvOverride(
   const key = overrideStorageKey(mint);
   const existing = await kv.get(key, "text");
   await kv.delete(key);
+  invalidateRegistryCache(kv);
   return existing !== null;
 }
 
 export interface BuildRegistryOptions {
   seed?: readonly CuratedSeedToken[];
   overrides?: readonly TokenOverride[];
-  jupiterVerifiedMints?: ReadonlySet<string>;
+  tokensXyz?: ReadonlyMap<string, TokensXyzTokenRecord>;
+  jupiter?: ReadonlyMap<string, JupiterTokenRecord>;
+  coingecko?: CoinGeckoSourceData;
+  nowMs?: number;
 }
 
-function appendUniqueSource(sources: string[], source: string): string[] {
-  return sources.includes(source) ? sources : [...sources, source];
+function mergeCuratedLists(
+  ...listArrays: Array<readonly CuratedListId[] | undefined>
+): CuratedListId[] {
+  const present = new Set<CuratedListId>();
+  for (const arr of listArrays) {
+    if (!arr) continue;
+    for (const id of arr) {
+      present.add(id);
+    }
+  }
+  // Keep deterministic canonical list ordering
+  const ordered: CuratedListId[] = [];
+  for (const id of CURATED_LIST_IDS) {
+    if (present.has(id)) {
+      ordered.push(id);
+    }
+  }
+  return ordered;
 }
 
-function hasCompleteTokenMetadata(
-  override: TokenOverride,
-): override is TokenOverride &
-  Required<
-    Pick<TokenOverride, "symbol" | "name" | "decimals" | "program" | "lists">
-  > {
-  return (
-    override.symbol !== undefined &&
-    override.name !== undefined &&
-    override.decimals !== undefined &&
-    override.program !== undefined &&
-    override.lists !== undefined
-  );
+function resolveCoingeckoMatch(
+  mint: string,
+  candidateId: string | null | undefined,
+  coingecko: CoinGeckoSourceData | undefined,
+): CoinGeckoMarketRecord | undefined {
+  if (!coingecko) return undefined;
+  const direct = coingecko.byMint.get(mint);
+  if (direct) return direct;
+  if (candidateId) {
+    const byId = coingecko.byId.get(candidateId);
+    if (byId && (byId.mint === null || byId.mint === mint)) {
+      return byId;
+    }
+  }
+  return undefined;
+}
+
+function sortTier(token: RegistryToken): number {
+  const isPennysiaCore =
+    token.sources.includes("pennysia") || token.sources.includes("kv-override");
+  if (isPennysiaCore && token.status === "verified") return 0;
+  if (token.status === "verified") return 1;
+  return 2;
+}
+
+function compareDescNullable(a: number | null, b: number | null): number {
+  if (a !== null && b !== null) {
+    if (a !== b) return b - a;
+    return 0;
+  }
+  if (a !== null) return -1;
+  if (b !== null) return 1;
+  return 0;
+}
+
+function compareAscNullable(a: number | null, b: number | null): number {
+  if (a !== null && b !== null) {
+    if (a !== b) return a - b;
+    return 0;
+  }
+  if (a !== null) return -1;
+  if (b !== null) return 1;
+  return 0;
 }
 
 /**
- * Merges curated.json seed entries, live KV overrides, and optional upstream
- * Jupiter Verified enrichment with strict precedence:
- *
- *   blocked > override > curated.json
- *
- * Upstream enrichment only annotates `sources` on non-blocked tokens and can
- * never promote, add, or unblock a mint.
+ * Merges all registry layers with strict precedence:
+ *   1. KV Override (status === "blocked") -> excluded from `tokens`, added to `blockedMints`
+ *   2. KV Override (verified / listed) -> overrides metadata, status, lists, notes, website
+ *   3. Pennysia data/curated.json seed -> "pennysia" source, verified status, curated lists
+ *   4. tokens.xyz curated lists -> "tokens.xyz" source, verified unless advisory flagged, lists
+ *   5. Jupiter Verified v2 -> "jupiter" source, decimals, program, audit risk, liquidity, holders
+ *   6. CoinGecko Solana Ecosystem -> "coingecko" source, price/changes/mcap/fdv/rank/volume/supply
  */
 export function buildRegistrySnapshot(
   options: BuildRegistryOptions = {},
-): PrivateRegistryResponse {
+): PennysiaPrivateRegistryPayload {
   const seed = options.seed ?? CURATED_SEED_CACHE;
   const overrides = options.overrides ?? [];
-  const jupiterVerified = options.jupiterVerifiedMints;
+  const tokensXyz = options.tokensXyz;
+  const jupiter = options.jupiter;
+  const coingecko = options.coingecko;
+
+  const seedByMint = new Map<string, CuratedSeedToken>();
+  const seedOrder = new Map<string, number>();
+  let maxUpdatedAt = 0;
+
+  for (let i = 0; i < seed.length; i += 1) {
+    const item = seed[i];
+    if (!item) continue;
+    seedByMint.set(item.mint, item);
+    seedOrder.set(item.mint, i);
+    if (item.updatedAt > maxUpdatedAt) {
+      maxUpdatedAt = item.updatedAt;
+    }
+  }
 
   const overrideByMint = new Map<string, TokenOverride>();
   for (const override of overrides) {
     overrideByMint.set(override.mint, override);
-  }
-
-  const tokensByMint = new Map<string, RegistryToken>();
-  const blockedSet = new Set<string>();
-  let maxUpdatedAt = 0;
-
-  // 1. Load curated.json seed entries and apply matching KV overrides
-  for (const item of seed) {
-    if (item.updatedAt > maxUpdatedAt) {
-      maxUpdatedAt = item.updatedAt;
-    }
-
-    const override = overrideByMint.get(item.mint);
-    if (override && override.updatedAt > maxUpdatedAt) {
-      maxUpdatedAt = override.updatedAt;
-    }
-
-    // Precedence: blocked > override > curated.json
-    const effectiveStatus =
-      item.status === "blocked" || override?.status === "blocked"
-        ? "blocked"
-        : (override?.status ?? item.status);
-
-    let sources = ["pennysia"];
-    if (override) {
-      sources = appendUniqueSource(sources, "kv-override");
-    }
-
-    const merged: RegistryToken = {
-      mint: item.mint,
-      symbol: override?.symbol ?? item.symbol,
-      name: override?.name ?? item.name,
-      decimals: override?.decimals ?? item.decimals,
-      program: override?.program ?? item.program,
-      status: effectiveStatus,
-      lists: override?.lists ? [...override.lists] : [...item.lists],
-      sources,
-      logoUrl: override?.logoUrl !== undefined ? override.logoUrl : item.logoUrl,
-      coingeckoId:
-        override?.coingeckoId !== undefined
-          ? override.coingeckoId
-          : item.coingeckoId,
-      website: override?.website !== undefined ? override.website : item.website,
-      notes: override?.notes !== undefined ? override.notes : item.notes,
-    };
-
-    if (effectiveStatus === "blocked") {
-      blockedSet.add(item.mint);
-    }
-
-    tokensByMint.set(item.mint, merged);
-  }
-
-  // 2. Apply live KV overrides for mints not present in curated.json
-  for (const override of overrides) {
-    if (tokensByMint.has(override.mint)) continue;
-
     if (override.updatedAt > maxUpdatedAt) {
       maxUpdatedAt = override.updatedAt;
     }
+  }
 
-    if (override.status === "blocked") {
-      blockedSet.add(override.mint);
-      if (hasCompleteTokenMetadata(override)) {
-        tokensByMint.set(override.mint, {
-          mint: override.mint,
-          symbol: override.symbol,
-          name: override.name,
-          decimals: override.decimals,
-          program: override.program,
-          status: "blocked",
-          lists: [...override.lists],
-          sources: ["kv-override"],
-          logoUrl: override.logoUrl ?? null,
-          coingeckoId: override.coingeckoId ?? null,
-          website: override.website ?? null,
-          notes: override.notes ?? null,
-        });
-      }
+  // Collect all candidate mints across all sources
+  const allMints = new Set<string>();
+  for (const mint of seedByMint.keys()) allMints.add(mint);
+  for (const mint of overrideByMint.keys()) allMints.add(mint);
+  if (tokensXyz) {
+    for (const mint of tokensXyz.keys()) allMints.add(mint);
+  }
+  if (jupiter) {
+    for (const mint of jupiter.keys()) allMints.add(mint);
+  }
+  if (coingecko) {
+    for (const mint of coingecko.byMint.keys()) allMints.add(mint);
+  }
+
+  const blockedSet = new Set<string>();
+  const tokens: RegistryToken[] = [];
+
+  for (const mint of allMints) {
+    const override = overrideByMint.get(mint);
+    const seedItem = seedByMint.get(mint);
+
+    // Layer 1: Blocked takes absolute precedence — exclude from `tokens`, add to `blockedMints`
+    if (override?.status === "blocked" || seedItem?.status === "blocked") {
+      blockedSet.add(mint);
       continue;
     }
 
-    if (!hasCompleteTokenMetadata(override)) {
+    const txyz = tokensXyz?.get(mint);
+    const jup = jupiter?.get(mint);
+    const cg = resolveCoingeckoMatch(
+      mint,
+      override?.coingeckoId ?? seedItem?.coingeckoId ?? txyz?.coingeckoId,
+      coingecko,
+    );
+
+    // Resolve core identity fields with strict precedence
+    const symbol =
+      override?.symbol ??
+      seedItem?.symbol ??
+      txyz?.symbol ??
+      jup?.symbol ??
+      cg?.symbol ??
+      null;
+    const name =
+      override?.name ??
+      seedItem?.name ??
+      txyz?.name ??
+      jup?.name ??
+      cg?.name ??
+      null;
+
+    if (!symbol || !name) {
       continue;
     }
 
-    tokensByMint.set(override.mint, {
-      mint: override.mint,
-      symbol: override.symbol,
-      name: override.name,
-      decimals: override.decimals,
-      program: override.program,
-      status: override.status,
-      lists: [...override.lists],
-      sources: ["kv-override"],
-      logoUrl: override.logoUrl ?? null,
-      coingeckoId: override.coingeckoId ?? null,
-      website: override.website ?? null,
-      notes: override.notes ?? null,
+    const decimals: number | null =
+      override?.decimals ??
+      seedItem?.decimals ??
+      jup?.decimals ??
+      txyz?.decimals ??
+      null;
+
+    const program: TokenProgram =
+      override?.program ??
+      seedItem?.program ??
+      jup?.program ??
+      txyz?.program ??
+      "spl-token";
+
+    const advisory: TokenAdvisory =
+      txyz?.advisory === "flagged" ? "flagged" : "none";
+
+    // Status precedence:
+    //   KV Override > Pennysia seed > (advisory flagged -> listed) > tokens.xyz/Jupiter (verified) > CoinGecko (listed)
+    let status: TokenStatus;
+    if (override) {
+      status = override.status;
+    } else if (seedItem) {
+      status = seedItem.status;
+    } else if (advisory === "flagged") {
+      status = "listed";
+    } else if (txyz || jup) {
+      status = "verified";
+    } else {
+      status = "listed";
+    }
+
+    // Curated list memberships
+    const jupLists: CuratedListId[] | undefined =
+      jup && jup.tags.some((t) => t.toLowerCase() === "lst")
+        ? ["lsts"]
+        : undefined;
+    const lists: CuratedListId[] = override?.lists
+      ? [...override.lists]
+      : mergeCuratedLists(seedItem?.lists, txyz?.lists, jupLists);
+
+    // Sources provenance
+    const sources: string[] = [];
+    if (override) sources.push("kv-override");
+    if (seedItem) sources.push("pennysia");
+    if (txyz) sources.push("tokens.xyz");
+    if (jup) sources.push("jupiter");
+    if (cg) sources.push("coingecko");
+
+    // Metadata
+    const logoUrl =
+      override?.logoUrl !== undefined
+        ? override.logoUrl
+        : (seedItem?.logoUrl ??
+          txyz?.logoUrl ??
+          cg?.logoUrl ??
+          jup?.logoUrl ??
+          null);
+
+    const coingeckoId =
+      override?.coingeckoId !== undefined
+        ? override.coingeckoId
+        : (seedItem?.coingeckoId ??
+          cg?.coingeckoId ??
+          txyz?.coingeckoId ??
+          null);
+
+    const website =
+      override?.website !== undefined
+        ? override.website
+        : (seedItem?.website ?? txyz?.website ?? jup?.website ?? null);
+
+    const notes =
+      override?.notes !== undefined
+        ? override.notes
+        : (seedItem?.notes ?? null);
+
+    const risk: TokenRisk = {
+      mintAuthorityRevoked: jup?.mintAuthorityRevoked ?? null,
+      freezeAuthorityRevoked: jup?.freezeAuthorityRevoked ?? null,
+      organicScore: jup?.organicScore ?? null,
+    };
+
+    const market: TokenMarket = {
+      priceUsd: cg?.priceUsd ?? txyz?.priceUsd ?? jup?.priceUsd ?? null,
+      change1hPct: cg?.change1hPct ?? txyz?.change1hPct ?? null,
+      change24hPct:
+        cg?.change24hPct ?? txyz?.change24hPct ?? jup?.change24hPct ?? null,
+      change7dPct: cg?.change7dPct ?? null,
+      marketCapUsd:
+        cg?.marketCapUsd ?? txyz?.marketCapUsd ?? jup?.marketCapUsd ?? null,
+      fdvUsd: cg?.fdvUsd ?? txyz?.fdvUsd ?? jup?.fdvUsd ?? null,
+      marketCapRank: cg?.marketCapRank ?? null,
+      volume24hUsd:
+        cg?.volume24hUsd ?? txyz?.volume24hUsd ?? jup?.volume24hUsd ?? null,
+      circulatingSupply:
+        cg?.circulatingSupply ?? jup?.circulatingSupply ?? null,
+      totalSupply: cg?.totalSupply ?? jup?.totalSupply ?? null,
+      maxSupply: cg?.maxSupply ?? null,
+      liquidityUsd: jup?.liquidityUsd ?? txyz?.liquidityUsd ?? null,
+      holders: jup?.holders ?? null,
+    };
+
+    tokens.push({
+      mint,
+      symbol,
+      name,
+      decimals,
+      program,
+      status,
+      lists,
+      sources,
+      logoUrl,
+      coingeckoId,
+      website,
+      notes,
+      advisory,
+      risk,
+      market,
     });
   }
 
-  // 3. Optional upstream Jupiter Verified v2 provenance enrichment (never unblocks)
-  const tokens: RegistryToken[] = [];
+  // Sort cleanly: Pennysia-verified first, then marketCapUsd desc, marketCapRank asc,
+  // volume24hUsd desc, curated seed order (when unpriced), symbol asc, mint asc.
+  tokens.sort((a, b) => {
+    const tierDiff = sortTier(a) - sortTier(b);
+    if (tierDiff !== 0) return tierDiff;
+
+    const mcapDiff = compareDescNullable(
+      a.market.marketCapUsd,
+      b.market.marketCapUsd,
+    );
+    if (mcapDiff !== 0) return mcapDiff;
+
+    const rankDiff = compareAscNullable(
+      a.market.marketCapRank,
+      b.market.marketCapRank,
+    );
+    if (rankDiff !== 0) return rankDiff;
+
+    const volDiff = compareDescNullable(
+      a.market.volume24hUsd,
+      b.market.volume24hUsd,
+    );
+    if (volDiff !== 0) return volDiff;
+
+    const aKvOnly =
+      a.sources.includes("kv-override") && !a.sources.includes("pennysia");
+    const bKvOnly =
+      b.sources.includes("kv-override") && !b.sources.includes("pennysia");
+    if (aKvOnly !== bKvOnly) return aKvOnly ? -1 : 1;
+
+    const aSeedIdx = seedOrder.get(a.mint);
+    const bSeedIdx = seedOrder.get(b.mint);
+    if (aSeedIdx !== undefined && bSeedIdx !== undefined) {
+      return aSeedIdx - bSeedIdx;
+    }
+
+    const symDiff = a.symbol.localeCompare(b.symbol, "en", {
+      sensitivity: "base",
+    });
+    if (symDiff !== 0) return symDiff;
+
+    return a.mint.localeCompare(b.mint);
+  });
+
+  // Compute live list counts and verifiedMints
+  const listCounts = new Map<CuratedListId, number>();
+  for (const id of CURATED_LIST_IDS) {
+    listCounts.set(id, 0);
+  }
+
   const verifiedMints: string[] = [];
-
-  for (const token of tokensByMint.values()) {
-    const isBlocked = blockedSet.has(token.mint) || token.status === "blocked";
-    const sources =
-      !isBlocked && jupiterVerified?.has(token.mint)
-        ? appendUniqueSource(token.sources, "jupiter-verified")
-        : token.sources;
-
-    const finalToken: RegistryToken = {
-      ...token,
-      status: isBlocked ? "blocked" : token.status,
-      sources,
-    };
-
-    tokens.push(finalToken);
-    if (!isBlocked && finalToken.status === "verified") {
-      verifiedMints.push(finalToken.mint);
+  for (const token of tokens) {
+    if (token.status === "verified") {
+      verifiedMints.push(token.mint);
+    }
+    for (const listId of token.lists) {
+      listCounts.set(listId, (listCounts.get(listId) ?? 0) + 1);
     }
   }
+
+  const lists: RegistryListInfo[] = CURATED_LIST_SPECS.map((spec) => ({
+    id: spec.id,
+    label: spec.label,
+    description: spec.description,
+    count: listCounts.get(spec.id) ?? 0,
+  }));
+
+  const sourcesActive: string[] = ["pennysia"];
+  if (overrides.length > 0) sourcesActive.push("kv-override");
+  if (tokensXyz && tokensXyz.size > 0) sourcesActive.push("tokens.xyz");
+  if (jupiter && jupiter.size > 0) sourcesActive.push("jupiter");
+  if (coingecko && (coingecko.byMint.size > 0 || coingecko.byId.size > 0)) {
+    sourcesActive.push("coingecko");
+  }
+
+  const hasLiveUpstreams =
+    (tokensXyz?.size ?? 0) > 0 ||
+    (jupiter?.size ?? 0) > 0 ||
+    (coingecko?.byMint.size ?? 0) > 0 ||
+    (coingecko?.byId.size ?? 0) > 0;
+
+  const updatedAt =
+    hasLiveUpstreams && options.nowMs !== undefined
+      ? Math.max(maxUpdatedAt, Math.trunc(options.nowMs))
+      : maxUpdatedAt;
 
   const blockedMints = Array.from(blockedSet).sort();
 
   return {
-    updatedAt: maxUpdatedAt,
+    updatedAt,
+    totalCount: tokens.length,
+    verifiedCount: verifiedMints.length,
+    sourcesActive,
+    lists,
     tokens,
     verifiedMints,
     blockedMints,
@@ -376,7 +623,7 @@ export function buildRegistrySnapshot(
  * Produces the showcase list of tokens safe for public display (excludes blocked mints).
  */
 export function selectShowcaseTokens(
-  snapshot: PrivateRegistryResponse,
+  snapshot: PennysiaPrivateRegistryPayload,
 ): RegistryToken[] {
   const blocked = new Set(snapshot.blockedMints);
   return snapshot.tokens.filter(
@@ -384,63 +631,155 @@ export function selectShowcaseTokens(
   );
 }
 
-/**
- * Optional upstream helper for enriching token provenance with Jupiter Verified v2.
- * Fails closed with an explicit error result rather than synthesizing empty data.
- */
-export async function fetchJupiterVerifiedMints(
-  fetchImpl: typeof fetch = fetch,
-  endpoint: string = JUPITER_VERIFIED_V2_URL,
-): Promise<{ ok: true; mints: Set<string> } | { ok: false; error: string }> {
-  try {
-    const response = await fetchImpl(endpoint, {
-      method: "GET",
-      headers: { accept: "application/json" },
-    });
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: `Jupiter Verified API responded with HTTP ${response.status}`,
-      };
-    }
+// --- In-memory snapshot cache + single-flight promise deduplication ---
 
-    const payload: unknown = await response.json();
-    if (!Array.isArray(payload)) {
-      return {
-        ok: false,
-        error: "Jupiter Verified API returned a non-array payload",
-      };
-    }
+interface SnapshotCacheBucket {
+  fingerprint: string;
+  fetchedAt: number;
+  snapshot: PennysiaPrivateRegistryPayload;
+}
 
-    const mints = new Set<string>();
-    for (const item of payload) {
-      if (typeof item !== "object" || item === null) continue;
-      const candidate =
-        "id" in item && typeof item.id === "string"
-          ? item.id
-          : "address" in item && typeof item.address === "string"
-            ? item.address
-            : null;
-      if (candidate && isValidSolanaMint(candidate)) {
-        mints.add(candidate);
-      }
-    }
+interface InFlightBucket {
+  fingerprint: string;
+  promise: Promise<PennysiaPrivateRegistryPayload>;
+}
 
-    return { ok: true, mints };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-    };
+const kvSnapshotCache = new WeakMap<KVNamespace, SnapshotCacheBucket>();
+const kvInFlight = new WeakMap<KVNamespace, InFlightBucket>();
+let noKvSnapshotCache: SnapshotCacheBucket | null = null;
+let noKvInFlight: InFlightBucket | null = null;
+
+function envCacheFingerprint(env: WorkerEnv): string {
+  // Never include raw secret values in cache keys
+  const hasTxyz = Boolean(env.TOKENS_XYZ_API_KEY?.trim());
+  const hasJup = Boolean(env.JUPITER_API_KEY?.trim());
+  const hasCg = Boolean(env.COINGECKO_API_KEY?.trim());
+  const cgPlan = env.COINGECKO_PLAN?.trim().toLowerCase() ?? "";
+  return `txyz:${hasTxyz}|jup:${hasJup}|cg:${hasCg}:${cgPlan}`;
+}
+
+export function invalidateRegistryCache(kv?: KVNamespace): void {
+  if (kv) {
+    kvSnapshotCache.delete(kv);
+    kvInFlight.delete(kv);
+  } else {
+    noKvSnapshotCache = null;
+    noKvInFlight = null;
   }
 }
 
+export function clearAllRegistryCaches(): void {
+  noKvSnapshotCache = null;
+  noKvInFlight = null;
+  clearCoinGeckoCache();
+}
+
+export interface GetPrivateRegistryOptions {
+  fetchImpl?: typeof fetch;
+  nowMs?: number;
+  bypassCache?: boolean;
+}
+
+async function buildLiveRegistrySnapshot(
+  env: WorkerEnv,
+  options: GetPrivateRegistryOptions,
+): Promise<PennysiaPrivateRegistryPayload> {
+  const nowMs = options.nowMs ?? Date.now();
+  const [overrides, tokensXyz, jupiter, coingecko] = await Promise.all([
+    listKvOverrides(env.OVERRIDES_KV),
+    fetchTokensXyzSource({
+      apiKey: env.TOKENS_XYZ_API_KEY,
+      fetchImpl: options.fetchImpl,
+    }),
+    fetchJupiterVerifiedSource({
+      apiKey: env.JUPITER_API_KEY,
+      fetchImpl: options.fetchImpl,
+    }),
+    fetchCoinGeckoSource({
+      apiKey: env.COINGECKO_API_KEY,
+      plan: env.COINGECKO_PLAN,
+      fetchImpl: options.fetchImpl,
+      nowMs,
+      bypassCache: options.bypassCache,
+    }),
+  ]);
+
+  return buildRegistrySnapshot({
+    overrides,
+    tokensXyz,
+    jupiter,
+    coingecko,
+    nowMs,
+  });
+}
+
 /**
- * Loads the complete private registry snapshot (curated.json + optional KV overrides).
+ * Loads the complete unified multi-source private registry snapshot with a
+ * 3-minute in-memory cache and single-flight promise deduplication.
+ *
+ * Strictly never persists upstream CoinGecko data to KV or disk.
  */
 export async function getPrivateRegistry(
-  kv: KVNamespace | undefined,
-): Promise<PrivateRegistryResponse> {
-  const overrides = await listKvOverrides(kv);
-  return buildRegistrySnapshot({ overrides });
+  env: WorkerEnv,
+  options: GetPrivateRegistryOptions = {},
+): Promise<PennysiaPrivateRegistryPayload> {
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const now = options.nowMs ?? Date.now();
+  const kv = env.OVERRIDES_KV;
+  const fingerprint = envCacheFingerprint(env);
+
+  if (useCache) {
+    const cached = kv ? kvSnapshotCache.get(kv) : noKvSnapshotCache;
+    if (
+      cached &&
+      cached.fingerprint === fingerprint &&
+      now - cached.fetchedAt >= 0 &&
+      now - cached.fetchedAt < REGISTRY_CACHE_TTL_MS
+    ) {
+      return cached.snapshot;
+    }
+
+    const inFlight = kv ? kvInFlight.get(kv) : noKvInFlight;
+    if (inFlight && inFlight.fingerprint === fingerprint) {
+      return inFlight.promise;
+    }
+  }
+
+  const promise = buildLiveRegistrySnapshot(env, options)
+    .then((snapshot) => {
+      if (useCache) {
+        const entry: SnapshotCacheBucket = {
+          fingerprint,
+          fetchedAt: options.nowMs ?? Date.now(),
+          snapshot,
+        };
+        if (kv) {
+          kvSnapshotCache.set(kv, entry);
+        } else {
+          noKvSnapshotCache = entry;
+        }
+      }
+      return snapshot;
+    })
+    .finally(() => {
+      if (!useCache) return;
+      if (kv) {
+        if (kvInFlight.get(kv)?.promise === promise) {
+          kvInFlight.delete(kv);
+        }
+      } else if (noKvInFlight?.promise === promise) {
+        noKvInFlight = null;
+      }
+    });
+
+  if (useCache) {
+    const bucket: InFlightBucket = { fingerprint, promise };
+    if (kv) {
+      kvInFlight.set(kv, bucket);
+    } else {
+      noKvInFlight = bucket;
+    }
+  }
+
+  return promise;
 }
