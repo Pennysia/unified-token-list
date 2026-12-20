@@ -14,6 +14,7 @@ import {
 } from "./sources/coingecko.js";
 import { clearSolanaPoolsCache } from "./sources/geckoterminal.js";
 import {
+  fetchJupiterTokensByMints,
   fetchJupiterVerifiedSource,
   type JupiterTokenRecord,
 } from "./sources/jupiter.js";
@@ -601,12 +602,30 @@ export function buildRegistrySnapshot(
         ? null
         : (txyz?.fdvUsd ?? null);
 
+    // Derive exact observed 24h % change from real CoinGecko 7D sparkline trailing 24h
+    // observations ONLY when upstream omitted change24hPct (never synthesized).
+    let derivedChange24hPct: number | null =
+      cg?.change24hPct ?? txyz?.change24hPct ?? jup?.change24hPct ?? null;
+    const realSpark7d = cg?.sparkline7d ?? null;
+    if (derivedChange24hPct === null && realSpark7d && realSpark7d.length >= 12) {
+      const sliceCount = Math.max(12, Math.round(realSpark7d.length / 7) + 2);
+      const start24 = realSpark7d[Math.max(0, realSpark7d.length - sliceCount)];
+      const end24 = realSpark7d[realSpark7d.length - 1];
+      if (
+        typeof start24 === "number" &&
+        typeof end24 === "number" &&
+        start24 > 0 &&
+        end24 > 0
+      ) {
+        derivedChange24hPct = ((end24 - start24) / start24) * 100;
+      }
+    }
+
     const market: TokenMarket = {
       priceUsd: observedPriceUsd,
       change1hPct:
         cg?.change1hPct ?? txyz?.change1hPct ?? jup?.change1hPct ?? null,
-      change24hPct:
-        cg?.change24hPct ?? txyz?.change24hPct ?? jup?.change24hPct ?? null,
+      change24hPct: derivedChange24hPct,
       change7dPct: cg?.change7dPct ?? null,
       marketCapUsd: cg?.marketCapUsd ?? safeTxyzMcap ?? safeJup.marketCapUsd,
       fdvUsd: cg?.fdvUsd ?? safeTxyzFdv ?? safeJup.fdvUsd,
@@ -929,9 +948,38 @@ async function buildLiveRegistrySnapshot(
     }),
   ]);
 
-  // Stage-2 CoinGecko ID batch enrichment: fetch live market stats & 84-pt 7D sparklines
-  // for all curated/tokens.xyz/active Jupiter tokens with a known CoinGecko ID outside
-  // `category=solana-ecosystem` (e.g. WBTC, ETH, dSOL, WYLDS, WM, xStocks, Backpack, Ondo).
+  // Stage-2 Enrichment (in parallel):
+  // A) Jupiter batch search for curated seed & KV override mints absent from `query=verified`
+  //    (fills live liquidity, holders, 24h stats, and mint/freeze authority audits).
+  // B) CoinGecko ID batch enrichment for curated/tokens.xyz/active Jupiter tokens outside
+  //    `category=solana-ecosystem` (fills live market stats & 84-pt 7D sparklines).
+  const missingCuratedForJup: string[] = [];
+  if (jupiter.size > 0) {
+    for (const s of CURATED_SEED_CACHE) {
+      if (!jupiter.has(s.mint)) missingCuratedForJup.push(s.mint);
+    }
+    for (const ov of overrides) {
+      if (ov.status !== "blocked" && !jupiter.has(ov.mint)) {
+        missingCuratedForJup.push(ov.mint);
+      }
+    }
+  }
+
+  const stage2Tasks: Promise<unknown>[] = [];
+
+  if (missingCuratedForJup.length > 0) {
+    stage2Tasks.push(
+      fetchJupiterTokensByMints(missingCuratedForJup, {
+        apiKey: env.JUPITER_API_KEY,
+        fetchImpl: options.fetchImpl,
+      }).then((extra) => {
+        for (const [m, rec] of extra) {
+          if (!jupiter.has(m)) jupiter.set(m, rec);
+        }
+      }),
+    );
+  }
+
   if (coingecko.byId.size > 0 || (coingecko.mintToId?.size ?? 0) > 0) {
     const prioritizedIds: string[] = [];
     const seenIds = new Set<string>();
@@ -941,7 +989,7 @@ async function buildLiveRegistrySnapshot(
       prioritizedIds.push(id);
     };
 
-    // Priority 1: Pennysia Curated seed (98 core tokens) & KV overrides
+    // Priority 1: Pennysia Curated seed & KV overrides
     for (const ov of overrides) pushId(ov.coingeckoId);
     for (const s of CURATED_SEED_CACHE) {
       pushId(s.coingeckoId ?? coingecko.mintToId?.get(s.mint));
@@ -964,13 +1012,19 @@ async function buildLiveRegistrySnapshot(
     }
 
     if (prioritizedIds.length > 0) {
-      await enrichCoinGeckoMarketsByIds(coingecko, prioritizedIds, {
-        apiKey: env.COINGECKO_API_KEY,
-        plan: env.COINGECKO_PLAN,
-        fetchImpl: options.fetchImpl,
-        nowMs,
-      });
+      stage2Tasks.push(
+        enrichCoinGeckoMarketsByIds(coingecko, prioritizedIds, {
+          apiKey: env.COINGECKO_API_KEY,
+          plan: env.COINGECKO_PLAN,
+          fetchImpl: options.fetchImpl,
+          nowMs,
+        }),
+      );
     }
+  }
+
+  if (stage2Tasks.length > 0) {
+    await Promise.all(stage2Tasks);
   }
 
   return buildRegistrySnapshot({

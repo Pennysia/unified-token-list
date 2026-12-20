@@ -2430,15 +2430,22 @@ ${SHARED_THEME_CSS}
         let defaultPillY = PAD_T + 10;
         let defaultPillLabel = "";
 
+        const SUBS = ["\u2080","\u2081","\u2082","\u2083","\u2084","\u2085","\u2086","\u2087","\u2088","\u2089"];
         function fmtP(v) {
           if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
           if (v === 0) return "$0.00";
+          const sign = v < 0 ? "-" : "";
           const a = Math.abs(v);
-          if (a >= 10) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-          if (a >= 0.01) return "$" + v.toFixed(4);
-          if (a >= 0.0001) return "$" + v.toFixed(6);
-          return "$" + v.toPrecision(3);
+          if (a >= 10) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          if (a >= 1) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+          if (a >= 0.01) return sign + "$" + a.toFixed(4);
+          if (a >= 0.0001) return sign + "$" + a.toFixed(6);
+          const m = /^(\d)\.(\d+)e-(\d+)$/.exec(a.toExponential(2));
+          if (m && Number(m[3]) - 1 >= 4) {
+            const sub = String(Number(m[3]) - 1).split("").map((c) => SUBS[Number(c)] || c).join("");
+            return sign + "$0.0" + sub + m[1] + m[2];
+          }
+          return sign + "$" + a.toPrecision(3);
         }
 
         function fmtDelta(v) {

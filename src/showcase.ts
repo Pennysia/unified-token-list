@@ -23,7 +23,6 @@ import {
   renderStickyHeaderHtml,
   safeJsonForScript,
   SHARED_THEME_CSS,
-  shortenMint,
   sliceSparkline24h,
   THEME_TOGGLE_CLIENT_JS,
   type ThemePreference,
@@ -403,18 +402,10 @@ function buildHighlightCardHtml(options: {
   </div>`;
 }
 
-function buildTokenRow(
-  token: RegistryToken,
-  rowIdx: number,
-  dupSymbols: ReadonlySet<string>,
-): string {
+function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   const safeSymbol = escapeHtml(token.symbol);
   const safeName = escapeHtml(token.name);
   const detailHref = `/token/${encodeURIComponent(token.mint)}`;
-
-  const dupMark = dupSymbols.has(token.symbol.trim().toUpperCase())
-    ? `<span class="dup-mint-tag" title="Disambiguated mint: ${escapeHtml(token.mint)}">${escapeHtml(shortenMint(token.mint).replace("...", "…"))}</span>`
-    : "";
 
   const flaggedMark =
     token.advisory === "flagged"
@@ -449,7 +440,6 @@ function buildTokenRow(
       <span class="row-token-id${hasSpark ? " over-spark" : ""}">
         <span class="row-sym-line">
           <span class="row-sym-primary">${safeSymbol}</span>
-          ${dupMark}
           ${flaggedMark}
         </span>
         <span class="row-name-sub" title="${safeName}">${safeName}</span>
@@ -558,7 +548,7 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const dupSymbols = computeDuplicateSymbolSet(tokens);
   const initialTokens = tokens.slice(0, PAGE_SIZE);
   const rowsHtml = initialTokens
-    .map((token, idx) => buildTokenRow(token, idx, dupSymbols))
+    .map((token, idx) => buildTokenRow(token, idx))
     .join("\n");
   const remainingInitial = Math.max(0, tokens.length - initialTokens.length);
   const nextBatch = Math.min(PAGE_SIZE, remainingInitial);
@@ -1334,12 +1324,14 @@ ${SHARED_THEME_CSS}
       }
       thead th.col-price,
       td.col-price {
-        width: 82px;
+        width: 88px;
+        padding-right: 4px;
         font-size: 14px;
       }
       thead th.col-change,
       td.col-change {
-        width: 72px;
+        width: 74px;
+        padding-left: 8px;
         padding-right: 0;
         font-size: 13.5px;
       }
@@ -1347,7 +1339,7 @@ ${SHARED_THEME_CSS}
       .row-token-id { max-width: min(calc(100% - 42px), 130px); }
       .row-spark-svg {
         right: 0;
-        width: min(calc(100% - 42px), 136px);
+        width: min(calc(100% - 42px), 132px);
         height: 36px;
       }
     }
@@ -1362,17 +1354,19 @@ ${SHARED_THEME_CSS}
     @media (max-width: 420px) {
       thead th.col-price,
       td.col-price {
-        width: 76px;
+        width: 84px;
+        padding-right: 4px;
         font-size: 13.5px;
       }
       thead th.col-change,
       td.col-change {
-        width: 66px;
+        width: 70px;
+        padding-left: 8px;
         font-size: 13px;
       }
       .row-sym-primary { font-size: 14px; }
       .row-name-sub { font-size: 12px; }
-      .row-spark-svg { width: min(calc(100% - 40px), 110px); }
+      .row-spark-svg { width: min(calc(100% - 40px), 106px); }
     }
   </style>
 </head>
@@ -1495,15 +1489,22 @@ ${rowsHtml}
       let visibleLimit = pageSize;
       let filteredTokens = allTokens.slice();
 
+      const SUBS = ["\u2080","\u2081","\u2082","\u2083","\u2084","\u2085","\u2086","\u2087","\u2088","\u2089"];
       function fmtPrice(v) {
         if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
         if (v === 0) return "$0.00";
+        const sign = v < 0 ? "-" : "";
         const a = Math.abs(v);
-        if (a >= 10) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-        if (a >= 0.01) return "$" + v.toFixed(4);
-        if (a >= 0.0001) return "$" + v.toFixed(6);
-        return "$" + v.toPrecision(3);
+        if (a >= 10) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (a >= 1) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+        if (a >= 0.01) return sign + "$" + a.toFixed(4);
+        if (a >= 0.0001) return sign + "$" + a.toFixed(6);
+        const m = /^(\d)\.(\d+)e-(\d+)$/.exec(a.toExponential(2));
+        if (m && Number(m[3]) - 1 >= 4) {
+          const sub = String(Number(m[3]) - 1).split("").map((c) => SUBS[Number(c)] || c).join("");
+          return sign + "$0.0" + sub + m[1] + m[2];
+        }
+        return sign + "$" + a.toPrecision(3);
       }
 
       function fmtPct(v) {
@@ -1686,12 +1687,6 @@ ${rowsHtml}
         const idWrap = el("span", sparkNode ? "row-token-id over-spark" : "row-token-id");
         const symLine = el("span", "row-sym-line");
         symLine.appendChild(el("span", "row-sym-primary", t.s));
-        if (t.dup === 1) {
-          const shortM = t.m.length > 10 ? t.m.slice(0, 4) + "\u2026" + t.m.slice(-4) : t.m;
-          const dupEl = el("span", "dup-mint-tag", shortM);
-          dupEl.title = "Disambiguated mint: " + t.m;
-          symLine.appendChild(dupEl);
-        }
         if (t.a === "flagged") {
           const fl = el("span", "flag-pill", "Caution");
           fl.title = "Operator advisory flagged";

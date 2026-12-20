@@ -74,29 +74,49 @@ export function formatListLabel(listId: string): string {
   return spec ? spec.label : listId;
 }
 
+const SUBSCRIPT_DIGITS = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
+
+function toSubscriptInt(n: number): string {
+  return String(n)
+    .split("")
+    .map((ch) => SUBSCRIPT_DIGITS[Number(ch)] ?? ch)
+    .join("");
+}
+
 export function formatPriceUsd(price: number | null): string {
   if (price === null || !Number.isFinite(price)) return "—";
   if (price === 0) return "$0.00";
+  const sign = price < 0 ? "-" : "";
   const abs = Math.abs(price);
   if (abs >= 10) {
-    return `$${price.toLocaleString("en-US", {
+    return `${sign}$${abs.toLocaleString("en-US", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
   }
   if (abs >= 1) {
-    return `$${price.toLocaleString("en-US", {
+    return `${sign}$${abs.toLocaleString("en-US", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 4,
     })}`;
   }
   if (abs >= 0.01) {
-    return `$${price.toFixed(4)}`;
+    return `${sign}$${abs.toFixed(4)}`;
   }
   if (abs >= 0.0001) {
-    return `$${price.toFixed(6)}`;
+    return `${sign}$${abs.toFixed(6)}`;
   }
-  return `$${price.toPrecision(3)}`;
+  // Compact subscript zero notation (e.g. $0.0₅204 for BONK) so micro-prices stay crisp on mobile
+  const expStr = abs.toExponential(2); // e.g. "2.04e-6"
+  const match = /^(\d)\.(\d+)e-(\d+)$/.exec(expStr);
+  if (match) {
+    const leadingZeros = Number(match[3]) - 1;
+    const sigDigits = `${match[1]}${match[2]}`;
+    if (leadingZeros >= 4) {
+      return `${sign}$0.0${toSubscriptInt(leadingZeros)}${sigDigits}`;
+    }
+  }
+  return `${sign}$${abs.toPrecision(3)}`;
 }
 
 export function formatChangePct(pct: number | null): {
@@ -411,15 +431,22 @@ export const COMMAND_PALETTE_CLIENT_JS = `
         let activeIndex = 0;
         let currentMatches = [];
 
+        const SUBS = ["\u2080","\u2081","\u2082","\u2083","\u2084","\u2085","\u2086","\u2087","\u2088","\u2089"];
         function fmtP(v) {
           if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
           if (v === 0) return "$0.00";
+          const sign = v < 0 ? "-" : "";
           const a = Math.abs(v);
-          if (a >= 10) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-          if (a >= 0.01) return "$" + v.toFixed(4);
-          if (a >= 0.0001) return "$" + v.toFixed(6);
-          return "$" + v.toPrecision(3);
+          if (a >= 10) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          if (a >= 1) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+          if (a >= 0.01) return sign + "$" + a.toFixed(4);
+          if (a >= 0.0001) return sign + "$" + a.toFixed(6);
+          const m = /^(\d)\.(\d+)e-(\d+)$/.exec(a.toExponential(2));
+          if (m && Number(m[3]) - 1 >= 4) {
+            const sub = String(Number(m[3]) - 1).split("").map((c) => SUBS[Number(c)] || c).join("");
+            return sign + "$0.0" + sub + m[1] + m[2];
+          }
+          return sign + "$" + a.toPrecision(3);
         }
 
         function fmtV(v) {

@@ -22,10 +22,12 @@ import {
   resolveCoinGeckoEndpoint,
 } from "./sources/coingecko.js";
 import {
+  fetchJupiterTokensByMints,
   fetchJupiterVerifiedSource,
   JUPITER_LITE_VERIFIED_URL,
   JUPITER_PRO_VERIFIED_URL,
 } from "./sources/jupiter.js";
+import { formatPriceUsd } from "./ui-shared.js";
 import {
   fetchTokensXyzSource,
   mapTokensXyzListSlug,
@@ -693,6 +695,39 @@ describe("upstream source fetchers & fail-closed behavior", () => {
       fetchImpl: offlineFetch,
     });
     expect(errored.size).toBe(0);
+
+    // Batch mint lookup (/tokens/v2/search?query=...) & -100% fail-closed guard when usdPrice is null
+    const extra = await fetchJupiterTokensByMints([SOL_MINT, JUP_ONLY_MINT], {
+      fetchImpl: async () =>
+        Response.json([
+          {
+            id: SOL_MINT,
+            symbol: "WYLDS",
+            name: "Hastra Wrapped YLDS",
+            decimals: 6,
+            tokenProgram: TOKEN_2022_PROGRAM_ID,
+            usdPrice: 0.9994,
+            liquidity: 1137,
+            holderCount: 490,
+            stats24h: { priceChange: -0.097, buyVolume: 120, sellVolume: 98 },
+          },
+          {
+            id: JUP_ONLY_MINT,
+            symbol: "WM",
+            name: "WrappedM",
+            decimals: 6,
+            tokenProgram: TOKEN_2022_PROGRAM_ID,
+            // Missing usdPrice -> Jupiter emits bogus -100 priceChange -> must fail closed to null
+            liquidity: 10,
+            holderCount: 90,
+            stats24h: { priceChange: -100, buyVolume: 500, sellVolume: 449 },
+          },
+        ]),
+    });
+    expect(extra.get(SOL_MINT)?.holders).toBe(490);
+    expect(extra.get(SOL_MINT)?.change24hPct).toBeCloseTo(-0.097, 3);
+    expect(extra.get(JUP_ONLY_MINT)?.holders).toBe(90);
+    expect(extra.get(JUP_ONLY_MINT)?.change24hPct).toBeNull();
   });
 
   it("resolves CoinGecko Pro/Demo/Public endpoints and fails closed on 429 without touching KV", async () => {
@@ -1510,7 +1545,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).not.toContain("tc-verified");
     expect(html).not.toContain("palette-v-dot");
 
-    // Duplicate-symbol disambiguation helper
+    // Duplicate-symbol disambiguation helper + clean table rows (no mint chips on table rows)
     const { computeDuplicateSymbolSet } = await import("./ui-shared.js");
     const dups = computeDuplicateSymbolSet([
       { symbol: "SOL" },
@@ -1519,6 +1554,12 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     ]);
     expect(dups.has("WBTC")).toBe(true);
     expect(dups.has("SOL")).toBe(false);
+    expect(htmlWithoutScripts).not.toContain('class="dup-mint-tag"');
+
+    // Compact subscript zero notation for micro-prices (e.g. BONK) so mobile Price/24h never collide
+    expect(formatPriceUsd(0.00000204)).toBe("$0.0₅204");
+    expect(formatPriceUsd(0.003359)).toBe("$0.003359");
+    expect(formatPriceUsd(59.62)).toBe("$59.62");
 
     // SSR cookie-driven dark mode (zero hydration flash)
     const darkRes = await handleRequest(
