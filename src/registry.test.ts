@@ -1605,7 +1605,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     // Swiss-minimalist header, Registry Stats hero, ⌘K palette, 3 double-framed highlight cards, tabs, table & footer
     expect(html).toContain("Pennysia Tokens");
     expect(html).toContain("Find tokens...");
-    expect(html).toContain("Trade on Pennysia");
+    expect(html).toContain('>Trade <span aria-hidden="true">&#8599;</span></a>');
     expect(html).not.toContain("Assets API");
     expect(html).not.toContain("<h1>Tokens on Solana</h1>");
     expect(html).toContain("Verified Tokens");

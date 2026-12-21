@@ -327,7 +327,7 @@ export function renderStickyHeaderHtml(
       <div class="header-right">
         ${mobileSearchMarkup}
         ${THEME_TOGGLE_BUTTON_HTML}
-        <a class="header-cta" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer"><span class="cta-full">Trade on Pennysia</span><span class="cta-short">Trade</span> <span aria-hidden="true">&#8599;</span></a>
+        <a class="header-cta" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Trade <span aria-hidden="true">&#8599;</span></a>
       </div>
     </div>
   </header>`;
@@ -367,15 +367,15 @@ export function renderSiteFooterHtml(tradeBaseUrl: string): string {
       <div class="footer-left">
         <span class="footer-managed">Managed by</span>
         <a class="footer-logo-link" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer" aria-label="Pennysia">
-          <img class="footer-brand-logo brand-logo-light" src="/brand/logo-on-light.svg" alt="Pennysia" width="84" height="20" decoding="async" />
-          <img class="footer-brand-logo brand-logo-dark" src="/brand/logo-on-dark.svg" alt="Pennysia" width="84" height="20" decoding="async" />
+          <img class="footer-brand-logo brand-logo-light" src="/brand/logo-on-light.svg" alt="Pennysia" width="92" height="22" decoding="async" />
+          <img class="footer-brand-logo brand-logo-dark" src="/brand/logo-on-dark.svg" alt="Pennysia" width="92" height="22" decoding="async" />
         </a>
       </div>
       <nav class="footer-links" aria-label="Footer links">
-        <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Prime Broker</a>
-        <a href="/methodology">How It Works</a>
-        <a href="${safeTradeBaseUrl}/terms" target="_blank" rel="noopener noreferrer">Terms</a>
-        <a href="${safeTradeBaseUrl}/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
+        <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Prime Broker <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
+        <a href="/methodology">How It Works <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
+        <a href="${safeTradeBaseUrl}/terms" target="_blank" rel="noopener noreferrer">Terms <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
+        <a href="${safeTradeBaseUrl}/privacy" target="_blank" rel="noopener noreferrer">Privacy <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
       </nav>
     </div>
   </footer>`;
@@ -1104,8 +1104,6 @@ export const SHARED_THEME_CSS = `
       height: 18px;
     }
 
-    .cta-short { display: none; }
-
     /* Subtle short-mint disambiguator tag when multiple assets share a ticker */
     .dup-mint-tag {
       display: inline-flex;
@@ -1530,7 +1528,7 @@ export const SHARED_THEME_CSS = `
     }
 
     .footer-brand-logo {
-      height: 18px;
+      height: 22px;
       width: auto;
       flex: 0 0 auto;
     }
@@ -1542,6 +1540,9 @@ export const SHARED_THEME_CSS = `
     }
 
     .footer-links a {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       color: var(--text-medium);
       text-decoration: none;
       font-weight: 500;
@@ -1586,8 +1587,6 @@ export const SHARED_THEME_CSS = `
       .brand-logo { height: 22px; }
       .brand-divider { height: 14px; }
       .brand-product { font-size: 13px; }
-      .cta-full { display: none; }
-      .cta-short { display: inline; }
       .header-cta {
         height: 34px;
         padding: 0 12px;

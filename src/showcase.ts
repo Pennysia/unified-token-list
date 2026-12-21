@@ -14,7 +14,6 @@ import {
   formatCompactNumber,
   formatCompactUsd,
   formatPriceUsd,
-  formatSourceLabel,
   PENNYSIA_BRAND_HEAD_LINKS,
   renderCommandPaletteHtml,
   renderHtmlTagOpen,
@@ -468,20 +467,15 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   }
   const activeSourceList = Array.from(activeSourceSet);
   const sourceCount = Math.max(1, activeSourceList.length);
-  const sourceSummary = activeSourceList.map(formatSourceLabel).join(" · ");
 
   // Compute live, 100% observed verified-only registry stats for the 3-column hero strip
   let verifiedCount = 0;
-  let splCount = 0;
-  let token2022Count = 0;
   let liquidCount = 0;
   let totalLiquidityUsd = 0;
 
   for (const token of tokens) {
     if (token.status === "verified") {
       verifiedCount += 1;
-      if (token.program === "token-2022") token2022Count += 1;
-      else splCount += 1;
     }
     if (token.market.liquidityUsd !== null && token.market.liquidityUsd > 0) {
       liquidCount += 1;
@@ -489,13 +483,8 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     }
   }
 
-  const verifiedSub = `${splCount.toLocaleString("en-US")} SPL · ${token2022Count.toLocaleString("en-US")} Token-2022`;
   const liquidityValue =
     liquidCount > 0 ? formatCompactUsd(totalLiquidityUsd) : "—";
-  const liquiditySub =
-    liquidCount > 0
-      ? `Across ${liquidCount.toLocaleString("en-US")} liquid Solana assets`
-      : "Live on-chain DEX pool depth";
 
   const { featured, highestVolume, biggestGainer, biggestLoser } =
     pickHighlightCards(tokens);
@@ -592,7 +581,7 @@ ${SHARED_THEME_CSS}
       left: 0;
       top: 50%;
       width: 1px;
-      height: 36px;
+      height: 30px;
       transform: translateY(-50%);
       background: var(--border-light);
     }
@@ -602,7 +591,7 @@ ${SHARED_THEME_CSS}
       align-items: center;
       justify-content: center;
       gap: 6px;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 500;
       color: var(--text-low);
       letter-spacing: -0.005em;
@@ -622,15 +611,6 @@ ${SHARED_THEME_CSS}
       letter-spacing: -0.03em;
       line-height: 1.15;
       color: var(--text-extra-high);
-    }
-
-    .hero-stat-sub {
-      font-size: 12px;
-      color: var(--text-low);
-      max-width: 240px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
 
     /* 4 Institutional Jewel Hero Cards (HeroPromoShell.module.css + TokenCard.module.css) */
@@ -1398,7 +1378,6 @@ ${SHARED_THEME_CSS}
       .hero-stats { margin: 22px auto; }
       .hero-stat { padding: 6px 16px; }
       .hero-stat-val { font-size: 22px; }
-      .hero-stat-sub { max-width: 150px; }
     }
 
     @media (max-width: 600px) {
@@ -1442,22 +1421,19 @@ ${SHARED_THEME_CSS}
   <div class="page-shell">
     <section class="hero-stats" aria-label="Registry overview statistics">
       <div class="hero-stat">
+        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}</div>
         <div class="hero-stat-label">
           <span class="hero-stat-dot" aria-hidden="true"></span>
           <span>Verified Tokens</span>
         </div>
-        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}</div>
-        <div class="hero-stat-sub">${escapeHtml(verifiedSub)}</div>
       </div>
       <div class="hero-stat">
-        <div class="hero-stat-label">Tracked Liquidity</div>
         <div class="hero-stat-val tnum">${escapeHtml(liquidityValue)}</div>
-        <div class="hero-stat-sub">${escapeHtml(liquiditySub)}</div>
+        <div class="hero-stat-label">Tracked Liquidity</div>
       </div>
       <div class="hero-stat">
-        <div class="hero-stat-label">Trusted Sources</div>
         <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}</div>
-        <div class="hero-stat-sub" title="${escapeHtml(sourceSummary)}">${escapeHtml(sourceSummary)}</div>
+        <div class="hero-stat-label">Trusted Sources</div>
       </div>
     </section>
 
