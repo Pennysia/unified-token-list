@@ -1158,10 +1158,7 @@ ${SHARED_THEME_CSS}
       background: linear-gradient(
         180deg,
         var(--promo-tone) 0px,
-        var(--promo-tone-end) 42px,
-        color-mix(in srgb, var(--promo-tone-end) 88%, transparent) 24%,
-        color-mix(in srgb, var(--promo-tone-end) 36%, transparent) 44%,
-        transparent 58%,
+        var(--promo-tone-end) 36px,
         transparent 100%
       );
     }
