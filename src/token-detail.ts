@@ -230,8 +230,8 @@ const DETAIL_Y_AXIS_W = 84;
 const DETAIL_PLOT_W = DETAIL_SVG_W - DETAIL_PAD_L - DETAIL_Y_AXIS_W;
 const DETAIL_BASE_Y = 236;
 const DETAIL_PLOT_H = DETAIL_BASE_Y - DETAIL_PAD_T;
-const DETAIL_DOT_COLS = 108;
-const DETAIL_DOT_ROWS = 36;
+const DETAIL_DOT_COLS = 113;
+const DETAIL_DOT_ROWS = 40;
 
 interface DetailDotChartGeometry {
   pathsMarkup: string;
@@ -2567,7 +2567,7 @@ ${SHARED_THEME_CSS}
 
           activeCoords = coords;
           activePoints = pts;
-          const color = tone === "neg" ? "var(--chart-down)" : tone === "pos" ? "var(--chart-up)" : "var(--chart-axis)";
+          const color = tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
           activeColor = color;
           defaultPillY = endY;
           defaultPillLabel = fmtP(pts[lastIdx]);

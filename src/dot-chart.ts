@@ -4,8 +4,13 @@
  * (zero inline styles, strict CSP compatible).
  */
 
+export const DOT_COLS = 54;
+export const DOT_ROWS = 20;
 export const DOT_LEVELS = 8;
 export const DOT_SCALE = 0.7;
+export const LIST_DOT_COLS = 60;
+export const LIST_DOT_ROWS = 16;
+export const LIST_DOT_SCALE = 0.58;
 export const DOT_PITCH_X = 5.55;
 export const DOT_PITCH_Y = 4.4;
 export const DOT_HALO_WIDTH = 13 * DOT_SCALE;
@@ -134,12 +139,11 @@ export function buildDotMatrixField(
 }
 
 /**
- * Resolves Pennysia main-app semantic chart tone color (`--chart-up` / `--chart-down` / `--chart-axis`).
+ * Resolves Pennysia main-app semantic chart tone color (`DotSpark.tsx`):
+ * negative -> `--chart-down` (#ea3943), zero/positive -> `--chart-up` (#019e64 light / #16c784 dark).
  */
 export function resolveChartToneColor(tone: "pos" | "neg" | "flat"): string {
-  if (tone === "neg") return "var(--chart-down)";
-  if (tone === "pos") return "var(--chart-up)";
-  return "var(--chart-axis)";
+  return tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
 }
 
 /**

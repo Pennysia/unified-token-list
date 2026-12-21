@@ -352,7 +352,7 @@ function buildHighlightCardHtml(options: {
   const sparkMarkup =
     sparkPoints && sparkPoints.length >= 2
       ? renderMiniSparklineSvg(sparkPoints, {
-          width: 280,
+          width: 250,
           height: 88,
           tone: sparkTone,
           className: "tc-spark",
@@ -423,7 +423,7 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   const hasSpark = sparkPoints !== null && sparkPoints.length >= 2;
   const sparkHtml = hasSpark
     ? renderMiniSparklineSvg(sparkPoints, {
-        width: 240,
+        width: 340,
         height: 44,
         tone: change24.tone,
         className: "row-spark-svg",
@@ -845,7 +845,7 @@ ${SHARED_THEME_CSS}
       display: block;
       width: 100%;
       margin-top: auto;
-      padding-top: 18px;
+      padding-top: 26px;
     }
 
     .tc-spark {
@@ -1091,8 +1091,8 @@ ${SHARED_THEME_CSS}
       position: absolute;
       top: calc(50% + 2px);
       left: auto;
-      right: 4px;
-      width: min(calc(100% - 48px), 290px);
+      right: -2px;
+      width: min(calc(100% - 44px), 340px);
       height: 44px;
       transform: translateY(-50%);
       display: block;
@@ -1291,9 +1291,9 @@ ${SHARED_THEME_CSS}
       .row-token-link { gap: 10px; }
       .row-token-id { max-width: min(calc(100% - 42px), 130px); }
       .row-spark-svg {
-        right: 0;
-        width: min(calc(100% - 42px), 132px);
-        height: 36px;
+        right: -2px;
+        width: min(calc(100% - 42px), 280px);
+        height: 44px;
       }
     }
 
@@ -1302,6 +1302,14 @@ ${SHARED_THEME_CSS}
       .hero-stats { margin: 16px 0 14px; gap: 14px 16px; }
       .hero-stat { padding: 4px 0; }
       .hero-stat-val { font-size: 22px; }
+    }
+
+    @media (max-width: 560px) {
+      .row-spark-svg {
+        right: -2px;
+        width: min(calc(100% - 40px), 200px);
+        height: 40px;
+      }
     }
 
     @media (max-width: 420px) {
@@ -1319,7 +1327,6 @@ ${SHARED_THEME_CSS}
       }
       .row-sym-primary { font-size: 14px; }
       .row-name-sub { font-size: 12px; }
-      .row-spark-svg { width: min(calc(100% - 40px), 106px); }
     }
   </style>
 </head>
@@ -1504,10 +1511,10 @@ ${rowsHtml}
         if (!Array.isArray(points) || points.length < 2) {
           return null;
         }
-        // Pennysia signature LED DotSpark (inline TokenList grid: 48x14, 8 depth levels)
-        const cols = 48;
-        const rows = 14;
-        const scale = 0.56;
+        // Exact 1:1 mirror of apps/web TokenList LIST_DOT_GRID (60x16 @ scale 0.58) & DotSpark dotY
+        const cols = 60;
+        const rows = 16;
+        const scale = 0.58;
         const nLevels = 8;
         const smooth = points.map((_, i) => {
           const s = Math.max(0, i - 1);
@@ -1536,7 +1543,7 @@ ${rowsHtml}
         let endY = 50;
         for (let c = 0; c < cols; c += 1) {
           const x = Math.round((((c + 0.5) / cols) * 300) * 10) / 10;
-          const lineY = 12 + (1 - (at(c / (cols - 1)) - lo) / span) * 64;
+          const lineY = 10 + (1 - (at(c / (cols - 1)) - lo) / span) * 62;
           const first = Math.max(0, Math.min(rows - 1, Math.ceil((lineY - pitchY / 2) / pitchY - 0.5)));
           for (let r = first; r < rows; r += 1) {
             const y = Math.round(((r + 0.5) * pitchY) * 10) / 10;
@@ -1549,11 +1556,11 @@ ${rowsHtml}
             endY = Math.round(((first + 0.5) * pitchY) * 10) / 10;
           }
         }
-        const color = tone === "neg" ? "var(--chart-down)" : tone === "pos" ? "var(--chart-up)" : "var(--chart-axis)";
+        const color = tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
         const svg = document.createElementNS(SVG_NS, "svg");
         svg.setAttribute("class", "row-spark-svg");
         svg.setAttribute("viewBox", "0 0 300 100");
-        svg.setAttribute("width", "240");
+        svg.setAttribute("width", "340");
         svg.setAttribute("height", "44");
         svg.setAttribute("preserveAspectRatio", "none");
         svg.setAttribute("fill", "none");

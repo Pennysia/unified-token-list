@@ -213,29 +213,26 @@ export function renderMiniSparklineSvg(
     options.variant ?? (options.width && options.width >= 200 ? "card" : "mini");
   const isCard = variant === "card";
   const isList = variant === "list";
-  const width = options.width ?? (isCard ? 280 : isList ? 220 : 108);
-  const height = options.height ?? (isCard ? 88 : isList ? 44 : 34);
+  // Exact 1:1 mirror of apps/web DotSpark.tsx (card: 54x20@0.7, mini: 28x12@0.55)
+  // and TokenList.tsx (LIST_DOT_GRID: 60x16@0.58) with dotY (10% headroom, 28% floor).
+  const width = options.width ?? (isCard ? 250 : isList ? 340 : 108);
+  const height = options.height ?? (isCard ? 88 : isList ? 44 : 36);
   const grid = isCard
-    ? { cols: 54, rows: 18, scale: 0.7 }
+    ? { cols: 54, rows: 20, scale: 0.7 }
     : isList
-      ? { cols: 48, rows: 14, scale: 0.56 }
-      : { cols: 24, rows: 9, scale: 0.52 };
+      ? { cols: 60, rows: 16, scale: 0.58 }
+      : { cols: 28, rows: 12, scale: 0.55 };
 
   const lastIdx = points.length - 1;
   const inferredTone: "pos" | "neg" | "flat" =
-    options.tone ??
-    (points[lastIdx]! > points[0]!
-      ? "pos"
-      : points[lastIdx]! < points[0]!
-        ? "neg"
-        : "flat");
+    options.tone ?? (points[lastIdx]! < points[0]! ? "neg" : "pos");
 
   const color = resolveChartToneColor(inferredTone);
   const field = buildDotMatrixField(
     points,
     { x: 0, y: 0, width: 300, height: 100 },
     { cols: grid.cols, rows: grid.rows },
-    { headroomRatio: 0.12, floorRatio: 0.24 },
+    { headroomRatio: 0.1, floorRatio: 0.28 },
   );
   const pathsMarkup = renderDotMatrixPathsMarkup(field, color, grid.scale);
   const svgClass = escapeHtml(options.className ?? "spark-svg");
