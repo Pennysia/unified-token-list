@@ -495,8 +495,8 @@ ${SHARED_THEME_CSS}
       padding: 8px 40px;
       display: flex;
       flex-direction: column;
-      align-items: center;
-      text-align: center;
+      align-items: flex-start;
+      text-align: left;
       gap: 6px;
       min-width: 0;
     }
@@ -515,7 +515,7 @@ ${SHARED_THEME_CSS}
     .hero-stat-label {
       display: inline-flex;
       align-items: center;
-      justify-content: center;
+      justify-content: flex-start;
       gap: 5px;
       font-size: 12.5px;
       font-weight: 500;
@@ -1395,7 +1395,7 @@ ${SHARED_THEME_CSS}
   <div class="page-shell">
     <section class="hero-stats" aria-label="Registry overview statistics">
       <div class="hero-stat">
-        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}</div>
+        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}+</div>
         <div class="hero-stat-label">
           <span>Verified Tokens</span>
           <span class="hero-info" tabindex="0" aria-label="${escapeHtml(verifiedSub)}">
@@ -1415,7 +1415,7 @@ ${SHARED_THEME_CSS}
         </div>
       </div>
       <div class="hero-stat">
-        <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}</div>
+        <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}+</div>
         <div class="hero-stat-label">
           <span>Trusted Sources</span>
           <span class="hero-info" tabindex="0" aria-label="${escapeHtml(sourceSummary)}">
