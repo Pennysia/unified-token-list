@@ -1157,10 +1157,12 @@ ${SHARED_THEME_CSS}
       padding: 0 2px 2px;
       border-radius: 16px;
       overflow: hidden;
-      background: linear-gradient(
-        180deg,
-        var(--hl-top) 0px,
-        var(--hl-mid) 36px,
+      background: radial-gradient(
+        ellipse 68% 96% at 50% 0%,
+        var(--hl-top) 0%,
+        color-mix(in srgb, var(--hl-top) 90%, transparent) 38%,
+        color-mix(in srgb, var(--hl-mid) 40%, transparent) 68%,
+        color-mix(in srgb, var(--hl-mid) 12%, transparent) 86%,
         transparent 100%
       );
     }
@@ -1188,7 +1190,8 @@ ${SHARED_THEME_CSS}
     .hl-strip {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: center;
+      text-align: center;
       gap: 8px;
       flex: none;
       min-height: 36px;
