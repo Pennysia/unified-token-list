@@ -1149,13 +1149,20 @@ ${SHARED_THEME_CSS}
     }
 
     .hl-shell {
+      --hl-top: var(--promo-tone);
+      --hl-mid: var(--promo-tone-end);
       display: flex;
       flex-direction: column;
       min-width: 0;
-      padding: 0;
-      border-radius: 0;
-      overflow: visible;
-      background: transparent;
+      padding: 0 2px 2px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: linear-gradient(
+        180deg,
+        var(--hl-top) 0px,
+        var(--hl-mid) 36px,
+        transparent 100%
+      );
     }
 
     .hl-tone-blue {
@@ -1180,38 +1187,35 @@ ${SHARED_THEME_CSS}
 
     .hl-strip {
       display: flex;
-      align-items: flex-end;
-      justify-content: flex-start;
-      text-align: left;
+      align-items: center;
+      justify-content: space-between;
       gap: 8px;
       flex: none;
-      padding: 0;
+      min-height: 36px;
+      padding: 0 14px;
+      color: #ffffff;
       background: transparent;
     }
 
     .hl-strip-title {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      padding: 6px 13px;
-      border-radius: 10px 10px 0 0;
-      background: var(--promo-tone);
       color: #ffffff;
-      font-size: 12.5px;
-      font-weight: 500;
-      letter-spacing: -0.005em;
-      line-height: 1.2;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    /* Inner TokenCard surface matching token list border */
+    /* Inner TokenCard surface matching HeroPromoShell.module.css (.inner) */
     .tc-card {
       flex: 1 1 auto;
       display: flex;
       flex-direction: column;
       min-width: 0;
-      border: 1px solid var(--border-light);
-      border-radius: 0 14px 14px 14px;
+      border: 0;
+      border-radius: 14px;
       background: var(--bg);
       color: var(--text-extra-high);
       text-decoration: none;
@@ -1226,13 +1230,23 @@ ${SHARED_THEME_CSS}
     }
 
     @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) .hl-strip-title {
-        background: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
+      :root:not([data-theme="light"]) .hl-shell {
+        --hl-top: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
+        --hl-mid: color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d);
+      }
+
+      :root:not([data-theme="light"]) .tc-card {
+        background: var(--bg);
       }
     }
 
-    :root[data-theme="dark"] .hl-strip-title {
-      background: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
+    :root[data-theme="dark"] .hl-shell {
+      --hl-top: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
+      --hl-mid: color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d);
+    }
+
+    :root[data-theme="dark"] .tc-card {
+      background: var(--bg);
     }
 
     .tc-card-empty {
