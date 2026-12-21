@@ -310,9 +310,9 @@ function buildHeroHalfGlobeSvg(): string {
         <stop offset="93%" stop-color="#ffffff" stop-opacity="0.22" />
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
       </linearGradient>
-      <radialGradient id="globe-center-veil" cx="50%" cy="62%" r="32%">
-        <stop offset="0%" stop-color="#000000" stop-opacity="0.54" />
-        <stop offset="55%" stop-color="#000000" stop-opacity="0.18" />
+      <radialGradient id="globe-center-veil" cx="50%" cy="48%" r="36%">
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.88" />
+        <stop offset="52%" stop-color="#000000" stop-opacity="0.56" />
         <stop offset="100%" stop-color="#000000" stop-opacity="0" />
       </radialGradient>
       <mask id="globe-fade-mask">
@@ -1045,8 +1045,27 @@ ${SHARED_THEME_CSS}
       gap: 0;
     }
 
+    .hero-stats::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 56%;
+      width: min(700px, 94vw);
+      height: 150px;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(
+        ellipse 56% 58% at 50% 50%,
+        color-mix(in srgb, var(--bg) 92%, transparent) 0%,
+        color-mix(in srgb, var(--bg) 72%, transparent) 52%,
+        transparent 100%
+      );
+      pointer-events: none;
+      z-index: 0;
+    }
+
     .hero-stat {
       position: relative;
+      z-index: 1;
       padding: 8px 40px;
       display: flex;
       flex-direction: column;
@@ -1064,7 +1083,7 @@ ${SHARED_THEME_CSS}
       width: 1px;
       height: 30px;
       transform: translateY(-50%);
-      background: var(--border-light);
+      background: var(--border-medium);
     }
 
     .hero-stat-label {
@@ -1074,7 +1093,7 @@ ${SHARED_THEME_CSS}
       gap: 5px;
       font-size: 12.5px;
       font-weight: 500;
-      color: var(--text-low);
+      color: var(--text-medium);
       letter-spacing: -0.005em;
     }
 
