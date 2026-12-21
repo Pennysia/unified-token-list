@@ -553,7 +553,8 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const remainingInitial = Math.max(0, tokens.length - initialTokens.length);
   const nextBatch = Math.min(PAGE_SIZE, remainingInitial);
 
-  const countCaption = `${tokens.length.toLocaleString("en-US")} ${tokens.length === 1 ? "token" : "tokens"} · ${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`;
+  const countTokensText = `${tokens.length.toLocaleString("en-US")} ${tokens.length === 1 ? "token" : "tokens"}`;
+  const countSourcesText = ` · ${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`;
 
   const clientDataPayload = safeJsonForScript({
     pageSize: PAGE_SIZE,
@@ -912,10 +913,10 @@ ${SHARED_THEME_CSS}
       }
     }
 
-    /* Category Bar */
+    /* Category Bar — single unified row with scrollable tabs + right-aligned category token count */
     .filter-bar {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
@@ -923,12 +924,16 @@ ${SHARED_THEME_CSS}
     }
 
     .cat-tabs {
+      flex: 1 1 auto;
+      min-width: 0;
       display: flex;
       align-items: center;
       gap: 4px;
       overflow-x: auto;
       scrollbar-width: none;
-      padding: 2px 0;
+      padding: 2px 16px 2px 0;
+      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+      mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
     }
 
     .cat-tabs::-webkit-scrollbar { display: none; }
@@ -961,55 +966,8 @@ ${SHARED_THEME_CSS}
       font-weight: 500;
     }
 
-    .filter-right {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex: 0 0 auto;
-    }
-
-    .verified-toggle {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 32px;
-      padding: 0 12px;
-      border-radius: 9999px;
-      border: 1px solid var(--border-light);
-      background: transparent;
-      color: var(--text-high);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-    }
-
-    .verified-toggle:hover {
-      background: var(--surface);
-      border-color: var(--border-medium);
-      color: var(--text-extra-high);
-    }
-
-    .verified-toggle.is-active {
-      background: var(--pos-bg);
-      border-color: var(--pos-badge);
-      color: var(--pos);
-    }
-
-    .verified-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 9999px;
-      background: var(--text-extra-low);
-      transition: background-color 120ms ease;
-    }
-
-    .verified-toggle.is-active .verified-dot {
-      background: var(--pos);
-    }
-
     .count-caption {
+      flex: 0 0 auto;
       font-size: 13px;
       color: var(--text-low);
       font-variant-numeric: tabular-nums;
@@ -1297,15 +1255,10 @@ ${SHARED_THEME_CSS}
       .col-mcap,
       .col-vol { display: none; }
       .cat-tabs {
-        width: 100%;
-        padding-right: 20px;
-        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
-        mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
+        padding-right: 18px;
       }
-      .filter-right {
-        width: 100%;
-        justify-content: space-between;
-      }
+      .count-sources { display: none; }
+      .count-caption { font-size: 12.5px; }
       table {
         table-layout: fixed;
         width: 100%;
@@ -1404,17 +1357,11 @@ ${SHARED_THEME_CSS}
       ${highlightsHtml}
     </section>
 
-    <section class="filter-bar" aria-label="Token categories and filters">
+    <section class="filter-bar" aria-label="Token categories">
       <div class="cat-tabs" role="group" aria-label="Token categories">
         ${tabsHtml}
       </div>
-      <div class="filter-right">
-        <button type="button" class="verified-toggle" id="verified-toggle" aria-pressed="false">
-          <span class="verified-dot" aria-hidden="true"></span>
-          <span>Verified only</span>
-        </button>
-        <div class="count-caption" id="count-caption">${escapeHtml(countCaption)}</div>
-      </div>
+      <div class="count-caption" id="count-caption" aria-live="polite"><span id="count-tokens">${escapeHtml(countTokensText)}</span><span class="count-sources">${escapeHtml(countSourcesText)}</span></div>
     </section>
 
     <main class="table-card">
@@ -1473,8 +1420,7 @@ ${rowsHtml}
       const searchInput = document.getElementById("token-search");
       const tabs = Array.from(document.querySelectorAll("[data-tab]"));
       const sortBtns = Array.from(document.querySelectorAll("[data-sort]"));
-      const verifiedToggle = document.getElementById("verified-toggle");
-      const countCaption = document.getElementById("count-caption");
+      const countTokensEl = document.getElementById("count-tokens");
       const emptyState = document.getElementById("empty-state");
       const pager = document.getElementById("pager");
       const showMoreBtn = document.getElementById("show-more-btn");
@@ -1483,7 +1429,6 @@ ${rowsHtml}
       const SVG_NS = "http://www.w3.org/2000/svg";
 
       let activeTab = "all";
-      let verifiedOnly = false;
       let sortKey = "default";
       let sortDir = "desc";
       let visibleLimit = pageSize;
@@ -1728,14 +1673,11 @@ ${rowsHtml}
         }
         tbody.replaceChildren(frag);
 
-        if (countCaption) {
+        if (countTokensEl) {
           const total = filteredTokens.length;
-          countCaption.textContent =
+          countTokensEl.textContent =
             total.toLocaleString("en-US") +
-            (total === 1 ? " token" : " tokens") +
-            " \u00b7 " +
-            sourceCount +
-            (sourceCount === 1 ? " source" : " sources");
+            (total === 1 ? " token" : " tokens");
         }
         if (emptyState) {
           emptyState.hidden = filteredTokens.length > 0;
@@ -1767,7 +1709,6 @@ ${rowsHtml}
         const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
 
         filteredTokens = allTokens.filter((t) => {
-          if (verifiedOnly && t.st !== "verified") return false;
           if (!matchesTab(t, activeTab)) return false;
           if (q.length > 0) {
             return (
@@ -1819,8 +1760,7 @@ ${rowsHtml}
             params.delete("sort");
             params.delete("dir");
           }
-          if (verifiedOnly) params.set("verified", "1");
-          else params.delete("verified");
+          params.delete("verified");
           const qs = params.toString();
           const nextUrl = window.location.pathname + (qs ? "?" + qs : "");
           window.history.replaceState(null, "", nextUrl);
@@ -1835,16 +1775,6 @@ ${rowsHtml}
             t.classList.toggle("is-active", isAct);
             t.setAttribute("aria-pressed", isAct ? "true" : "false");
           }
-          syncUrlState();
-          recompute(true);
-        });
-      }
-
-      if (verifiedToggle) {
-        verifiedToggle.addEventListener("click", () => {
-          verifiedOnly = !verifiedOnly;
-          verifiedToggle.classList.toggle("is-active", verifiedOnly);
-          verifiedToggle.setAttribute("aria-pressed", verifiedOnly ? "true" : "false");
           syncUrlState();
           recompute(true);
         });
@@ -1870,7 +1800,6 @@ ${rowsHtml}
         const initTab = initParams.get("tab");
         const initSort = initParams.get("sort");
         const initDir = initParams.get("dir");
-        const initVerified = initParams.get("verified") === "1";
         let needsRecompute = false;
         if (initTab && VALID_TABS.has(initTab) && initTab !== "all") {
           activeTab = initTab;
@@ -1884,12 +1813,6 @@ ${rowsHtml}
         if (initSort && VALID_SORTS.has(initSort)) {
           sortKey = initSort;
           sortDir = initDir === "asc" ? "asc" : "desc";
-          needsRecompute = true;
-        }
-        if (initVerified && verifiedToggle) {
-          verifiedOnly = true;
-          verifiedToggle.classList.add("is-active");
-          verifiedToggle.setAttribute("aria-pressed", "true");
           needsRecompute = true;
         }
         if (needsRecompute) recompute(true);
