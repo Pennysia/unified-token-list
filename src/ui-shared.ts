@@ -288,10 +288,88 @@ export function renderHtmlTagOpen(theme?: ThemePreference | null): string {
   return `<html lang="en">`;
 }
 
-export const PENNYSIA_BRAND_HEAD_LINKS = `<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+export const DEFAULT_SITE_ORIGIN = "https://tokens.pennysia.com";
+
+export const PENNYSIA_BRAND_HEAD_LINKS = `<link rel="shortcut icon" href="/favicon.ico" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png" />
+  <link rel="icon" href="/favicon-192x192.png" sizes="192x192" type="image/png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" type="image/png" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
   <meta name="theme-color" content="#e4eaee" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0f0f0f" media="(prefers-color-scheme: dark)" />`;
+
+export interface SeoHeadMetaOptions {
+  title: string;
+  description: string;
+  canonicalPath: string;
+  siteOrigin?: string;
+  ogType?: "website" | "article";
+  imageUrl?: string;
+  imageAlt?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  nonce?: string;
+  jsonLd?: Record<string, unknown> | null;
+  noindex?: boolean;
+}
+
+export function renderSeoHeadMeta(opts: SeoHeadMetaOptions): string {
+  const origin = (opts.siteOrigin || DEFAULT_SITE_ORIGIN).replace(/\/+$/, "");
+  const path = opts.canonicalPath.startsWith("/")
+    ? opts.canonicalPath
+    : `/${opts.canonicalPath}`;
+  const canonicalUrl = `${origin}${path}`;
+  const imageUrl = opts.imageUrl ?? `${origin}/social-banner.jpg`;
+  const imageAlt = opts.imageAlt ?? opts.title;
+  const imageWidth = opts.imageWidth ?? 1200;
+  const imageHeight = opts.imageHeight ?? 630;
+  const ogType = opts.ogType ?? "website";
+
+  const safeTitle = escapeHtml(opts.title);
+  const safeDesc = escapeHtml(opts.description);
+  const safeCanonical = escapeHtml(canonicalUrl);
+  const safeImage = escapeHtml(imageUrl);
+  const safeImageAlt = escapeHtml(imageAlt);
+
+  const lines: string[] = [];
+  if (opts.noindex) {
+    lines.push(`<meta name="robots" content="noindex, nofollow" />`);
+  } else {
+    lines.push(`<link rel="canonical" href="${safeCanonical}" />`);
+    lines.push(`<meta name="robots" content="index, follow" />`);
+    lines.push(
+      `<meta name="googlebot" content="index, follow, max-video-preview:-1, max-image-preview:large, max-snippet:-1" />`,
+    );
+  }
+  lines.push(`<meta name="description" content="${safeDesc}" />`);
+  lines.push(`<meta property="og:site_name" content="Pennysia Tokens" />`);
+  lines.push(`<meta property="og:locale" content="en_US" />`);
+  lines.push(`<meta property="og:type" content="${ogType}" />`);
+  if (!opts.noindex) {
+    lines.push(`<meta property="og:url" content="${safeCanonical}" />`);
+  }
+  lines.push(`<meta property="og:title" content="${safeTitle}" />`);
+  lines.push(`<meta property="og:description" content="${safeDesc}" />`);
+  lines.push(`<meta property="og:image" content="${safeImage}" />`);
+  lines.push(`<meta property="og:image:width" content="${imageWidth}" />`);
+  lines.push(`<meta property="og:image:height" content="${imageHeight}" />`);
+  lines.push(`<meta property="og:image:alt" content="${safeImageAlt}" />`);
+  lines.push(`<meta name="twitter:card" content="summary_large_image" />`);
+  lines.push(`<meta name="twitter:site" content="@pennysialabs" />`);
+  lines.push(`<meta name="twitter:creator" content="@pennysialabs" />`);
+  lines.push(`<meta name="twitter:title" content="${safeTitle}" />`);
+  lines.push(`<meta name="twitter:description" content="${safeDesc}" />`);
+  lines.push(`<meta name="twitter:image" content="${safeImage}" />`);
+  lines.push(`<meta name="twitter:image:alt" content="${safeImageAlt}" />`);
+  if (opts.jsonLd && opts.nonce) {
+    lines.push(
+      `<script type="application/ld+json" nonce="${escapeHtml(opts.nonce)}">${safeJsonForScript(opts.jsonLd)}</script>`,
+    );
+  }
+  return lines.join("\n  ");
+}
 
 export const SEARCH_ICON_SVG = `<svg class="search-icon" viewBox="0 0 18 18" width="15" height="15" fill="none" aria-hidden="true">
   <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.6"/>

@@ -1898,6 +1898,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
       expect(csp).not.toContain("unsafe-inline");
       const html = await res.text();
       expect(html).toContain("Token Not Found");
+      expect(html).toContain('<meta name="robots" content="noindex, nofollow" />');
       expect(html).toContain("Back to Tokens");
       expect(html).toContain("data-theme-toggle");
       const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
@@ -3507,6 +3508,19 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
       '<a class="header-nav-link" href="https://github.com/Pennysia/unified-token-list" target="_blank" rel="noopener noreferrer">GitHub <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>',
     );
     expect(showcaseHtml).toContain("filter-ico-wrap");
+    expect(showcaseHtml).toContain("social-banner.jpg");
+    expect(showcaseHtml).toContain('property="og:image:width" content="1200"');
+    expect(showcaseHtml).toContain('property="og:image:height" content="630"');
+    expect(showcaseHtml).toContain('name="twitter:card" content="summary_large_image"');
+    expect(showcaseHtml).toContain('name="twitter:site" content="@pennysialabs"');
+    expect(showcaseHtml).toContain('rel="canonical"');
+    expect(showcaseHtml).toContain('type="application/ld+json"');
+    expect(showcaseHtml).toContain('href="/favicon.ico"');
+    expect(showcaseHtml).toContain('href="/favicon.svg"');
+    expect(showcaseHtml).toContain('href="/favicon-32x32.png"');
+    expect(showcaseHtml).toContain('href="/favicon-192x192.png"');
+    expect(showcaseHtml).toContain('href="/apple-touch-icon.png"');
+    expect(showcaseHtml).toContain('href="/manifest.json"');
     expect(showcaseHtml).toContain("issuerLogos");
     expect(showcaseHtml).toContain("background: transparent;");
     expect(showcaseHtml).toContain("Mint/Redeem");
@@ -3522,6 +3536,9 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     const detailNoScript = detailHtml.replace(/<script[\s\S]*?<\/script>/g, "");
     expect(detailHtml).toContain('href="/?issuer=blackrock"');
     expect(detailHtml).toContain('href="/?source=jupiter"');
+    expect(detailHtml).toContain("social-banner.jpg");
+    expect(detailHtml).toContain('name="twitter:card" content="summary_large_image"');
+    expect(detailHtml).toContain('"@type":"FinancialProduct"');
     expect(detailHtml).toContain("via Solana RPC");
     expect(detailHtml).toContain("Mint/Redeem");
     expect(detailNoScript).not.toMatch(/\sstyle\s*=/i);
@@ -3622,6 +3639,12 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(methHtml).toContain("#059669"); // local RugCheck shield SVG
     expect(methHtml).toContain("#8DC63F"); // local CoinGecko vector SVG
     expect(methHtml).toContain("data-filter-avatar");
+    expect(methHtml).toContain("social-banner.jpg");
+    expect(methHtml).toContain('name="twitter:card" content="summary_large_image"');
+    expect(methHtml).toContain('rel="canonical"');
+    expect(methHtml).toContain('"@type":"TechArticle"');
+    expect(methHtml).toContain('href="/favicon.ico"');
+    expect(methHtml).toContain('href="/manifest.json"');
     expect(methNoScript).not.toMatch(/\sstyle\s*=/i);
     expect(methNoScript).not.toMatch(/\son[a-z]+\s*=/i);
 

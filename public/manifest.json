@@ -1,0 +1,21 @@
+{
+  "name": "Pennysia Tokens",
+  "short_name": "Pennysia Tokens",
+  "description": "Verified Solana token directory with multi-source discovery, on-chain RPC audits, RugCheck safety verification, and live market data.",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#0f0f0f",
+  "theme_color": "#0f0f0f",
+  "icons": [
+    {
+      "src": "/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

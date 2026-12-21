@@ -30,6 +30,7 @@ import {
   PENNYSIA_BRAND_HEAD_LINKS,
   renderCommandPaletteHtml,
   renderHtmlTagOpen,
+  renderSeoHeadMeta,
   renderSiteFooterHtml,
   renderStickyHeaderHtml,
   safeJsonForScript,
@@ -51,6 +52,7 @@ export interface TokenDetailRenderInput {
   updatedAt: number;
   nonce: string;
   upbAppUrl?: string;
+  siteOrigin?: string;
   theme?: ThemePreference | null;
 }
 
@@ -58,6 +60,7 @@ export interface TokenNotFoundRenderInput {
   mint?: string;
   nonce: string;
   upbAppUrl?: string;
+  siteOrigin?: string;
   theme?: ThemePreference | null;
 }
 
@@ -1274,11 +1277,32 @@ ${renderHtmlTagOpen(input.theme)}
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${safeName} ($${safeSymbol}) — Pennysia Tokens</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
-  <meta name="description" content="${safeName} ($${safeSymbol}) Solana mint metrics, live chart, security signals, and 4-source attestations on Pennysia Tokens." />
-  <meta property="og:title" content="${safeSymbol} (${safeName}) — Pennysia Tokens" />
-  <meta property="og:description" content="Spot price ${escapeHtml(formatPriceUsd(token.market.priceUsd))}, on-chain security signals, live Solana DEX pools, and 4-source attestations for ${safeName}." />
-  <meta property="og:type" content="website" />
-  <meta name="twitter:card" content="summary" />
+  ${renderSeoHeadMeta({
+    title: `${token.symbol} (${token.name}) — Pennysia Tokens`,
+    description: `Spot price ${formatPriceUsd(token.market.priceUsd)}, on-chain security signals, live Solana DEX pools, and ${token.sources.length}-source attestations for ${token.name} ($${token.symbol}).`,
+    canonicalPath: `/token/${encodeURIComponent(token.mint)}`,
+    siteOrigin: input.siteOrigin,
+    ogType: "website",
+    imageAlt: `${token.name} (${token.symbol}) on Pennysia Tokens`,
+    nonce: input.nonce,
+    jsonLd: {
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      name: `${token.name} ($${token.symbol}) — Pennysia Tokens`,
+      url: `${(input.siteOrigin || "https://tokens.pennysia.com").replace(/\/+$/, "")}/token/${encodeURIComponent(token.mint)}`,
+      about: {
+        "@type": "FinancialProduct",
+        name: token.name,
+        alternateName: token.symbol,
+        identifier: token.mint,
+      },
+      publisher: {
+        "@type": "Organization",
+        name: "Pennysia",
+        url: "https://pennysia.com",
+      },
+    },
+  })}
   <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
@@ -3235,6 +3259,7 @@ ${renderHtmlTagOpen(input.theme)}
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Token Not Found — Pennysia Tokens</title>
+  <meta name="robots" content="noindex, nofollow" />
   ${PENNYSIA_BRAND_HEAD_LINKS}
   <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">

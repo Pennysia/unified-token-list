@@ -232,6 +232,7 @@ export async function handleRequest(
       updatedAt: snapshot.updatedAt,
       nonce,
       upbAppUrl: env.UPB_APP_URL,
+      siteOrigin: url.origin,
       snapshot,
       theme: initialTheme,
     });
@@ -258,6 +259,7 @@ export async function handleRequest(
       publicTokens,
       nonce,
       tradeBaseUrl: env.UPB_APP_URL,
+      siteOrigin: url.origin,
       initialTheme,
     });
     return new Response(method === "HEAD" ? null : html, {
@@ -520,6 +522,7 @@ export async function handleRequest(
       updatedAt: snapshot.updatedAt,
       nonce,
       upbAppUrl: env.UPB_APP_URL,
+      siteOrigin: url.origin,
       theme: initialTheme,
     });
 

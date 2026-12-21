@@ -19,6 +19,7 @@ import {
   renderBrandLogoHtml,
   renderCommandPaletteHtml,
   renderHtmlTagOpen,
+  renderSeoHeadMeta,
   renderSiteFooterHtml,
   renderStickyHeaderHtml,
   safeJsonForScript,
@@ -48,6 +49,7 @@ export interface RenderMethodologyOptions {
   publicTokens: readonly RegistryToken[];
   nonce: string;
   tradeBaseUrl?: string;
+  siteOrigin?: string;
   initialTheme?: ThemePreference | null;
 }
 
@@ -371,11 +373,28 @@ ${renderHtmlTagOpen(options.initialTheme)}
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>How It Works | Pennysia Tokens</title>
-  <meta name="description" content="Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across ${escapeHtml(String(snapshot.sourcesActive.length))} sources, Solana Mainnet RPC, and RugCheck." />
-  <meta property="og:title" content="How It Works | Pennysia Tokens" />
-  <meta property="og:description" content="How Pennysia verifies Solana tokens: multi-venue discovery, on-chain RPC inspection, RugCheck safety audits, and continuous auto-revocation." />
-  <meta property="og:type" content="website" />
   ${PENNYSIA_BRAND_HEAD_LINKS}
+  ${renderSeoHeadMeta({
+    title: "How It Works | Pennysia Tokens",
+    description: `Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across ${snapshot.sourcesActive.length} sources, Solana Mainnet RPC, and RugCheck.`,
+    canonicalPath: "/methodology",
+    siteOrigin: options.siteOrigin,
+    ogType: "article",
+    imageAlt: "How Pennysia verifies Solana tokens",
+    nonce,
+    jsonLd: {
+      "@context": "https://schema.org",
+      "@type": "TechArticle",
+      headline: "How Pennysia verifies Solana tokens",
+      description: `Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across ${snapshot.sourcesActive.length} sources, Solana Mainnet RPC, and RugCheck.`,
+      url: `${(options.siteOrigin || "https://tokens.pennysia.com").replace(/\/+$/, "")}/methodology`,
+      publisher: {
+        "@type": "Organization",
+        name: "Pennysia",
+        url: "https://pennysia.com",
+      },
+    },
+  })}
   <style nonce="${nonce}">
     ${SHARED_THEME_CSS}
 

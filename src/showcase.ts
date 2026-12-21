@@ -22,6 +22,7 @@ import {
   renderCommandPaletteHtml,
   renderHtmlTagOpen,
   renderMiniSparklineSvg,
+  renderSeoHeadMeta,
   renderSiteFooterHtml,
   renderStickyHeaderHtml,
   safeJsonForScript,
@@ -39,6 +40,7 @@ export interface ShowcaseRenderInput {
   updatedAt: number;
   nonce: string;
   upbAppUrl?: string;
+  siteOrigin?: string;
   snapshot?: PennysiaPrivateRegistryPayload;
   theme?: ThemePreference | null;
 }
@@ -804,13 +806,29 @@ ${renderHtmlTagOpen(input.theme)}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Pennysia Tokens — Curated Solana Token Directory</title>
+  <title>Pennysia Tokens — Verified Solana Token Directory</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
-  <meta name="description" content="Curated Solana mainnet token directory aggregating Pennysia Curated, Solana Foundation tokens.xyz, Jupiter Verified, and live CoinGecko market intelligence." />
-  <meta property="og:title" content="Pennysia Tokens — Curated Solana Token Directory" />
-  <meta property="og:description" content="Curated Solana mainnet token directory with verified mints, live spot prices, liquidity, and 4-source attestations." />
-  <meta property="og:type" content="website" />
-  <meta name="twitter:card" content="summary" />
+  ${renderSeoHeadMeta({
+    title: "Pennysia Tokens — Verified Solana Token Directory",
+    description: `Verified Solana token directory tracking ${verifiedCount.toLocaleString("en-US")}+ assets across ${sourceCount} trusted sources with on-chain RPC audits, RugCheck safety verification, and live market data.`,
+    canonicalPath: "/",
+    siteOrigin: input.siteOrigin,
+    ogType: "website",
+    imageAlt: "Pennysia Tokens — Verified Solana Token Directory",
+    nonce: input.nonce,
+    jsonLd: {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      name: "Pennysia Tokens",
+      url: `${(input.siteOrigin || "https://tokens.pennysia.com").replace(/\/+$/, "")}/`,
+      description: `Verified Solana token directory tracking ${verifiedCount.toLocaleString("en-US")}+ assets across ${sourceCount} trusted sources with on-chain RPC audits, RugCheck safety verification, and live market data.`,
+      publisher: {
+        "@type": "Organization",
+        name: "Pennysia",
+        url: "https://pennysia.com",
+      },
+    },
+  })}
   <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
