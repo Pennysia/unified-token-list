@@ -1781,6 +1781,11 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain('id="detail-chart-svg"');
     expect(html).toContain('data-chart-range="24h"');
     expect(html).toContain('data-chart-range="7d"');
+    expect(html).toContain('data-chart-range="1m"');
+    expect(html).toContain('data-chart-range="1y"');
+    expect(html).toContain("stats-group-title");
+    expect(html).toContain("venue-ico-btn");
+    expect(html).toContain("copy-ico-default");
     expect(html).not.toContain("Live chart history unavailable for this mint");
 
     // 4-column Stats section
@@ -1818,7 +1823,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Solana Variants &amp; LSTs");
     expect(html).toContain("M18.244 2.25h3.308");
     expect(html).toContain('class="about-section"');
-    for (const cls of [".stats-grid", ".markets-card", ".sec-card", ".meta-card"]) {
+    for (const cls of [".stats-grid", ".markets-card", ".sec-card", ".meta-card", ".variant-card"]) {
       const m = new RegExp(`\\${cls}\\s*\\{[^}]*\\}`).exec(html);
       expect(m, cls).not.toBeNull();
       expect(m![0], cls).toContain("background: transparent;");
@@ -1876,16 +1881,19 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     // Real SPL token (USDC) keeps full mint/program/authority metadata, without $USDC or dec pills
     expect(usdcHtml).not.toContain("id-pill-sym");
     expect(usdcHtml).not.toContain("6 dec");
-    expect(usdcHtml).toContain('class="aside-contract"');
+    expect(usdcHtml).toContain('class="aside-contract meta-card"');
     expect(usdcHtml.indexOf('class="about-section"')).toBeLessThan(
-      usdcHtml.indexOf('class="aside-contract"'),
+      usdcHtml.indexOf('class="aside-contract meta-card"'),
     );
     expect(usdcHtml).toContain("Canonical Solana Mint");
     expect(usdcHtml).toContain("Program ID (SPL Token)");
     expect(usdcHtml).toContain("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
     expect(usdcHtml).toContain("<span>Mint Authority</span>");
     expect(usdcHtml).toContain("<span>Freeze Authority</span>");
-    expect(usdcHtml).toContain("Mint Address");
+    expect(usdcHtml).toContain("id-mint-copy");
+    expect(usdcHtml).toContain("copy-ico-default");
+    expect(usdcHtml).toContain("venue-ico-btn");
+    expect(usdcHtml).not.toContain('class="mint-copy"');
 
     // 2. TXYZ_FLAGGED_MINT (flagged advisory + stablecoin at $0.91 -> 9.00% off peg + no sparkline + unscored)
     const flaggedRes = await handleRequest(

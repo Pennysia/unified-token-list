@@ -491,6 +491,68 @@ export async function fetchJupiterSparkline(
 }
 
 /**
+ * Fetches real 1-month (4H candles, 180 pts) or 1-year (1D candles, 365 pts)
+ * on-chain Solana price closes from Jupiter Datapi (`datapi.jup.ag/v2/charts/:mint`).
+ * Downsamples to <= 168 points and caches in-memory for 15 min. Fails closed to null.
+ */
+export async function fetchJupiterChartSeries(
+  mint: string,
+  range: "1m" | "1y",
+  options: {
+    fetchImpl?: typeof fetch;
+    nowMs?: number;
+    timeoutMs?: number;
+    bypassCache?: boolean;
+  } = {},
+): Promise<readonly number[] | null> {
+  if (!isValidSolanaMint(mint)) return null;
+  const now = options.nowMs ?? Date.now();
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const cacheKey = `${mint}:${range}`;
+
+  if (useCache) {
+    const cached = jupiterSparklineCache.get(cacheKey);
+    if (
+      cached &&
+      now - cached.fetchedAt >= 0 &&
+      now - cached.fetchedAt < JUPITER_SPARKLINE_CACHE_TTL_MS
+    ) {
+      return cached.points;
+    }
+  }
+
+  const interval = range === "1m" ? "4_HOUR" : "1_DAY";
+  const candles = range === "1m" ? 180 : 365;
+  const url = `${JUPITER_DATAPI_CHARTS_BASE_URL}/${encodeURIComponent(mint)}?interval=${interval}&to=${Math.trunc(now)}&candles=${candles}&type=price`;
+  const payload = await fetchJsonWithTimeout(url, {
+    headers: { accept: "application/json" },
+    timeoutMs: options.timeoutMs ?? 3_000,
+    fetchImpl: options.fetchImpl,
+  });
+
+  let points: readonly number[] | null = null;
+  if (isRecord(payload) && Array.isArray(payload.candles)) {
+    const closes: number[] = [];
+    for (const item of payload.candles) {
+      if (!isRecord(item)) continue;
+      const close = positiveNumberOrNull(item.close);
+      if (close !== null) closes.push(close);
+    }
+    points = downsampleCloses(closes);
+  }
+
+  if (useCache) {
+    if (jupiterSparklineCache.size >= JUPITER_SPARKLINE_MAX_CACHE) {
+      const oldestKey = jupiterSparklineCache.keys().next().value;
+      if (oldestKey !== undefined) jupiterSparklineCache.delete(oldestKey);
+    }
+    jupiterSparklineCache.set(cacheKey, { fetchedAt: now, points });
+  }
+
+  return points;
+}
+
+/**
  * Concurrency-bounded batch fetch of real 7D Jupiter Datapi sparklines for
  * top active tokens that lack CoinGecko sparklines.
  */

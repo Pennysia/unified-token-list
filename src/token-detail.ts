@@ -16,6 +16,7 @@ import {
   type TokenProfileDetails,
 } from "./types.js";
 import {
+  buildBrandLogoIndex,
   buildStrictCsp,
   COMMAND_PALETTE_CLIENT_JS,
   computeDuplicateSymbolSet,
@@ -28,6 +29,7 @@ import {
   formatSourceLabel,
   formatUpdatedDate,
   PENNYSIA_BRAND_HEAD_LINKS,
+  renderBrandLogoHtml,
   renderCommandPaletteHtml,
   renderHtmlTagOpen,
   renderSeoHeadMeta,
@@ -44,11 +46,15 @@ import {
 
 const SPL_TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 
+const COPY_ICON_HTML = `<span class="copy-ico-slot" aria-hidden="true"><svg class="copy-ico-default" viewBox="0 0 16 16" width="13" height="13" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6" stroke="currentColor" stroke-width="1.35"/><path d="M10.5 5.5V3.9a1.4 1.4 0 0 0-1.4-1.4H3.9A1.4 1.4 0 0 0 2.5 3.9v5.2a1.4 1.4 0 0 0 1.4 1.4h1.6" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg><svg class="copy-ico-done" viewBox="0 0 16 16" width="13" height="13" fill="none"><path d="M3.2 8.4L6.4 11.6L12.8 4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+
 export interface TokenDetailRenderInput {
   token: RegistryToken;
   searchTokens?: readonly RegistryToken[];
   pools?: readonly SolanaPoolMarket[];
   profile?: TokenProfileDetails | null;
+  sparkline1m?: readonly number[] | null;
+  sparkline1y?: readonly number[] | null;
   updatedAt: number;
   nonce: string;
   upbAppUrl?: string;
@@ -326,22 +332,48 @@ function selectRelatedVariants(
 
 function buildXAxisDateLabels(
   updatedAt: number,
-  range: "7d" | "24h",
+  range: "24h" | "7d" | "1m" | "1y",
 ): [string, string, string, string] {
   const endMs = Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : Date.now();
+  const hourMs = 60 * 60 * 1000;
+  const dayMs = 24 * hourMs;
   if (range === "24h") {
-    return ["-24h", "-16h", "-8h", "Now"];
+    const fmtHr = new Intl.DateTimeFormat("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "UTC",
+    });
+    return [
+      fmtHr.format(new Date(endMs - 24 * hourMs)),
+      fmtHr.format(new Date(endMs - 16 * hourMs)),
+      fmtHr.format(new Date(endMs - 8 * hourMs)),
+      fmtHr.format(new Date(endMs)),
+    ];
+  }
+  if (range === "1y") {
+    const fmtYr = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      year: "2-digit",
+      timeZone: "UTC",
+    });
+    return [
+      fmtYr.format(new Date(endMs - 365 * dayMs)),
+      fmtYr.format(new Date(endMs - Math.round((365 * 2) / 3) * dayMs)),
+      fmtYr.format(new Date(endMs - Math.round(365 / 3) * dayMs)),
+      fmtYr.format(new Date(endMs)),
+    ];
   }
   const fmt = new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
     timeZone: "UTC",
   });
-  const dayMs = 24 * 60 * 60 * 1000;
+  const spanDays = range === "1m" ? 30 : 6;
   return [
-    fmt.format(new Date(endMs - 6 * dayMs)),
-    fmt.format(new Date(endMs - 4 * dayMs)),
-    fmt.format(new Date(endMs - 2 * dayMs)),
+    fmt.format(new Date(endMs - spanDays * dayMs)),
+    fmt.format(new Date(endMs - Math.round((spanDays * 2) / 3) * dayMs)),
+    fmt.format(new Date(endMs - Math.round(spanDays / 3) * dayMs)),
     fmt.format(new Date(endMs)),
   ];
 }
@@ -486,14 +518,26 @@ function buildSemiCircleGaugeSvg(score: number | null): {
   return { svgHtml, tierLabel, tierClass };
 }
 
-function buildSecurityIcon(kind: "ok" | "warn" | "neutral"): string {
-  if (kind === "ok") {
-    return `<span class="sec-ico sec-ico-ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M3.5 8.2L6.6 11.2L12.5 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+function computeSeriesChangePct(
+  series: readonly number[] | null | undefined,
+): number | null {
+  if (!series || series.length < 2) return null;
+  const first = series[0];
+  const last = series[series.length - 1];
+  if (
+    typeof first !== "number" ||
+    typeof last !== "number" ||
+    !Number.isFinite(first) ||
+    !Number.isFinite(last) ||
+    first <= 0
+  ) {
+    return null;
   }
-  if (kind === "warn") {
-    return `<span class="sec-ico sec-ico-warn" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none"><circle cx="8" cy="8" r="6.2" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.1V8.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="10.9" r="0.9" fill="currentColor"/></svg></span>`;
-  }
-  return `<span class="sec-ico sec-ico-neutral" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M4.5 8H11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>`;
+  return ((last - first) / first) * 100;
+}
+
+function buildSecurityDot(kind: "ok" | "warn" | "neutral"): string {
+  return `<span class="sec-dot sec-dot-${kind}" aria-hidden="true"></span>`;
 }
 
 function buildAboutText(token: RegistryToken): string {
@@ -622,21 +666,30 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         </div>`
       : "";
 
-  // Price & Real Sparkline Chart (7D + 24H)
+  // Price & Real Sparkline Chart (24H / 1W / 1M / 1Y)
   const spark7d =
     token.market.sparkline7d && token.market.sparkline7d.length >= 2
       ? token.market.sparkline7d
       : null;
   const spark24h = sliceSparkline24h(spark7d);
+  const spark1m =
+    input.sparkline1m && input.sparkline1m.length >= 2
+      ? input.sparkline1m
+      : null;
+  const spark1y =
+    input.sparkline1y && input.sparkline1y.length >= 2
+      ? input.sparkline1y
+      : null;
+  const has1m = spark1m !== null;
+  const has1y = spark1y !== null;
   const effectiveChange7dPct =
     token.market.change7dPct !== null
       ? token.market.change7dPct
-      : spark7d &&
-          spark7d.length >= 24 &&
-          spark7d[0]! > 0 &&
-          spark7d[spark7d.length - 1]! > 0
-        ? ((spark7d[spark7d.length - 1]! - spark7d[0]!) / spark7d[0]!) * 100
+      : spark7d && spark7d.length >= 24
+        ? computeSeriesChangePct(spark7d)
         : null;
+  const change1mPct = computeSeriesChangePct(spark1m);
+  const change1yPct = computeSeriesChangePct(spark1y);
 
   const change1h = formatChangePct(token.market.change1hPct);
   const change24h = formatChangePct(token.market.change24hPct);
@@ -695,7 +748,9 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       <div class="chart-controls">
         <div class="range-switch" role="group" aria-label="Chart timeframe">
           <button type="button" class="range-btn" data-chart-range="24h" aria-pressed="false">24H</button>
-          <button type="button" class="range-btn is-active" data-chart-range="7d" aria-pressed="true">7D</button>
+          <button type="button" class="range-btn is-active" data-chart-range="7d" aria-pressed="true">1W</button>
+          <button type="button" class="range-btn" data-chart-range="1m" aria-pressed="false"${has1m ? "" : " disabled"}>1M</button>
+          <button type="button" class="range-btn" data-chart-range="1y" aria-pressed="false"${has1y ? "" : " disabled"}>1Y</button>
         </div>
         <span class="chart-source-note">${
           token.sources.includes("coingecko") &&
@@ -785,87 +840,127 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
           )
         : "";
 
-  const statCells: string[] = [];
-  const pushStat = (
+  const renderStatCell = (
     labelHtml: string,
     valueHtml: string,
     extraClass = "",
     srcHtml = "",
-  ) => {
-    statCells.push(
-      `<div class="stat-cell">
+  ): string => `<div class="stat-cell">
               <div class="stat-label">${labelHtml}</div>
               <div class="stat-val tnum${extraClass ? ` ${extraClass}` : ""}">${valueHtml}</div>
               ${srcHtml}
-            </div>`,
-    );
-  };
-  // Always render Price so Stats is never empty; omit all other null metrics instead of showing "—"
-  pushStat("Price", escapeHtml(formatPriceUsd(token.market.priceUsd)), "", formatProvTag(prov?.price));
+            </div>`;
+
+  // Categorized Stats (3 scannable groups; omit null metrics instead of showing "—")
+  const priceGroupCells: string[] = [
+    renderStatCell("Price", escapeHtml(formatPriceUsd(token.market.priceUsd)), "", formatProvTag(prov?.price)),
+  ];
+  if (token.market.change1hPct !== null) {
+    priceGroupCells.push(renderStatCell("1H Change", escapeHtml(change1h.text), `tone-${change1h.tone}`));
+  }
   if (token.market.change24hPct !== null) {
-    pushStat("24H Change", escapeHtml(change24h.text), `tone-${change24h.tone}`, formatProvTag(prov?.change24h));
+    priceGroupCells.push(renderStatCell("24H Change", escapeHtml(change24h.text), `tone-${change24h.tone}`, formatProvTag(prov?.change24h)));
   }
+  if (effectiveChange7dPct !== null) {
+    priceGroupCells.push(renderStatCell("7D Change", escapeHtml(change7d.text), `tone-${change7d.tone}`, change7dProvHtml));
+  }
+
+  const valuationGroupCells: string[] = [];
   if (token.market.marketCapUsd !== null) {
-    pushStat(
-      `Market Cap <span class="stat-info" title="Circulating supply multiplied by current spot price">i</span>`,
-      escapeHtml(formatCompactUsd(token.market.marketCapUsd)),
-      "",
-      formatProvTag(prov?.marketCap),
-    );
-  }
-  if (isMintRedeemRwa || token.market.liquidityUsd !== null) {
-    pushStat(
-      `Liquidity <span class="stat-info" title="Total available Solana DEX pool liquidity">i</span>`,
-      isMintRedeemRwa ? "Mint/Redeem" : escapeHtml(formatCompactUsd(token.market.liquidityUsd)),
-      "",
-      liqProvHtml,
-    );
-  }
-  if (token.market.volume24hUsd !== null) {
-    pushStat(
-      `24H Volume <span class="stat-info" title="Observed 24-hour trading volume">i</span>`,
-      escapeHtml(formatCompactUsd(token.market.volume24hUsd)),
-      "",
-      formatProvTag(prov?.volume24h),
+    valuationGroupCells.push(
+      renderStatCell(
+        `Market Cap <span class="stat-info" title="Circulating supply multiplied by current spot price">i</span>`,
+        escapeHtml(formatCompactUsd(token.market.marketCapUsd)),
+        "",
+        formatProvTag(prov?.marketCap),
+      ),
     );
   }
   if (token.market.fdvUsd !== null) {
-    pushStat(
-      `FDV <span class="stat-info" title="Fully diluted valuation based on total token supply">i</span>`,
-      escapeHtml(formatCompactUsd(token.market.fdvUsd)),
+    valuationGroupCells.push(
+      renderStatCell(
+        `FDV <span class="stat-info" title="Fully diluted valuation based on total token supply">i</span>`,
+        escapeHtml(formatCompactUsd(token.market.fdvUsd)),
+      ),
     );
   }
   if (token.market.circulatingSupply !== null) {
-    pushStat("Circulating Supply", escapeHtml(formatCompactNumber(token.market.circulatingSupply)));
+    valuationGroupCells.push(
+      renderStatCell("Circulating Supply", escapeHtml(formatCompactNumber(token.market.circulatingSupply))),
+    );
   }
   if (token.market.totalSupply !== null) {
-    pushStat("Total Supply", escapeHtml(formatCompactNumber(token.market.totalSupply)));
-  }
-  if (token.market.change1hPct !== null) {
-    pushStat("1H Change", escapeHtml(change1h.text), `tone-${change1h.tone}`);
-  }
-  if (effectiveChange7dPct !== null) {
-    pushStat("7D Change", escapeHtml(change7d.text), `tone-${change7d.tone}`, change7dProvHtml);
-  }
-  if (token.market.holders !== null) {
-    pushStat("Holders", escapeHtml(formatInteger(token.market.holders)), "", formatProvTag(prov?.holders));
+    valuationGroupCells.push(
+      renderStatCell("Total Supply", escapeHtml(formatCompactNumber(token.market.totalSupply))),
+    );
   }
   if (token.market.marketCapRank !== null) {
-    pushStat("Market Cap Rank", escapeHtml(rankText));
+    valuationGroupCells.push(renderStatCell("Market Cap Rank", escapeHtml(rankText)));
+  }
+
+  const activityGroupCells: string[] = [];
+  if (isMintRedeemRwa || token.market.liquidityUsd !== null) {
+    activityGroupCells.push(
+      renderStatCell(
+        `Liquidity <span class="stat-info" title="Total available Solana DEX pool liquidity">i</span>`,
+        isMintRedeemRwa ? "Mint/Redeem" : escapeHtml(formatCompactUsd(token.market.liquidityUsd)),
+        "",
+        liqProvHtml,
+      ),
+    );
+  }
+  if (token.market.volume24hUsd !== null) {
+    activityGroupCells.push(
+      renderStatCell(
+        `24H Volume <span class="stat-info" title="Observed 24-hour trading volume">i</span>`,
+        escapeHtml(formatCompactUsd(token.market.volume24hUsd)),
+        "",
+        formatProvTag(prov?.volume24h),
+      ),
+    );
   }
   if ((token.market.volume1hUsd ?? null) !== null) {
-    pushStat("1H Volume", escapeHtml(formatCompactUsd(token.market.volume1hUsd ?? null)));
+    activityGroupCells.push(
+      renderStatCell("1H Volume", escapeHtml(formatCompactUsd(token.market.volume1hUsd ?? null))),
+    );
   }
-  if ((token.market.trades1h ?? null) !== null) {
-    pushStat("1H Trades", escapeHtml(formatInteger(token.market.trades1h ?? null)));
+  if (token.market.holders !== null) {
+    activityGroupCells.push(
+      renderStatCell("Holders", escapeHtml(formatInteger(token.market.holders)), "", formatProvTag(prov?.holders)),
+    );
   }
   if ((token.market.trades24h ?? null) !== null) {
-    pushStat("24H Trades", escapeHtml(formatInteger(token.market.trades24h ?? null)));
+    activityGroupCells.push(
+      renderStatCell("24H Trades", escapeHtml(formatInteger(token.market.trades24h ?? null))),
+    );
   }
   if ((token.market.traders24h ?? null) !== null) {
-    pushStat("24H Traders", escapeHtml(formatInteger(token.market.traders24h ?? null)));
+    activityGroupCells.push(
+      renderStatCell("24H Traders", escapeHtml(formatInteger(token.market.traders24h ?? null))),
+    );
   }
-  const statsGridHtml = statCells.join("\n            ");
+  if ((token.market.trades1h ?? null) !== null) {
+    activityGroupCells.push(
+      renderStatCell("1H Trades", escapeHtml(formatInteger(token.market.trades1h ?? null))),
+    );
+  }
+
+  const statGroups: Array<{ title: string; cells: string[] }> = [
+    { title: "Price & Performance", cells: priceGroupCells },
+    { title: "Valuation & Supply", cells: valuationGroupCells },
+    { title: "Liquidity & Activity", cells: activityGroupCells },
+  ].filter((g) => g.cells.length > 0);
+
+  const statsGridHtml = statGroups
+    .map(
+      (g) => `<div class="stats-group">
+            <div class="stats-group-title">${escapeHtml(g.title)}</div>
+            <div class="stats-row-grid">
+              ${g.cells.join("\n              ")}
+            </div>
+          </div>`,
+    )
+    .join("\n          ");
 
   const liqRow =
     token.market.liquidityUsd !== null
@@ -911,16 +1006,16 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const devRowHtml =
     devBalancePct !== null && Number.isFinite(devBalancePct)
       ? `<div class="sec-row">
-          <span class="sec-row-left">${buildSecurityIcon(devBalancePct <= 5 ? "ok" : "warn")}<span>Creator / Dev Holding</span></span>
-          <span class="${devBalancePct <= 5 ? "sec-val-ok" : "sec-val-warn"} tnum">${escapeHtml(`${devBalancePct.toFixed(2)}%`)}</span>
+          <span class="sec-key">Creator / Dev Holding</span>
+          <span class="sec-val ${devBalancePct <= 5 ? "sec-val-ok" : "sec-val-warn"} tnum">${buildSecurityDot(devBalancePct <= 5 ? "ok" : "warn")}<span>${escapeHtml(`${devBalancePct.toFixed(2)}%`)}</span></span>
         </div>`
       : "";
 
   const launchpadRowHtml =
     !isNativeGas && token.launchpad && token.launchpad !== "dex-native"
       ? `<div class="sec-row">
-        <span class="sec-row-left">${buildSecurityIcon("ok")}<span>Launchpad Origin</span></span>
-        <span class="sec-val-ink">${escapeHtml(formatSourceLabel(token.launchpad))}</span>
+        <span class="sec-key">Launchpad Origin</span>
+        <span class="sec-val sec-val-ink">${buildSecurityDot("ok")}<span>${escapeHtml(formatSourceLabel(token.launchpad))}</span></span>
       </div>`
       : "";
 
@@ -928,8 +1023,8 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const rugcheckRowHtml =
     rugcheckScore !== null && Number.isFinite(rugcheckScore)
       ? `<div class="sec-row">
-          <span class="sec-row-left">${buildSecurityIcon(rugcheckScore <= 45 ? "ok" : "warn")}<span>RugCheck Risk Score</span></span>
-          <span class="${rugcheckScore <= 45 ? "sec-val-ok" : "sec-val-warn"} tnum">${escapeHtml(`${Math.round(rugcheckScore)}/100`)}</span>
+          <span class="sec-key">RugCheck Risk Score</span>
+          <span class="sec-val ${rugcheckScore <= 45 ? "sec-val-ok" : "sec-val-warn"} tnum">${buildSecurityDot(rugcheckScore <= 45 ? "ok" : "warn")}<span>${escapeHtml(`${Math.round(rugcheckScore)}/100`)}</span></span>
         </div>`
       : "";
 
@@ -937,8 +1032,8 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const lpLockRowHtml =
     lpLockedPct !== null && Number.isFinite(lpLockedPct)
       ? `<div class="sec-row">
-          <span class="sec-row-left">${buildSecurityIcon(lpLockedPct >= 80 ? "ok" : "neutral")}<span>LP Locked / Burned</span></span>
-          <span class="${lpLockedPct >= 80 ? "sec-val-ok" : "sec-val-ink"} tnum">${escapeHtml(`${lpLockedPct.toFixed(1)}%`)}</span>
+          <span class="sec-key">LP Locked / Burned</span>
+          <span class="sec-val ${lpLockedPct >= 80 ? "sec-val-ok" : "sec-val-ink"} tnum">${buildSecurityDot(lpLockedPct >= 80 ? "ok" : "neutral")}<span>${escapeHtml(`${lpLockedPct.toFixed(1)}%`)}</span></span>
         </div>`
       : "";
 
@@ -947,29 +1042,35 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const sellabilityRowHtml =
     roundtripSellable !== null
       ? `<div class="sec-row">
-          <span class="sec-row-left">${buildSecurityIcon(roundtripSellable ? "ok" : "warn")}<span>Round-Trip Sellability</span></span>
-          <span class="${roundtripSellable ? "sec-val-ok" : "sec-val-warn"} tnum">${escapeHtml(
+          <span class="sec-key">Round-Trip Sellability</span>
+          <span class="sec-val ${roundtripSellable ? "sec-val-ok" : "sec-val-warn"} tnum">${buildSecurityDot(roundtripSellable ? "ok" : "warn")}<span>${escapeHtml(
             roundtripSellable
               ? roundtripLossBps !== null
                 ? `Pass (${(roundtripLossBps / 100).toFixed(2)}% spread)`
                 : "Pass"
               : "Sell-Route Blocked",
-          )}</span>
+          )}</span></span>
         </div>`
       : "";
 
   const authorityContextRowHtml = token.risk.authorityContext
     ? `<div class="sec-row">
-        <span class="sec-row-left">${buildSecurityIcon("neutral")}<span>Authority Governance</span></span>
-        <span class="sec-val-ink">${escapeHtml(token.risk.authorityContext)}</span>
+        <span class="sec-key">Authority Governance</span>
+        <span class="sec-val sec-val-ink">${escapeHtml(token.risk.authorityContext)}</span>
       </div>`
     : "";
 
+  const paletteCatalog = input.searchTokens ?? [token];
+  const brandLogos = buildBrandLogoIndex([token, ...paletteCatalog]);
+
   const issuerRowHtml = token.issuer
     ? `<div class="meta-row">
-        <div class="meta-key">Asset Issuer / Provider</div>
+        <div class="meta-key">Asset Issuer</div>
         <div class="meta-val">
-          <a class="meta-pill meta-pill-link" href="/?issuer=${encodeURIComponent(token.issuer.id)}">${escapeHtml(token.issuer.name)}</a>
+          <a class="meta-issuer-link" href="/?issuer=${encodeURIComponent(token.issuer.id)}">
+            ${renderBrandLogoHtml(token.issuer.id, token.issuer.name, brandLogos.issuerLogos[token.issuer.id] ?? null, 18)}
+            <span>${escapeHtml(token.issuer.name)}</span>
+          </a>
         </div>
       </div>`
     : "";
@@ -1000,22 +1101,33 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const unifiedVenues = isNativeGas
     ? rawUnifiedVenues.filter((v) => v !== "dex-native")
     : rawUnifiedVenues;
-  const unifiedVenuePillsHtml =
+  const unifiedVenueIconsHtml =
     unifiedVenues.length > 0
       ? unifiedVenues
-          .map((v) =>
-            FILTERABLE_SOURCE_IDS.has(v)
-              ? `<a class="meta-pill meta-pill-link" href="/?source=${encodeURIComponent(v)}">${escapeHtml(formatSourceLabel(v))}</a>`
-              : `<span class="meta-pill">${escapeHtml(formatSourceLabel(v))}</span>`,
-          )
+          .map((v) => {
+            const label = formatSourceLabel(v);
+            const safeLbl = escapeHtml(label);
+            const logoHtml = renderBrandLogoHtml(
+              v,
+              label,
+              brandLogos.sourceLogoUrls[v] ?? null,
+              18,
+            );
+            return FILTERABLE_SOURCE_IDS.has(v)
+              ? `<a class="venue-ico-btn" href="/?source=${encodeURIComponent(v)}" title="${safeLbl}" aria-label="${safeLbl}">${logoHtml}</a>`
+              : `<span class="venue-ico-btn" title="${safeLbl}" aria-label="${safeLbl}">${logoHtml}</span>`;
+          })
           .join("")
       : `<span class="meta-muted">&mdash;</span>`;
 
   const riskFlags = token.risk.flags ?? [];
-  const riskFlagsHtml =
-    riskFlags.length > 0
-      ? `<div class="risk-flags-wrap" aria-label="Automated verification and risk flags">
-          ${riskFlags
+  const cautionFlags = riskFlags.filter(
+    (f) => f.severity === "warn" || f.severity === "critical",
+  );
+  const riskFlagsFootHtml =
+    cautionFlags.length > 0
+      ? `<div class="risk-flags-foot" aria-label="Caution flags">
+          ${cautionFlags
             .map(
               (f) =>
                 `<span class="risk-flag-chip sev-${escapeHtml(f.severity)}">${escapeHtml(f.label)}</span>`,
@@ -1023,6 +1135,20 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
             .join("")}
         </div>`
       : "";
+
+  let secCautionCount = cautionFlags.length;
+  if (token.advisory === "flagged") secCautionCount += 1;
+  if (!isNativeGas && token.risk.mintAuthorityRevoked === false) secCautionCount += 1;
+  if (!isNativeGas && token.risk.freezeAuthorityRevoked === false) secCautionCount += 1;
+  if (!isNativeGas && topHoldersPct !== null && Number.isFinite(topHoldersPct) && topHoldersPct > 30) secCautionCount += 1;
+  if (!isNativeGas && devBalancePct !== null && Number.isFinite(devBalancePct) && devBalancePct > 5) secCautionCount += 1;
+  if (!isNativeGas && rugcheckScore !== null && Number.isFinite(rugcheckScore) && rugcheckScore > 45) secCautionCount += 1;
+  if (!isNativeGas && roundtripSellable === false) secCautionCount += 1;
+
+  const secSummaryPillHtml =
+    secCautionCount > 0
+      ? `<span class="sec-summary-pill is-warn">${secCautionCount} caution</span>`
+      : `<span class="sec-summary-pill is-ok">All checks clear</span>`;
 
   // Security Right Card: Semi-Circular Arc Gauge + 4-Source Attestation Checklist
   const gauge = buildSemiCircleGaugeSvg(token.risk.organicScore);
@@ -1074,7 +1200,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         <span class="attest-label">${escapeHtml(a.label)}</span>
         ${
           a.attested
-            ? `<span class="attest-yes">${buildSecurityIcon("ok")}<span>Attested</span></span>`
+            ? `<span class="attest-yes">${buildSecurityDot("ok")}<span>Attested</span></span>`
             : `<span class="attest-no">&mdash;</span>`
         }
       </div>`,
@@ -1252,7 +1378,6 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         </section>`
       : "";
 
-  const paletteCatalog = input.searchTokens ?? [token];
   const paletteDups = computeDuplicateSymbolSet(paletteCatalog);
   const detailClientData = safeJsonForScript({
     paletteTokens: paletteCatalog.map((t, idx) =>
@@ -1265,10 +1390,16 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       ? {
           full: spark7d,
           day: spark24h ?? spark7d,
+          month: spark1m,
+          year: spark1y,
           change24h: token.market.change24hPct,
-          change7d: token.market.change7dPct,
+          change7d: effectiveChange7dPct,
+          change1m: change1mPct,
+          change1y: change1yPct,
           xLabels7d: buildXAxisDateLabels(updatedAt, "7d"),
           xLabels24h: buildXAxisDateLabels(updatedAt, "24h"),
+          xLabels1m: buildXAxisDateLabels(updatedAt, "1m"),
+          xLabels1y: buildXAxisDateLabels(updatedAt, "1y"),
         }
       : null,
   });
@@ -1602,7 +1733,12 @@ ${SHARED_THEME_CSS}
       transition: background-color 120ms ease, color 120ms ease;
     }
 
-    .range-btn:hover { color: var(--text-extra-high); }
+    .range-btn:hover:not(:disabled) { color: var(--text-extra-high); }
+
+    .range-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
 
     .range-btn.is-active {
       background: var(--selected);
@@ -1651,18 +1787,38 @@ ${SHARED_THEME_CSS}
       color: var(--text-extra-high);
     }
 
-    /* Stats 4-Column Hairline Grid (clipped rounded frame avoids orphan borders for any cell count) */
+    /* Stats Categorized Hairline Frame */
     .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      display: flex;
+      flex-direction: column;
       border: 1px solid var(--border-light);
       border-radius: 14px;
       background: transparent;
       overflow: hidden;
     }
 
+    .stats-group + .stats-group {
+      border-top: 1px solid var(--border-light);
+    }
+
+    .stats-group-title {
+      padding: 10px 14px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-low);
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .stats-row-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      overflow: hidden;
+    }
+
     .stat-cell {
-      padding: 15px 14px;
+      padding: 14px 14px;
       margin: 0 -1px -1px 0;
       border-bottom: 1px solid var(--border-light);
       border-right: 1px solid var(--border-light);
@@ -1874,7 +2030,7 @@ ${SHARED_THEME_CSS}
     .variant-card {
       border: 1px solid var(--border-light);
       border-radius: 14px;
-      background: var(--card);
+      background: transparent;
       padding: 14px 16px;
       text-decoration: none;
       color: var(--text-extra-high);
@@ -2007,13 +2163,58 @@ ${SHARED_THEME_CSS}
       padding: 18px 20px;
     }
 
-    .risk-flags-wrap {
+    .sec-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .sec-card-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+      letter-spacing: -0.01em;
+    }
+
+    .sec-card-sub {
+      font-size: 11.5px;
+      color: var(--text-low);
+      margin-top: 2px;
+    }
+
+    .sec-summary-pill {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .sec-summary-pill.is-ok {
+      background: var(--pos-bg);
+      color: var(--pos);
+    }
+
+    .sec-summary-pill.is-warn {
+      background: var(--warn-bg);
+      color: var(--warn);
+    }
+
+    .risk-flags-foot {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
-      padding-bottom: 12px;
-      margin-bottom: 10px;
-      border-bottom: 1px solid var(--border-light);
+      padding-top: 12px;
+      margin-top: 10px;
+      border-top: 1px solid var(--border-light);
     }
 
     .risk-flag-chip {
@@ -2129,37 +2330,29 @@ ${SHARED_THEME_CSS}
     .sec-row:first-child { padding-top: 2px; }
     .sec-row:last-child { border-bottom: none; padding-bottom: 2px; }
 
-    .sec-row-left {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
+    .sec-key {
       color: var(--text-medium);
+      font-size: 13px;
     }
 
-    .sec-ico {
-      width: 22px;
-      height: 22px;
-      border-radius: 6px;
+    .sec-val {
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      flex: 0 0 22px;
+      gap: 7px;
+      font-size: 13px;
+      text-align: right;
     }
 
-    .sec-ico-ok {
-      background: var(--pos-badge);
-      color: var(--pos);
+    .sec-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      flex: 0 0 6px;
     }
 
-    .sec-ico-warn {
-      background: var(--warn-badge);
-      color: var(--warn);
-    }
-
-    .sec-ico-neutral {
-      background: var(--surface);
-      color: var(--muted-head);
-    }
+    .sec-dot-ok { background: var(--pos); }
+    .sec-dot-warn { background: var(--warn); }
+    .sec-dot-neutral { background: var(--text-extra-low); }
 
     .sec-val-ok { font-weight: 600; color: var(--pos); }
     .sec-val-warn { font-weight: 600; color: var(--warn); }
@@ -2238,33 +2431,78 @@ ${SHARED_THEME_CSS}
 
     .attest-no { color: var(--text-extra-low); }
 
-    /* Metadata Card */
-    .meta-card {
-      border: 1px solid var(--border-light);
-      border-radius: 14px;
+    /* Copy Icon Controls (header & sidebar) */
+    .id-mint-copy {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 2px;
+      border: none;
       background: transparent;
-      padding: 4px 20px;
+      color: var(--text-low);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: color 120ms ease;
+    }
+
+    .id-mint-copy:hover { color: var(--text-extra-high); }
+    .id-mint-copy.is-copied { color: var(--pos); }
+
+    .copy-ico-slot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      flex: 0 0 15px;
+      color: var(--text-extra-low);
+      transition: color 120ms ease;
+    }
+
+    .copy-ico-done { display: none; }
+    .is-copied .copy-ico-default { display: none; }
+    .is-copied .copy-ico-done { display: block; color: var(--pos); }
+    .id-mint-copy:hover .copy-ico-slot,
+    .inspect-copy:hover .copy-ico-slot { color: var(--text-extra-high); }
+
+    /* Unified Right-Column Metadata Card (flat borderless) */
+    .meta-card {
+      border: none;
+      border-top: 1px solid var(--border-light);
+      border-radius: 0;
+      background: transparent;
+      padding: 16px 2px 0;
+    }
+
+    .meta-section-title {
+      margin: 0 0 8px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-low);
     }
 
     .meta-row {
       display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 13px 0;
+      flex-direction: column;
+      gap: 5px;
+      padding: 10px 0;
       border-bottom: 1px solid var(--border-light);
-      font-size: 13.5px;
+      font-size: 13px;
     }
 
-    .meta-row:last-child { border-bottom: none; }
+    .meta-row:last-child { border-bottom: none; padding-bottom: 0; }
 
     .meta-key {
       color: var(--text-low);
-      flex: 0 0 130px;
+      font-size: 11.5px;
     }
 
     .meta-val {
-      text-align: right;
+      text-align: left;
       color: var(--text-extra-high);
       min-width: 0;
       word-break: break-word;
@@ -2276,10 +2514,47 @@ ${SHARED_THEME_CSS}
       color: var(--text-medium);
     }
 
+    .meta-issuer-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--text-extra-high);
+      font-size: 13px;
+      font-weight: 500;
+      text-decoration: none;
+    }
+
+    .meta-issuer-link:hover { text-decoration: underline; }
+
+    .venue-icons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .venue-ico-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: transparent;
+      text-decoration: none;
+      transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
+    }
+
+    a.venue-ico-btn:hover {
+      border-color: var(--border-medium);
+      background: var(--surface);
+      transform: translateY(-1px);
+    }
+
     .meta-pills {
       display: flex;
       flex-wrap: wrap;
-      justify-content: flex-end;
+      justify-content: flex-start;
       gap: 6px;
     }
 
@@ -2330,18 +2605,11 @@ ${SHARED_THEME_CSS}
       gap: 16px;
     }
 
-    .aside-contract {
-      border: none;
-      background: transparent;
-      padding: 16px 2px 0;
-      border-top: 1px solid var(--border-light);
-    }
-
     .inspect-copy {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       width: 100%;
       padding: 0;
       border: none;
@@ -2350,54 +2618,6 @@ ${SHARED_THEME_CSS}
       cursor: pointer;
       font-family: inherit;
       color: inherit;
-    }
-
-    .inspect-copy .copy-label {
-      flex: 0 0 auto;
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--text-low);
-      padding: 2px 7px;
-      border-radius: 9999px;
-      border: 1px solid var(--border-light);
-      transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
-    }
-
-    .inspect-copy:hover .copy-label {
-      border-color: var(--border-medium);
-      color: var(--text-extra-high);
-      background: var(--surface);
-    }
-
-    .inspect-copy.is-copied .copy-label {
-      border-color: var(--pos-badge);
-      color: var(--pos);
-      background: var(--pos-bg);
-    }
-
-    .inspect-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      font-size: 13px;
-    }
-
-    .inspect-row {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border-light);
-    }
-
-    .inspect-row:last-child {
-      border-bottom: none;
-      padding-bottom: 0;
-    }
-
-    .inspect-label {
-      font-size: 11.5px;
-      color: var(--text-low);
     }
 
     .inspect-code {
@@ -2445,7 +2665,7 @@ ${SHARED_THEME_CSS}
       }
       .id-title-row h1 { font-size: 24px; }
       .id-name-muted { font-size: 16px; }
-      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stats-row-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .markets-table .col-trades { display: none; }
       .markets-table thead th,
       .markets-table td {
@@ -2492,9 +2712,9 @@ ${SHARED_THEME_CSS}
           <div class="id-pills">
             ${
               hasMintAddress
-                ? `<button type="button" class="mint-copy" data-copy-mint="${safeMint}" title="Copy mint address: ${safeMint}" aria-label="Copy ${safeSymbol} mint address">
+                ? `<button type="button" class="id-mint-copy" data-copy-mint="${safeMint}" title="Copy mint address: ${safeMint}" aria-label="Copy ${safeSymbol} mint address">
               <span>${shortMint}</span>
-              <span class="copy-label">Copy</span>
+              ${COPY_ICON_HTML}
             </button>
             <span class="id-pill">${escapeHtml(programLabel)}</span>`
                 : ""
@@ -2583,44 +2803,50 @@ ${SHARED_THEME_CSS}
           </div>
           <div class="security-grid">
             <div class="sec-card">
+              <div class="sec-card-head">
+                <div>
+                  <div class="sec-card-title">${isNativeGas ? "Protocol &amp; Consensus" : "On-Chain &amp; Contract Audit"}</div>
+                  <div class="sec-card-sub">${isNativeGas ? "Native L1 Solana network security" : "Direct Solana Mainnet RPC &amp; RugCheck checks"}</div>
+                </div>
+                ${secSummaryPillHtml}
+              </div>
               ${pegSectionHtml}
-              ${riskFlagsHtml}
               <div class="sec-list">
                 ${
                   isNativeGas
                     ? `<div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon("ok")}<span>Asset Type</span></span>
-                  <span class="sec-val-ok">Native L1 Gas Token</span>
+                  <span class="sec-key">Asset Type</span>
+                  <span class="sec-val sec-val-ok">${buildSecurityDot("ok")}<span>Native L1 Gas Token</span></span>
                 </div>
                 <div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon("ok")}<span>Issuance &amp; Governance</span></span>
-                  <span class="sec-val-ok">Solana Protocol Consensus</span>
+                  <span class="sec-key">Issuance &amp; Governance</span>
+                  <span class="sec-val sec-val-ok">${buildSecurityDot("ok")}<span>Solana Protocol Consensus</span></span>
                 </div>
                 <div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon(advisoryRow.icon)}<span>Operator Advisory</span></span>
-                  <span class="${advisoryRow.cls}">${advisoryRow.value}</span>
+                  <span class="sec-key">Operator Advisory</span>
+                  <span class="sec-val ${advisoryRow.cls}">${buildSecurityDot(advisoryRow.icon)}<span>${advisoryRow.value}</span></span>
                 </div>
                 ${
                   token.market.liquidityUsd !== null
                     ? `<div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon(liqRow.icon)}<span>DEX Liquidity (wSOL pools)</span></span>
-                  <span class="${liqRow.cls} tnum">${escapeHtml(liqRow.value)}</span>
+                  <span class="sec-key">DEX Liquidity (wSOL pools)</span>
+                  <span class="sec-val ${liqRow.cls} tnum">${buildSecurityDot(liqRow.icon)}<span>${escapeHtml(liqRow.value)}</span></span>
                 </div>`
                     : ""
                 }`
                     : `<div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon(mintAuthRow.icon)}<span>Mint Authority</span></span>
-                  <span class="${mintAuthRow.cls}">${mintAuthRow.value}</span>
+                  <span class="sec-key"><span>Mint Authority</span></span>
+                  <span class="sec-val ${mintAuthRow.cls}">${buildSecurityDot(mintAuthRow.icon)}<span>${mintAuthRow.value}</span></span>
                 </div>
                 <div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon(freezeAuthRow.icon)}<span>Freeze Authority</span></span>
-                  <span class="${freezeAuthRow.cls}">${freezeAuthRow.value}</span>
+                  <span class="sec-key"><span>Freeze Authority</span></span>
+                  <span class="sec-val ${freezeAuthRow.cls}">${buildSecurityDot(freezeAuthRow.icon)}<span>${freezeAuthRow.value}</span></span>
                 </div>
                 ${
                   topHoldersPct !== null && Number.isFinite(topHoldersPct)
                     ? `<div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon(distRow.icon)}<span>Distribution</span></span>
-                  <span class="${distRow.cls} tnum">${escapeHtml(distRow.value)}</span>
+                  <span class="sec-key">Distribution</span>
+                  <span class="sec-val ${distRow.cls} tnum">${buildSecurityDot(distRow.icon)}<span>${escapeHtml(distRow.value)}</span></span>
                 </div>`
                     : ""
                 }
@@ -2631,27 +2857,12 @@ ${SHARED_THEME_CSS}
                 ${sellabilityRowHtml}
                 ${authorityContextRowHtml}
                 <div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon(advisoryRow.icon)}<span>Operator Advisory</span></span>
-                  <span class="${advisoryRow.cls}">${advisoryRow.value}</span>
-                </div>
-                ${
-                  isMintRedeemRwa || token.market.liquidityUsd !== null
-                    ? `<div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon(liqRow.icon)}<span>Liquidity</span></span>
-                  <span class="${liqRow.cls} tnum">${escapeHtml(liqRow.value)}</span>
+                  <span class="sec-key">Operator Advisory</span>
+                  <span class="sec-val ${advisoryRow.cls}">${buildSecurityDot(advisoryRow.icon)}<span>${advisoryRow.value}</span></span>
                 </div>`
-                    : ""
-                }
-                ${
-                  token.market.holders !== null
-                    ? `<div class="sec-row">
-                  <span class="sec-row-left">${buildSecurityIcon(holdersRow.icon)}<span>Holders</span></span>
-                  <span class="${holdersRow.cls} tnum">${escapeHtml(holdersRow.value)}</span>
-                </div>`
-                    : ""
-                }`
                 }
               </div>
+              ${riskFlagsFootHtml}
             </div>
 
             <div class="sec-card">
@@ -2666,68 +2877,9 @@ ${SHARED_THEME_CSS}
         </section>
 
         ${variantsSectionHtml}
-
-        <section class="detail-section" aria-label="Token metadata and lists">
-          <h2 class="section-heading">Token Metadata &amp; Lists</h2>
-          <div class="meta-card">
-            ${
-              hasMintAddress
-                ? `<div class="meta-row">
-              <div class="meta-key">Mint Address</div>
-              <div class="meta-val">
-                <button type="button" class="mint-copy" data-copy-mint="${safeMint}" aria-label="Copy full mint address">
-                  <span>${safeMint}</span>
-                  <span class="copy-label">Copy</span>
-                </button>
-              </div>
-            </div>
-            <div class="meta-row">
-              <div class="meta-key">Token Program</div>
-              <div class="meta-val">${escapeHtml(programLabel)}</div>
-            </div>
-            <div class="meta-row">
-              <div class="meta-key">Decimals</div>
-              <div class="meta-val tnum">${token.decimals !== null ? escapeHtml(String(token.decimals)) : "&mdash;"}</div>
-            </div>`
-                : `<div class="meta-row">
-              <div class="meta-key">Asset Type</div>
-              <div class="meta-val">Native L1 Gas Token (non-SPL)</div>
-            </div>`
-            }
-            <div class="meta-row">
-              <div class="meta-key">CoinGecko ID</div>
-              <div class="meta-val meta-mono">${token.coingeckoId ? escapeHtml(token.coingeckoId) : "&mdash;"}</div>
-            </div>
-            ${issuerRowHtml}
-            ${
-              token.tradingHours === "weekdays"
-                ? `<div class="meta-row">
-              <div class="meta-key">Trading Hours</div>
-              <div class="meta-val">
-                <span class="meta-pill">Weekdays (Mon-Fri)</span>
-                <span class="meta-muted"> Primary equity and commodity liquidity pauses on weekends and market holidays.</span>
-              </div>
-            </div>`
-                : ""
-            }
-            ${originRowHtml}
-            <div class="meta-row">
-              <div class="meta-key">Curated Lists</div>
-              <div class="meta-val"><div class="meta-pills">${listPillsHtml}</div></div>
-            </div>
-            <div class="meta-row">
-              <div class="meta-key">Unified Platforms &amp; Venues</div>
-              <div class="meta-val"><div class="meta-pills">${unifiedVenuePillsHtml}</div></div>
-            </div>
-            <div class="meta-row">
-              <div class="meta-key">Pennysia Notes</div>
-              <div class="meta-val">${notesHtml}${overrideTag ? `<div>${overrideTag}</div>` : ""}</div>
-            </div>
-          </div>
-        </section>
       </main>
 
-      <aside class="detail-aside" aria-label="Token contract and overview">
+      <aside class="detail-aside" aria-label="Token metadata and overview">
         <section class="about-section" aria-label="About ${safeName}">
           <h2 class="about-title">About ${safeName}</h2>
           <p id="about-body-text" class="about-body${isLongAbout ? " is-clamped" : ""}">${aboutText}</p>
@@ -2738,28 +2890,82 @@ ${SHARED_THEME_CSS}
           }
         </section>
 
-        ${
-          hasMintAddress
-            ? `<section class="aside-contract" aria-label="Solana contract addresses">
-          <div class="inspect-list">
-            <div class="inspect-row">
-              <span class="inspect-label">Canonical Solana Mint</span>
+        <section class="${hasMintAddress ? "aside-contract meta-card" : "aside-meta meta-card"}" aria-label="Token metadata and lists">
+          <h2 class="meta-section-title">Metadata &amp; Venues</h2>
+          ${
+            hasMintAddress
+              ? `<div class="meta-row">
+            <div class="meta-key">Canonical Solana Mint</div>
+            <div class="meta-val">
               <button type="button" class="inspect-copy" data-copy-mint="${safeMint}" title="Copy canonical Solana mint" aria-label="Copy canonical Solana mint">
                 <span class="inspect-code">${safeMint}</span>
-                <span class="copy-label">Copy</span>
-              </button>
-            </div>
-            <div class="inspect-row">
-              <span class="inspect-label">Program ID (${escapeHtml(programLabel)})</span>
-              <button type="button" class="inspect-copy" data-copy-mint="${escapeHtml(programIdStr)}" title="Copy program ID" aria-label="Copy program ID">
-                <span class="inspect-code">${escapeHtml(programIdStr)}</span>
-                <span class="copy-label">Copy</span>
+                ${COPY_ICON_HTML}
               </button>
             </div>
           </div>
-        </section>`
-            : ""
-        }
+          <div class="meta-row">
+            <div class="meta-key">Program ID (${escapeHtml(programLabel)})</div>
+            <div class="meta-val">
+              <button type="button" class="inspect-copy" data-copy-mint="${escapeHtml(programIdStr)}" title="Copy program ID" aria-label="Copy program ID">
+                <span class="inspect-code">${escapeHtml(programIdStr)}</span>
+                ${COPY_ICON_HTML}
+              </button>
+            </div>
+          </div>
+          ${
+            token.decimals !== null
+              ? `<div class="meta-row">
+            <div class="meta-key">Decimals</div>
+            <div class="meta-val tnum">${escapeHtml(String(token.decimals))}</div>
+          </div>`
+              : ""
+          }`
+              : `<div class="meta-row">
+            <div class="meta-key">Asset Type</div>
+            <div class="meta-val">Native L1 Gas Token (non-SPL)</div>
+          </div>`
+          }
+          ${issuerRowHtml}
+          ${
+            token.tradingHours === "weekdays"
+              ? `<div class="meta-row">
+            <div class="meta-key">Trading Hours</div>
+            <div class="meta-val">
+              <span class="meta-pill">Weekdays (Mon-Fri)</span>
+            </div>
+          </div>`
+              : ""
+          }
+          ${originRowHtml}
+          ${
+            token.lists.length > 0
+              ? `<div class="meta-row">
+            <div class="meta-key">Curated Lists</div>
+            <div class="meta-val"><div class="meta-pills">${listPillsHtml}</div></div>
+          </div>`
+              : ""
+          }
+          <div class="meta-row">
+            <div class="meta-key">Platforms &amp; Venues</div>
+            <div class="meta-val"><div class="venue-icons">${unifiedVenueIconsHtml}</div></div>
+          </div>
+          ${
+            token.coingeckoId
+              ? `<div class="meta-row">
+            <div class="meta-key">CoinGecko ID</div>
+            <div class="meta-val meta-mono">${escapeHtml(token.coingeckoId)}</div>
+          </div>`
+              : ""
+          }
+          ${
+            token.notes || overrideTag
+              ? `<div class="meta-row">
+            <div class="meta-key">Notes</div>
+            <div class="meta-val">${notesHtml}${overrideTag ? `<div>${overrideTag}</div>` : ""}</div>
+          </div>`
+              : ""
+          }
+        </section>
       </aside>
     </div>
   </div>
@@ -2775,19 +2981,16 @@ ${SHARED_THEME_CSS}
       const paletteTokens = detailPayload && Array.isArray(detailPayload.paletteTokens) ? detailPayload.paletteTokens : [];
       const chartData = detailPayload && detailPayload.chart ? detailPayload.chart : null;
 
-      // Copy-to-clipboard handler
+      // Copy-to-clipboard handler (icon-only toggle)
       document.addEventListener("click", (event) => {
         const target = event.target instanceof Element ? event.target.closest("[data-copy-mint]") : null;
         if (!target) return;
         const mint = target.getAttribute("data-copy-mint");
         if (!mint) return;
-        const label = target.querySelector(".copy-label");
         const onCopied = () => {
           target.classList.add("is-copied");
-          if (label) label.textContent = "Copied";
           window.setTimeout(() => {
             target.classList.remove("is-copied");
-            if (label) label.textContent = "Copy";
           }, 1400);
         };
         if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
@@ -2795,14 +2998,19 @@ ${SHARED_THEME_CSS}
         }
       });
 
-      // Avatar error fallback
-      const avatars = document.querySelectorAll("[data-avatar] img");
+      // Avatar & venue brand logo error fallbacks
+      const avatars = document.querySelectorAll("[data-avatar] img, [data-filter-avatar] img");
       for (const img of avatars) {
         img.addEventListener("error", () => {
           img.hidden = true;
           const fallback = img.nextElementSibling;
           if (fallback) fallback.hidden = false;
         });
+        if (img.complete && img.naturalWidth === 0) {
+          img.hidden = true;
+          const fallback = img.nextElementSibling;
+          if (fallback) fallback.hidden = false;
+        }
       }
 
       // About Read more / Show less toggle
@@ -2897,9 +3105,23 @@ ${SHARED_THEME_CSS}
 
         function updateChart(range) {
           activeRange = range;
-          const pts = range === "24h" ? chartData.day : chartData.full;
+          const pts =
+            range === "24h"
+              ? chartData.day
+              : range === "1m"
+                ? chartData.month
+                : range === "1y"
+                  ? chartData.year
+                  : chartData.full;
           if (!Array.isArray(pts) || pts.length < 2) return;
-          const pct = range === "24h" ? chartData.change24h : chartData.change7d;
+          const pct =
+            range === "24h"
+              ? chartData.change24h
+              : range === "1m"
+                ? chartData.change1m
+                : range === "1y"
+                  ? chartData.change1y
+                  : chartData.change7d;
           const delta = fmtDelta(pct);
           const tone =
             delta.tone !== "flat"
@@ -2997,7 +3219,14 @@ ${SHARED_THEME_CSS}
           for (let i = 0; i < 4; i += 1) {
             if (yTicks[i]) yTicks[i].textContent = fmtP(hi - (span * i) / 3);
           }
-          const xl = range === "24h" ? chartData.xLabels24h : chartData.xLabels7d;
+          const xl =
+            range === "24h"
+              ? chartData.xLabels24h
+              : range === "1m"
+                ? chartData.xLabels1m
+                : range === "1y"
+                  ? chartData.xLabels1y
+                  : chartData.xLabels7d;
           if (Array.isArray(xl)) {
             for (let k = 0; k < 4; k += 1) {
               if (xTicks[k] && xl[k]) xTicks[k].textContent = xl[k];
@@ -3042,12 +3271,23 @@ ${SHARED_THEME_CSS}
 
             let shortTime = "";
             if (detailPayload && typeof detailPayload.updatedAt === "number") {
-              const spanMs = activeRange === "24h" ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+              const dayMs = 24 * 60 * 60 * 1000;
+              const spanMs =
+                activeRange === "24h"
+                  ? dayMs
+                  : activeRange === "1m"
+                    ? 30 * dayMs
+                    : activeRange === "1y"
+                      ? 365 * dayMs
+                      : 7 * dayMs;
               const ts = detailPayload.updatedAt - spanMs * (1 - idx / (activeCoords.length - 1));
               const d = new Date(ts);
               const fullUtc = d.toUTCString().replace("GMT", "UTC");
-              shortTime = d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) +
-                " " + d.toISOString().slice(11, 16);
+              shortTime =
+                activeRange === "1y"
+                  ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit", timeZone: "UTC" })
+                  : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) +
+                    " " + d.toISOString().slice(11, 16);
               if (heroDateEl) heroDateEl.textContent = fullUtc;
             }
             if (heroPriceEl) heroPriceEl.textContent = priceStr;

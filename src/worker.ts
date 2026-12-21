@@ -24,6 +24,7 @@ import {
 import { fetchCoinGeckoTokenProfile } from "./sources/coingecko.js";
 import { fetchSolanaTokenPools } from "./sources/geckoterminal.js";
 import {
+  fetchJupiterChartSeries,
   fetchJupiterSparkline,
   fetchJupiterTokensByMints,
 } from "./sources/jupiter.js";
@@ -354,41 +355,58 @@ export async function handleRequest(
       token.risk.mintAuthorityRevoked === null ||
       token.risk.freezeAuthorityRevoked === null;
 
-    const [pools, profile, onDemandSpark, onDemandJupMap, onDemandRpcMap] =
-      await Promise.all([
-        fetchSolanaTokenPools(token.mint, {
-          fetchImpl: registryOptions.fetchImpl,
-          nowMs: registryOptions.nowMs,
-          bypassCache: registryOptions.bypassCache,
-        }),
-        fetchCoinGeckoTokenProfile(token.coingeckoId, {
-          apiKey: env.COINGECKO_API_KEY,
-          plan: env.COINGECKO_PLAN,
-          fetchImpl: registryOptions.fetchImpl,
-          nowMs: registryOptions.nowMs,
-          bypassCache: registryOptions.bypassCache,
-        }),
-        needsSparkline
-          ? fetchJupiterSparkline(token.mint, {
-              fetchImpl: registryOptions.fetchImpl,
-              nowMs: registryOptions.nowMs,
-              bypassCache: registryOptions.bypassCache,
-            })
-          : Promise.resolve(null),
-        needsJupDetail
-          ? fetchJupiterTokensByMints([token.mint], {
-              apiKey: env.JUPITER_API_KEY,
-              fetchImpl: registryOptions.fetchImpl,
-            })
-          : Promise.resolve(new Map()),
-        needsRpcAuth
-          ? inspectSolanaMintsOnChain([token.mint], {
-              rpcUrl: env.SOLANA_RPC_URL,
-              fetchImpl: registryOptions.fetchImpl,
-              nowMs: registryOptions.nowMs,
-            })
-          : Promise.resolve(new Map()),
-      ]);
+    const [
+      pools,
+      profile,
+      onDemandSpark,
+      spark1m,
+      spark1y,
+      onDemandJupMap,
+      onDemandRpcMap,
+    ] = await Promise.all([
+      fetchSolanaTokenPools(token.mint, {
+        fetchImpl: registryOptions.fetchImpl,
+        nowMs: registryOptions.nowMs,
+        bypassCache: registryOptions.bypassCache,
+      }),
+      fetchCoinGeckoTokenProfile(token.coingeckoId, {
+        apiKey: env.COINGECKO_API_KEY,
+        plan: env.COINGECKO_PLAN,
+        fetchImpl: registryOptions.fetchImpl,
+        nowMs: registryOptions.nowMs,
+        bypassCache: registryOptions.bypassCache,
+      }),
+      needsSparkline
+        ? fetchJupiterSparkline(token.mint, {
+            fetchImpl: registryOptions.fetchImpl,
+            nowMs: registryOptions.nowMs,
+            bypassCache: registryOptions.bypassCache,
+          })
+        : Promise.resolve(null),
+      fetchJupiterChartSeries(token.mint, "1m", {
+        fetchImpl: registryOptions.fetchImpl,
+        nowMs: registryOptions.nowMs,
+        bypassCache: registryOptions.bypassCache,
+      }),
+      fetchJupiterChartSeries(token.mint, "1y", {
+        fetchImpl: registryOptions.fetchImpl,
+        nowMs: registryOptions.nowMs,
+        bypassCache: registryOptions.bypassCache,
+      }),
+      needsJupDetail
+        ? fetchJupiterTokensByMints([token.mint], {
+            apiKey: env.JUPITER_API_KEY,
+            fetchImpl: registryOptions.fetchImpl,
+          })
+        : Promise.resolve(new Map()),
+      needsRpcAuth
+        ? inspectSolanaMintsOnChain([token.mint], {
+            rpcUrl: env.SOLANA_RPC_URL,
+            fetchImpl: registryOptions.fetchImpl,
+            nowMs: registryOptions.nowMs,
+          })
+        : Promise.resolve(new Map()),
+    ]);
 
     const onDemandJup = onDemandJupMap.get(token.mint) ?? null;
     const onDemandRpc = onDemandRpcMap.get(token.mint) ?? null;
@@ -519,6 +537,8 @@ export async function handleRequest(
       searchTokens: selectShowcaseTokens(snapshot),
       pools,
       profile,
+      sparkline1m: spark1m,
+      sparkline1y: spark1y,
       updatedAt: snapshot.updatedAt,
       nonce,
       upbAppUrl: env.UPB_APP_URL,
