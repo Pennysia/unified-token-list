@@ -1624,7 +1624,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).not.toContain("Verified only");
     expect(html).toContain("125 tokens");
     expect(html).toContain("4 sources");
-    expect(html).toContain('<th class="col-rank">#</th>');
+    expect(html).toContain('data-sort="rank"');
     expect(html).toContain('property="og:title"');
     expect(html).toContain('data-sort="name">Token');
     expect(html).toContain('data-sort="mcap">Market Cap');

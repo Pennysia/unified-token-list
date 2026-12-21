@@ -1422,7 +1422,9 @@ ${SHARED_THEME_CSS}
         <table>
           <thead>
             <tr>
-              <th class="col-rank">#</th>
+              <th class="col-rank">
+                <button type="button" class="sort-btn is-sorted" data-sort="rank" title="Reset to default rank order"># <span class="sort-caret" aria-hidden="true">&#9650;</span></button>
+              </th>
               <th class="col-name">
                 <button type="button" class="sort-btn" data-sort="name">Token <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
@@ -1646,12 +1648,13 @@ ${rowsHtml}
         return svg;
       }
 
-      function buildRowNode(t, rowIdx) {
+      function buildRowNode(t, rowIdx, totalCount) {
         const detailHref = "/token/" + encodeURIComponent(t.m);
         const tr = el("tr", "dir-row");
         tr.setAttribute("data-href", detailHref);
 
-        tr.appendChild(el("td", "col-rank tnum", String(rowIdx + 1)));
+        const rankNum = sortKey === "rank" && sortDir === "desc" ? totalCount - rowIdx : rowIdx + 1;
+        tr.appendChild(el("td", "col-rank tnum", String(rankNum)));
 
         const ch = fmtPct(t.c24);
         const tdName = el("td", "col-name");
@@ -1725,8 +1728,9 @@ ${rowsHtml}
         if (!tbody) return;
         const slice = filteredTokens.slice(0, visibleLimit);
         const frag = document.createDocumentFragment();
+        const totalFiltered = filteredTokens.length;
         for (let i = 0; i < slice.length; i += 1) {
-          frag.appendChild(buildRowNode(slice[i], i));
+          frag.appendChild(buildRowNode(slice[i], i, totalFiltered));
         }
         tbody.replaceChildren(frag);
 
@@ -1752,11 +1756,16 @@ ${rowsHtml}
       function syncSortIndicators() {
         for (const btn of sortBtns) {
           const key = btn.getAttribute("data-sort");
-          const active = key === sortKey;
+          const isRankDefault = key === "rank" && sortKey === "default";
+          const active = key === sortKey || isRankDefault;
           btn.classList.toggle("is-sorted", active);
           const caret = btn.querySelector(".sort-caret");
           if (caret) {
-            caret.textContent = active ? (sortDir === "asc" ? "\u25b2" : "\u25bc") : "";
+            if (isRankDefault) {
+              caret.textContent = "\u25b2";
+            } else {
+              caret.textContent = active ? (sortDir === "asc" ? "\u25b2" : "\u25bc") : "";
+            }
           }
         }
       }
@@ -1777,7 +1786,18 @@ ${rowsHtml}
           return true;
         });
 
-        if (sortKey === "name") {
+        if (sortKey === "rank") {
+          if (activeTab === "trending") {
+            filteredTokens.sort((a, b) => {
+              if (featuredMint && a.m === featuredMint && b.m !== featuredMint) return -1;
+              if (featuredMint && b.m === featuredMint && a.m !== featuredMint) return 1;
+              return cmpNum(a.v24, b.v24, "desc") || cmpNum(a.c24, b.c24, "desc");
+            });
+          }
+          if (sortDir === "desc") {
+            filteredTokens.reverse();
+          }
+        } else if (sortKey === "name") {
           filteredTokens.sort((a, b) => {
             const diff = a.s.localeCompare(b.s, "en", { sensitivity: "base" });
             return sortDir === "asc" ? diff : -diff;
@@ -1807,7 +1827,7 @@ ${rowsHtml}
       }
 
       const VALID_TABS = new Set(tabs.map((t) => t.getAttribute("data-tab") || ""));
-      const VALID_SORTS = new Set(["name", "price", "change24h", "mcap", "vol24h", "liq", "holders"]);
+      const VALID_SORTS = new Set(["rank", "name", "price", "change24h", "mcap", "vol24h", "liq", "holders"]);
 
       function syncUrlState() {
         try {
@@ -1844,11 +1864,38 @@ ${rowsHtml}
       for (const btn of sortBtns) {
         btn.addEventListener("click", () => {
           const key = btn.getAttribute("data-sort") || "default";
-          if (sortKey === key) {
-            sortDir = sortDir === "desc" ? "asc" : "desc";
+          if (key === "rank") {
+            // Clicking # from any other sort immediately restores default #1 -> #N order;
+            // clicking # while already on default toggles reversed (#N -> #1) and back to default.
+            if (sortKey === "default") {
+              sortKey = "rank";
+              sortDir = "desc";
+            } else {
+              sortKey = "default";
+              sortDir = "desc";
+            }
+          } else if (key === "name") {
+            // Token column cycles: A->Z (asc) -> Z->A (desc) -> original default order
+            if (sortKey !== "name") {
+              sortKey = "name";
+              sortDir = "asc";
+            } else if (sortDir === "asc") {
+              sortDir = "desc";
+            } else {
+              sortKey = "default";
+              sortDir = "desc";
+            }
           } else {
-            sortKey = key;
-            sortDir = key === "name" ? "asc" : "desc";
+            // Metric columns cycle: highest->lowest (desc) -> lowest->highest (asc) -> original default order
+            if (sortKey !== key) {
+              sortKey = key;
+              sortDir = "desc";
+            } else if (sortDir === "desc") {
+              sortDir = "asc";
+            } else {
+              sortKey = "default";
+              sortDir = "desc";
+            }
           }
           syncUrlState();
           recompute(true);
