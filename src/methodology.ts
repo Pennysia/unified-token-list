@@ -386,17 +386,23 @@ ${renderHtmlTagOpen(options.initialTheme)}
     .doc-breadcrumb {
       display: flex;
       align-items: center;
-      gap: 6px;
-      font-size: 12.5px;
+      gap: 7px;
+      font-size: 13px;
       color: var(--text-low);
       margin-bottom: 16px;
     }
 
     .doc-breadcrumb a {
-      color: var(--text-medium);
+      color: var(--text-low);
       text-decoration: none;
+      transition: color 120ms ease;
     }
     .doc-breadcrumb a:hover { color: var(--text-extra-high); }
+    .doc-crumb-sep { color: var(--text-extra-low); }
+    .doc-crumb-current {
+      color: var(--text-extra-high);
+      font-weight: 600;
+    }
 
     .doc-eyebrow {
       display: inline-flex;
@@ -956,8 +962,8 @@ ${renderHtmlTagOpen(options.initialTheme)}
       <header class="doc-header">
         <nav class="doc-breadcrumb" aria-label="Breadcrumb">
           <a href="/">Tokens</a>
-          <span aria-hidden="true">&rsaquo;</span>
-          <span>How It Works</span>
+          <span class="doc-crumb-sep" aria-hidden="true">&rsaquo;</span>
+          <span class="doc-crumb-current" aria-current="page">How It Works</span>
         </nav>
         <div class="doc-eyebrow">
           <span class="doc-eyebrow-dot" aria-hidden="true"></span>
