@@ -255,33 +255,65 @@ function buildHeroHalfGlobeSvg(): string {
       const p = project(b.lat, b.lon);
       const x = r1(p.x);
       const y = r1(p.y);
-      return `<g class="globe-beacon tone-${b.tone} ${b.delayCls}"><circle class="globe-beacon-ring" cx="${x}" cy="${y}" r="5.5" /><circle class="globe-beacon-core" cx="${x}" cy="${y}" r="2.2" /></g>`;
+      return `<g class="globe-beacon tone-${b.tone} ${b.delayCls}"><circle class="globe-beacon-halo" cx="${x}" cy="${y}" r="9" /><circle class="globe-beacon-ring" cx="${x}" cy="${y}" r="5.5" /><circle class="globe-beacon-core" cx="${x}" cy="${y}" r="2.3" /></g>`;
     })
     .join("");
 
+  const rimArc = `M${cx - R} ${cy} A${R} ${R} 0 0 1 ${cx + R} ${cy}`;
+
   return `<svg class="hero-globe-svg" viewBox="0 0 1200 340" width="1200" height="340" preserveAspectRatio="xMidYMax meet" fill="none" aria-hidden="true">
     <defs>
+      <filter id="globe-aurora-blur" x="-30%" y="-40%" width="160%" height="180%">
+        <feGaussianBlur stdDeviation="34" />
+      </filter>
+      <filter id="globe-rim-blur" x="-15%" y="-30%" width="130%" height="160%">
+        <feGaussianBlur stdDeviation="10" />
+      </filter>
+      <filter id="globe-soft-glow" x="-25%" y="-25%" width="150%" height="150%">
+        <feGaussianBlur stdDeviation="3.2" result="blur" />
+        <feMerge>
+          <feMergeNode in="blur" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
       <radialGradient id="globe-aura-grad" cx="50%" cy="100%" r="62%" fx="50%" fy="92%">
-        <stop offset="0%" stop-color="var(--globe-glow-core)" stop-opacity="0.22" />
-        <stop offset="48%" stop-color="var(--globe-glow-mid)" stop-opacity="0.08" />
+        <stop offset="0%" stop-color="var(--globe-glow-core)" stop-opacity="0.28" />
+        <stop offset="46%" stop-color="var(--globe-glow-mid)" stop-opacity="0.11" />
         <stop offset="100%" stop-color="var(--globe-glow-mid)" stop-opacity="0" />
       </radialGradient>
       <linearGradient id="globe-rim-grad" x1="0%" y1="50%" x2="100%" y2="50%">
         <stop offset="0%" stop-color="var(--globe-rim)" stop-opacity="0" />
-        <stop offset="18%" stop-color="var(--promo-violet)" stop-opacity="0.5" />
-        <stop offset="50%" stop-color="var(--globe-rim)" stop-opacity="0.72" />
-        <stop offset="82%" stop-color="var(--chart-up)" stop-opacity="0.5" />
+        <stop offset="16%" stop-color="var(--promo-violet)" stop-opacity="0.62" />
+        <stop offset="50%" stop-color="var(--promo-blue)" stop-opacity="0.8" />
+        <stop offset="84%" stop-color="var(--chart-up)" stop-opacity="0.62" />
         <stop offset="100%" stop-color="var(--globe-rim)" stop-opacity="0" />
       </linearGradient>
+      <linearGradient id="globe-rim-glow-grad" x1="0%" y1="50%" x2="100%" y2="50%">
+        <stop offset="0%" stop-color="var(--promo-violet)" stop-opacity="0" />
+        <stop offset="22%" stop-color="var(--promo-violet)" stop-opacity="0.85" />
+        <stop offset="50%" stop-color="var(--promo-blue)" stop-opacity="0.95" />
+        <stop offset="78%" stop-color="var(--chart-up)" stop-opacity="0.85" />
+        <stop offset="100%" stop-color="var(--chart-up)" stop-opacity="0" />
+      </linearGradient>
+      <linearGradient id="globe-sweep-grad" x1="0%" y1="50%" x2="100%" y2="50%">
+        <stop offset="0%" stop-color="var(--promo-violet)" />
+        <stop offset="50%" stop-color="var(--globe-sweep-bright)" />
+        <stop offset="100%" stop-color="var(--promo-blue)" />
+      </linearGradient>
+      <linearGradient id="globe-sweep-grad-2" x1="0%" y1="50%" x2="100%" y2="50%">
+        <stop offset="0%" stop-color="var(--promo-blue)" />
+        <stop offset="50%" stop-color="var(--globe-sweep-bright)" />
+        <stop offset="100%" stop-color="var(--chart-up)" />
+      </linearGradient>
       <linearGradient id="globe-vert-fade" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96" />
-        <stop offset="68%" stop-color="#ffffff" stop-opacity="0.82" />
-        <stop offset="92%" stop-color="#ffffff" stop-opacity="0.22" />
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98" />
+        <stop offset="70%" stop-color="#ffffff" stop-opacity="0.84" />
+        <stop offset="93%" stop-color="#ffffff" stop-opacity="0.22" />
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
       </linearGradient>
       <radialGradient id="globe-center-veil" cx="50%" cy="66%" r="30%">
-        <stop offset="0%" stop-color="#000000" stop-opacity="0.58" />
-        <stop offset="55%" stop-color="#000000" stop-opacity="0.2" />
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.54" />
+        <stop offset="55%" stop-color="#000000" stop-opacity="0.18" />
         <stop offset="100%" stop-color="#000000" stop-opacity="0" />
       </radialGradient>
       <mask id="globe-fade-mask">
@@ -290,9 +322,17 @@ function buildHeroHalfGlobeSvg(): string {
       </mask>
     </defs>
     <g mask="url(#globe-fade-mask)">
-      <circle cx="${cx}" cy="${cy}" r="${R + 28}" fill="url(#globe-aura-grad)" />
+      <g class="globe-aurora-group" filter="url(#globe-aurora-blur)">
+        <ellipse class="globe-aurora-blob aurora-violet" cx="430" cy="145" rx="185" ry="62" />
+        <ellipse class="globe-aurora-blob aurora-blue" cx="600" cy="96" rx="220" ry="58" />
+        <ellipse class="globe-aurora-blob aurora-green" cx="770" cy="145" rx="185" ry="62" />
+      </g>
+      <circle class="globe-aura-core" cx="${cx}" cy="${cy}" r="${R + 28}" fill="url(#globe-aura-grad)" />
+      <path class="globe-rim-halo" d="${rimArc}" stroke="url(#globe-rim-glow-grad)" filter="url(#globe-rim-blur)" />
       <circle class="globe-rim-outer" cx="${cx}" cy="${cy}" r="${R + 12}" />
       <circle class="globe-rim" cx="${cx}" cy="${cy}" r="${R}" stroke="url(#globe-rim-grad)" />
+      <path class="globe-rim-sweep" d="${rimArc}" pathLength="100" stroke="url(#globe-sweep-grad)" filter="url(#globe-soft-glow)" />
+      <path class="globe-rim-sweep globe-rim-sweep-2" d="${rimArc}" pathLength="100" stroke="url(#globe-sweep-grad-2)" filter="url(#globe-soft-glow)" />
       <g class="globe-wire-group">
         ${latPaths.join("")}
         ${lonPaths.join("")}
@@ -305,10 +345,12 @@ function buildHeroHalfGlobeSvg(): string {
       <path class="globe-orbit-track" d="${orbitViolet}" />
       <path class="globe-orbit-track" d="${orbitBlue}" />
       <path class="globe-orbit-track" d="${orbitGreen}" />
-      <path class="globe-orbit-pulse orbit-violet" d="${orbitViolet}" pathLength="100" />
-      <path class="globe-orbit-pulse orbit-blue" d="${orbitBlue}" pathLength="100" />
-      <path class="globe-orbit-pulse orbit-green" d="${orbitGreen}" pathLength="100" />
-      ${beaconMarkup}
+      <path class="globe-orbit-pulse orbit-violet" d="${orbitViolet}" pathLength="100" filter="url(#globe-soft-glow)" />
+      <path class="globe-orbit-pulse orbit-blue" d="${orbitBlue}" pathLength="100" filter="url(#globe-soft-glow)" />
+      <path class="globe-orbit-pulse orbit-green" d="${orbitGreen}" pathLength="100" filter="url(#globe-soft-glow)" />
+      <g filter="url(#globe-soft-glow)">
+        ${beaconMarkup}
+      </g>
     </g>
   </svg>`;
 }
@@ -674,6 +716,9 @@ ${SHARED_THEME_CSS}
       --globe-rim: rgba(17, 17, 17, 0.24);
       --globe-glow-core: #6366f1;
       --globe-glow-mid: #3b82f6;
+      --globe-sweep-bright: #60a5fa;
+      --globe-aurora-opacity: 0.2;
+      --globe-rim-halo-opacity: 0.42;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -684,6 +729,9 @@ ${SHARED_THEME_CSS}
         --globe-rim: rgba(255, 255, 255, 0.34);
         --globe-glow-core: #8b5cf6;
         --globe-glow-mid: #2563eb;
+        --globe-sweep-bright: #e0e7ff;
+        --globe-aurora-opacity: 0.32;
+        --globe-rim-halo-opacity: 0.62;
       }
     }
 
@@ -694,6 +742,9 @@ ${SHARED_THEME_CSS}
       --globe-rim: rgba(255, 255, 255, 0.34);
       --globe-glow-core: #8b5cf6;
       --globe-glow-mid: #2563eb;
+      --globe-sweep-bright: #e0e7ff;
+      --globe-aurora-opacity: 0.32;
+      --globe-rim-halo-opacity: 0.62;
     }
 
     .hero-stage {
@@ -720,9 +771,44 @@ ${SHARED_THEME_CSS}
       height: 100%;
     }
 
-    .globe-rim {
-      stroke-width: 1.35;
+    .globe-aurora-group {
+      opacity: var(--globe-aurora-opacity);
+      animation: globeAuroraBreathe 8s ease-in-out infinite alternate;
+    }
+
+    .aurora-violet { fill: var(--promo-violet); }
+    .aurora-blue { fill: var(--promo-blue); }
+    .aurora-green { fill: var(--chart-up); }
+
+    .globe-aura-core {
+      animation: globeAuraBreathe 6.5s ease-in-out infinite alternate;
+    }
+
+    .globe-rim-halo {
       fill: none;
+      stroke-width: 11;
+      opacity: var(--globe-rim-halo-opacity);
+      animation: globeRimGlowBreathe 5.5s ease-in-out infinite alternate;
+    }
+
+    .globe-rim {
+      stroke-width: 1.5;
+      fill: none;
+    }
+
+    .globe-rim-sweep {
+      fill: none;
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-dasharray: 16 84;
+      animation: globeRimSweep 8.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    .globe-rim-sweep-2 {
+      stroke-width: 2;
+      stroke-dasharray: 11 89;
+      animation: globeRimSweepRev 11.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      animation-delay: -4.2s;
     }
 
     .globe-rim-outer {
@@ -754,7 +840,7 @@ ${SHARED_THEME_CSS}
     }
 
     .globe-dots-drift {
-      transform-origin: 600px 415px;
+      transform-origin: 600px 418px;
       animation: globeRock 18s ease-in-out infinite alternate;
     }
 
@@ -811,28 +897,66 @@ ${SHARED_THEME_CSS}
       animation-delay: -5.1s;
     }
 
+    .globe-beacon-halo {
+      fill: currentColor;
+      opacity: 0.14;
+      animation: globePulse 3.4s ease-in-out infinite;
+    }
+
     .globe-beacon-ring {
       fill: none;
-      stroke-width: 1.1;
-      opacity: 0.35;
+      stroke-width: 1.15;
+      opacity: 0.4;
       animation: globePulse 3.4s ease-in-out infinite;
     }
 
     .globe-beacon-core {
-      opacity: 0.82;
+      opacity: 0.92;
     }
 
+    .globe-beacon.tone-violet { color: var(--promo-violet); }
     .globe-beacon.tone-violet .globe-beacon-core { fill: var(--promo-violet); }
     .globe-beacon.tone-violet .globe-beacon-ring { stroke: var(--promo-violet); }
+    .globe-beacon.tone-blue { color: var(--promo-blue); }
     .globe-beacon.tone-blue .globe-beacon-core { fill: var(--promo-blue); }
     .globe-beacon.tone-blue .globe-beacon-ring { stroke: var(--promo-blue); }
+    .globe-beacon.tone-green { color: var(--chart-up); }
     .globe-beacon.tone-green .globe-beacon-core { fill: var(--chart-up); }
     .globe-beacon.tone-green .globe-beacon-ring { stroke: var(--chart-up); }
 
-    .b-d1 .globe-beacon-ring { animation-delay: 0s; }
-    .b-d2 .globe-beacon-ring { animation-delay: -0.9s; }
-    .b-d3 .globe-beacon-ring { animation-delay: -1.8s; }
-    .b-d4 .globe-beacon-ring { animation-delay: -2.6s; }
+    .b-d1 .globe-beacon-ring, .b-d1 .globe-beacon-halo { animation-delay: 0s; }
+    .b-d2 .globe-beacon-ring, .b-d2 .globe-beacon-halo { animation-delay: -0.9s; }
+    .b-d3 .globe-beacon-ring, .b-d3 .globe-beacon-halo { animation-delay: -1.8s; }
+    .b-d4 .globe-beacon-ring, .b-d4 .globe-beacon-halo { animation-delay: -2.6s; }
+
+    @keyframes globeAuroraBreathe {
+      0% { opacity: calc(var(--globe-aurora-opacity) * 0.72); transform: translateY(3px); }
+      100% { opacity: calc(var(--globe-aurora-opacity) * 1.18); transform: translateY(-4px); }
+    }
+
+    @keyframes globeAuraBreathe {
+      0% { opacity: 0.75; }
+      100% { opacity: 1; }
+    }
+
+    @keyframes globeRimGlowBreathe {
+      0% { opacity: calc(var(--globe-rim-halo-opacity) * 0.65); }
+      100% { opacity: calc(var(--globe-rim-halo-opacity) * 1.15); }
+    }
+
+    @keyframes globeRimSweep {
+      0% { stroke-dashoffset: 100; opacity: 0; }
+      12% { opacity: 0.95; }
+      84% { opacity: 0.95; }
+      100% { stroke-dashoffset: -16; opacity: 0; }
+    }
+
+    @keyframes globeRimSweepRev {
+      0% { stroke-dashoffset: -11; opacity: 0; }
+      15% { opacity: 0.75; }
+      82% { opacity: 0.75; }
+      100% { stroke-dashoffset: 100; opacity: 0; }
+    }
 
     @keyframes globeFlow {
       from { stroke-dashoffset: 0; }
@@ -851,22 +975,28 @@ ${SHARED_THEME_CSS}
 
     @keyframes globeOrbit {
       0% { stroke-dashoffset: 100; opacity: 0; }
-      14% { opacity: 0.92; }
-      82% { opacity: 0.92; }
+      14% { opacity: 0.95; }
+      82% { opacity: 0.95; }
       100% { stroke-dashoffset: -14; opacity: 0; }
     }
 
     @keyframes globePulse {
-      0%, 100% { opacity: 0.16; }
-      50% { opacity: 0.65; }
+      0%, 100% { opacity: 0.12; }
+      50% { opacity: 0.78; }
     }
 
     @media (prefers-reduced-motion: reduce) {
+      .globe-aurora-group,
+      .globe-aura-core,
+      .globe-rim-halo,
+      .globe-rim-sweep,
+      .globe-rim-sweep-2,
       .globe-rim-outer,
       .globe-lat,
       .globe-meridian-core,
       .globe-dots-drift,
       .globe-orbit-pulse,
+      .globe-beacon-halo,
       .globe-beacon-ring {
         animation: none;
       }
