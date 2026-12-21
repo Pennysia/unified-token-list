@@ -110,11 +110,29 @@ const SOURCE_FILTER_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "launchpads", label: "Launchpads" },
 ];
 
+function compactSig(value: number | null, sig: number): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
+  return Number(value.toPrecision(sig));
+}
+
+function compactInt(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
+  return Math.round(value);
+}
+
+function compactFixed(value: number | null, digits: number): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
+  return Number(value.toFixed(digits));
+}
+
 function toCompactClientToken(
   token: RegistryToken,
   dupSymbols?: ReadonlySet<string>,
 ): CompactClientToken {
-  const spark24 = sliceSparkline24h(token.market.sparkline7d);
+  const rawSpark24 = sliceSparkline24h(token.market.sparkline7d);
+  const spark24 = rawSpark24
+    ? rawSpark24.map((v) => (Number.isFinite(v) ? Number(v.toPrecision(4)) : v))
+    : null;
   const isDup = dupSymbols?.has(token.symbol.trim().toUpperCase()) ?? false;
   const isLaunchpad =
     (token.launchpad !== null && token.launchpad !== "dex-native") ||
@@ -136,12 +154,12 @@ function toCompactClientToken(
     l: token.lists,
     lg: token.logoUrl && isSafeHttpsUrl(token.logoUrl) ? token.logoUrl : null,
     a: token.advisory,
-    pr: token.market.priceUsd,
-    c24: token.market.change24hPct,
-    mc: token.market.marketCapUsd,
-    lq: token.market.liquidityUsd,
-    v24: token.market.volume24hUsd,
-    hd: token.market.holders,
+    pr: compactSig(token.market.priceUsd, 6),
+    c24: compactFixed(token.market.change24hPct, 2),
+    mc: compactInt(token.market.marketCapUsd),
+    lq: compactInt(token.market.liquidityUsd),
+    v24: compactInt(token.market.volume24hUsd),
+    hd: compactInt(token.market.holders),
     sp: spark24,
     ...(isDup ? { dup: 1 as const } : {}),
     ...(isLaunchpad ? { lp: 1 as const } : {}),
@@ -151,6 +169,13 @@ function toCompactClientToken(
     ...(token.tradingHours === "weekdays" ? { th: "wd" as const } : {}),
     ...(isCommodity ? { cm: 1 as const } : {}),
   };
+}
+
+export function buildCompactDirectoryTokens(
+  tokens: readonly RegistryToken[],
+): CompactClientToken[] {
+  const dupSymbols = computeDuplicateSymbolSet(tokens);
+  return tokens.map((t) => toCompactClientToken(t, dupSymbols));
 }
 
 function buildLogoMarkup(
@@ -798,15 +823,38 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const countTokensText = `${tokens.length.toLocaleString("en-US")} ${tokens.length === 1 ? "token" : "tokens"}`;
   const countSourcesText = ` · ${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`;
 
+  const catalogDeferred = tokens.length > 250 && Boolean(input.tickToken);
+  const inlineTokenList: RegistryToken[] = [];
+  if (catalogDeferred) {
+    const seenInline = new Set<string>();
+    for (const t of initialTokens) {
+      if (!seenInline.has(t.mint)) {
+        seenInline.add(t.mint);
+        inlineTokenList.push(t);
+      }
+    }
+    for (const hl of [featured, highestVolume, biggestGainer, biggestLoser]) {
+      if (hl && !seenInline.has(hl.mint)) {
+        seenInline.add(hl.mint);
+        inlineTokenList.push(hl);
+      }
+    }
+  }
+  const serializedTokens = (catalogDeferred ? inlineTokenList : tokens).map(
+    (t) => toCompactClientToken(t, dupSymbols),
+  );
+
   const clientDataPayload = safeJsonForScript({
     pageSize: PAGE_SIZE,
     sourceCount,
+    totalTokens: tokens.length,
+    catalogDeferred,
     tickToken: input.tickToken ?? "",
     featuredMint:
       tokens[0]?.mint === SOL_NATIVE_MINT ? SOL_NATIVE_MINT : null,
     issuerLogos,
     brandSvgs: BRAND_ICON_SVGS,
-    tokens: tokens.map((t) => toCompactClientToken(t, dupSymbols)),
+    tokens: serializedTokens,
   });
 
   return `<!doctype html>
@@ -2984,6 +3032,10 @@ ${rowsHtml}
       const pageSize = (payload && payload.pageSize) || 50;
       const sourceCount = (payload && payload.sourceCount) || 1;
       const featuredMint = (payload && payload.featuredMint) || null;
+      let catalogDeferred = Boolean(payload && payload.catalogDeferred);
+      let userInteracted = false;
+      let paletteHandle = null;
+      const tickToken = payload && payload.tickToken ? payload.tickToken : "";
 
       const tbody = document.getElementById("token-tbody");
       const searchInput = document.getElementById("token-search");
@@ -3742,6 +3794,7 @@ ${rowsHtml}
       }
 
       function resetAllFilters() {
+        userInteracted = true;
         const tabChanged = activeTab !== "all";
         activeTab = "all";
         activeIssuer = "all";
@@ -3858,6 +3911,7 @@ ${rowsHtml}
           btn.appendChild(el("span", "", ch.label));
           btn.appendChild(el("span", "active-chip-x", "\u00d7"));
           btn.addEventListener("click", () => {
+            userInteracted = true;
             const prevTab = activeTab;
             ch.clear();
             const tabChanged = activeTab !== prevTab;
@@ -3919,6 +3973,7 @@ ${rowsHtml}
         allBtn.appendChild(el("span", "side-opt-label", "All Issuers"));
         allBtn.appendChild(el("span", "side-opt-count tnum", poolTotal.toLocaleString("en-US")));
         allBtn.addEventListener("click", () => {
+          userInteracted = true;
           activeIssuer = "all";
           syncUrlState();
           recompute(true);
@@ -3935,6 +3990,7 @@ ${rowsHtml}
           btn.appendChild(el("span", "side-opt-label", label));
           btn.appendChild(el("span", "side-opt-count tnum", count.toLocaleString("en-US")));
           btn.addEventListener("click", () => {
+            userInteracted = true;
             activeIssuer = activeIssuer === id ? "all" : id;
             syncUrlState();
             recompute(true);
@@ -4054,6 +4110,7 @@ ${rowsHtml}
 
       for (const tab of tabs) {
         tab.addEventListener("click", () => {
+          userInteracted = true;
           activeTab = tab.getAttribute("data-tab") || "all";
           syncFilterButtonStates(true);
           scrollCatTabIntoView(tab, true);
@@ -4064,6 +4121,7 @@ ${rowsHtml}
 
       for (const btn of sourceBtns) {
         btn.addEventListener("click", () => {
+          userInteracted = true;
           const val = btn.getAttribute("data-source") || "all";
           activeSource = VALID_SOURCES.has(val) ? val : "all";
           syncFilterButtonStates();
@@ -4074,6 +4132,7 @@ ${rowsHtml}
 
       for (const btn of hoursBtns) {
         btn.addEventListener("click", () => {
+          userInteracted = true;
           const val = btn.getAttribute("data-hours") || "all";
           activeHours = VALID_HOURS.has(val) ? val : "all";
           syncFilterButtonStates();
@@ -4084,6 +4143,7 @@ ${rowsHtml}
 
       for (const btn of settlementBtns) {
         btn.addEventListener("click", () => {
+          userInteracted = true;
           const val = btn.getAttribute("data-settlement") || "all";
           activeSettlement = VALID_SETTLEMENTS.has(val) ? val : "all";
           syncFilterButtonStates();
@@ -4105,6 +4165,7 @@ ${rowsHtml}
 
       for (const btn of sortBtns) {
         btn.addEventListener("click", () => {
+          userInteracted = true;
           const key = btn.getAttribute("data-sort") || "default";
           if (key === "rank") {
             if (sortKey === "default") {
@@ -4150,18 +4211,25 @@ ${rowsHtml}
         const initSource = initParams.get("source");
         const initSort = initParams.get("sort");
         const initDir = initParams.get("dir");
-        if (initTab && VALID_TABS.has(initTab)) activeTab = initTab;
-        if (initHours && VALID_HOURS.has(initHours)) activeHours = initHours;
-        if (initSettlement && VALID_SETTLEMENTS.has(initSettlement)) activeSettlement = initSettlement;
-        if (initIssuer && /^[a-z0-9-]+$/i.test(initIssuer)) activeIssuer = initIssuer.toLowerCase();
-        if (initSource && VALID_SOURCES.has(initSource)) activeSource = initSource;
+        if (initTab && VALID_TABS.has(initTab)) { activeTab = initTab; if (initTab !== "all") userInteracted = true; }
+        if (initHours && VALID_HOURS.has(initHours)) { activeHours = initHours; if (initHours !== "all") userInteracted = true; }
+        if (initSettlement && VALID_SETTLEMENTS.has(initSettlement)) { activeSettlement = initSettlement; if (initSettlement !== "all") userInteracted = true; }
+        if (initIssuer && /^[a-z0-9-]+$/i.test(initIssuer)) { activeIssuer = initIssuer.toLowerCase(); if (activeIssuer !== "all") userInteracted = true; }
+        if (initSource && VALID_SOURCES.has(initSource)) { activeSource = initSource; if (initSource !== "all") userInteracted = true; }
         if (initSort && VALID_SORTS.has(initSort)) {
           sortKey = initSort;
           sortDir = initDir === "asc" ? "asc" : "desc";
+          userInteracted = true;
         }
       } catch {}
       syncFilterButtonStates();
-      recompute(true);
+      if (catalogDeferred && !userInteracted) {
+        filteredTokens = allTokens.slice();
+        syncSortIndicators();
+        renderIssuerPills("");
+      } else {
+        recompute(true);
+      }
       function syncCatScrollControls() {
         if (!catTabsShell || !catTabsWrap || !catScrollPrev || !catScrollNext) return;
         const canLeft = catTabsWrap.scrollLeft > 2;
@@ -4621,13 +4689,19 @@ ${rowsHtml}
       }
 
       if (searchInput) {
-        searchInput.addEventListener("input", () => recompute(true));
+        searchInput.addEventListener("input", () => {
+          userInteracted = true;
+          recompute(true);
+        });
       }
 
       if (showMoreBtn) {
         showMoreBtn.addEventListener("click", () => {
+          userInteracted = true;
           visibleLimit += pageSize;
-          renderRows();
+          if (!catalogDeferred) {
+            renderRows();
+          }
         });
       }
 
@@ -4663,7 +4737,6 @@ ${rowsHtml}
       }
 
       // 15s same-origin live price & 24h change ticks (shared server cache, pauses in background tabs)
-      const tickToken = payload && payload.tickToken ? payload.tickToken : "";
       if (tickToken && typeof fetch === "function") {
         const TICK_MS = 15000;
         let lastTickAt = Date.now();
@@ -4757,7 +4830,58 @@ ${rowsHtml}
 ${THEME_TOGGLE_CLIENT_JS}
       initThemeToggle();
 ${COMMAND_PALETTE_CLIENT_JS}
-      initCommandPalette(allTokens);
+      paletteHandle = initCommandPalette(allTokens);
+
+      // Hydrate full directory catalog in background so initial SSR HTML stays compact for link previews
+      if (catalogDeferred && tickToken && typeof fetch === "function") {
+        fetch("/_live/catalog", {
+          credentials: "same-origin",
+          headers: { "x-pennysia-tick-token": tickToken },
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (!data || !Array.isArray(data.tokens) || data.tokens.length === 0) return;
+            const incoming = data.tokens;
+            for (const tok of incoming) {
+              const prev = tokenByMint.get(tok.m);
+              if (prev) {
+                if (typeof prev.pr === "number") tok.pr = prev.pr;
+                if (typeof prev.c24 === "number") tok.c24 = prev.c24;
+              }
+            }
+            allTokens.length = 0;
+            for (const tok of incoming) allTokens.push(tok);
+            tokenByMint.clear();
+            for (const tok of allTokens) tokenByMint.set(tok.m, tok);
+            catalogDeferred = false;
+            if (paletteHandle && paletteHandle.updateTokens) {
+              paletteHandle.updateTokens(allTokens);
+            }
+            const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
+            if (userInteracted) {
+              recompute(false);
+            } else {
+              filteredTokens = allTokens.slice();
+              renderSidebarCounts(q);
+              renderIssuerPills(q);
+              const total = filteredTokens.length;
+              if (countTokensEl) {
+                countTokensEl.textContent =
+                  total.toLocaleString("en-US") + (total === 1 ? " token" : " tokens");
+              }
+              if (drawerApplyBtn) {
+                drawerApplyBtn.textContent =
+                  "View " + total.toLocaleString("en-US") + (total === 1 ? " token" : " tokens");
+              }
+              const remaining = Math.max(0, total - Math.min(visibleLimit, total));
+              if (pager) pager.hidden = remaining === 0;
+              if (showMoreBtn && remaining > 0) {
+                showMoreBtn.textContent = "Show " + Math.min(pageSize, remaining) + " more";
+              }
+            }
+          })
+          .catch(() => {});
+      }
     })();
   </script>
 </body>

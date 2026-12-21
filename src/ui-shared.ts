@@ -358,6 +358,18 @@ export function renderSeoHeadMeta(opts: SeoHeadMetaOptions): string {
   lines.push(`<meta property="og:title" content="${safeTitle}" />`);
   lines.push(`<meta property="og:description" content="${safeDesc}" />`);
   lines.push(`<meta property="og:image" content="${safeImage}" />`);
+  const imagePathNoQuery = imageUrl.split(/[?#]/, 1)[0]?.toLowerCase() ?? "";
+  const imageType =
+    imagePathNoQuery.endsWith(".jpg") || imagePathNoQuery.endsWith(".jpeg")
+      ? "image/jpeg"
+      : imagePathNoQuery.endsWith(".png")
+        ? "image/png"
+        : imagePathNoQuery.endsWith(".webp")
+          ? "image/webp"
+          : null;
+  if (imageType) {
+    lines.push(`<meta property="og:image:type" content="${imageType}" />`);
+  }
   lines.push(`<meta property="og:image:width" content="${imageWidth}" />`);
   lines.push(`<meta property="og:image:height" content="${imageHeight}" />`);
   lines.push(`<meta property="og:image:alt" content="${safeImageAlt}" />`);
@@ -925,9 +937,14 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           { label: "How It Works", sub: "Filtration pipeline, sources, and safety gates", href: "/methodology" },
         ];
 
-        const tokens = Array.isArray(paletteTokens) ? paletteTokens : [];
+        let tokens = Array.isArray(paletteTokens) ? paletteTokens : [];
         const byMint = new Map();
-        for (const t of tokens) byMint.set(t.m, t);
+        function syncPaletteTokens(nextTokens) {
+          tokens = Array.isArray(nextTokens) ? nextTokens : [];
+          byMint.clear();
+          for (const t of tokens) byMint.set(t.m, t);
+        }
+        syncPaletteTokens(tokens);
 
         let isOpen = false;
         let query = "";
@@ -1874,6 +1891,14 @@ export const COMMAND_PALETTE_CLIENT_JS = `
             openPalette();
           }
         });
+
+        return {
+          updateTokens(nextTokens) {
+            syncPaletteTokens(nextTokens);
+            browseRendered = false;
+            if (isOpen) syncInputsAndView();
+          },
+        };
       }
 `;
 

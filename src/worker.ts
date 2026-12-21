@@ -36,7 +36,11 @@ import {
 } from "./sources/jupiter.js";
 import { inspectSolanaMintsOnChain } from "./sources/solana-rpc.js";
 import { buildMethodologyCsp, renderMethodologyHtml } from "./methodology.js";
-import { buildShowcaseCsp, renderShowcaseHtml } from "./showcase.js";
+import {
+  buildCompactDirectoryTokens,
+  buildShowcaseCsp,
+  renderShowcaseHtml,
+} from "./showcase.js";
 import {
   buildTokenDetailCsp,
   renderTokenDetailHtml,
@@ -827,6 +831,36 @@ export async function handleRequest(
       {
         updatedAt: registryOptions.nowMs ?? Date.now(),
         ticks,
+      },
+      200,
+    );
+  }
+
+  // 3c. Same-origin HMAC-gated compact directory catalog (keeps SSR GET / under Signal's 2 MiB preview limit)
+  if (pathname === "/_live/catalog" && method === "GET") {
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if (fetchSite !== null && fetchSite.trim().toLowerCase() !== "same-origin") {
+      return opaqueNotFound();
+    }
+    const originHdr = request.headers.get("origin") ?? request.headers.get("referer");
+    if (!originHdr || !isAllowedTickOrigin(originHdr, siteOrigin)) {
+      return opaqueNotFound();
+    }
+    const tokenOk = await verifyLiveTickToken(
+      request.headers.get("x-pennysia-tick-token"),
+      env.PENNYSIA_TOKENS_API_KEY,
+      registryOptions.nowMs,
+    );
+    if (!tokenOk) {
+      return opaqueNotFound();
+    }
+
+    const snapshot = await getPrivateRegistry(env, registryOptions);
+    const publicTokens = selectShowcaseTokens(snapshot);
+    return jsonResponse(
+      {
+        updatedAt: snapshot.updatedAt,
+        tokens: buildCompactDirectoryTokens(publicTokens),
       },
       200,
     );

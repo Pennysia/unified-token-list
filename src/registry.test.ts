@@ -5930,4 +5930,108 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
       }
     }
   });
+
+  it("keeps GET / HTML under Signal's 2 MiB preview limit with deferred catalog hydration, og:image:type, and HMAC-gated GET /_live/catalog", async () => {
+    const nowMs = 1_797_800_000_000;
+    const snap = buildRegistrySnapshot({
+      seed: getCuratedSeed(),
+      nowMs,
+    });
+    const baseTok = snap.tokens.find((t) => t.mint === SOL_MINT)!;
+    const synthTokens: RegistryToken[] = [];
+    for (let i = 0; i < 2500; i += 1) {
+      synthTokens.push({
+        ...baseTok,
+        mint: `SynthMint${String(i).padStart(34, "A")}`,
+        symbol: `SYN${i}`,
+        name: `Synthetic Token ${i}`,
+        market: {
+          ...baseTok.market,
+          priceUsd: 1.2345678901234 + i * 0.0001,
+          change24hPct: (i % 20) - 10 + 0.123456,
+          volume24hUsd: 100_000 + i * 10,
+          liquidityUsd: 50_000 + i * 5,
+          sparkline7d: Array.from({ length: 84 }, (_, j) => 1 + j * 0.0123456789),
+        },
+      });
+    }
+
+    const tickToken = await createLiveTickToken("test-signal-secret-key-123456", nowMs);
+    const largeHtml = renderShowcaseHtml({
+      tokens: synthTokens,
+      sourcesActive: snap.sourcesActive,
+      updatedAt: nowMs,
+      nonce: "signal-nonce-1",
+      tickToken,
+    });
+
+    const byteSize = Buffer.byteLength(largeHtml, "utf8");
+    expect(byteSize).toBeLessThan(1_200_000);
+    expect(largeHtml).toContain('<meta property="og:image:type" content="image/jpeg" />');
+    expect(largeHtml).toContain('"catalogDeferred":true');
+    expect(largeHtml).toContain('"totalTokens":2500');
+
+    const dataMatch = largeHtml.match(
+      /<script type="application\/json" id="directory-data"[^>]*>([\s\S]*?)<\/script>/,
+    );
+    expect(dataMatch).not.toBeNull();
+    const parsedData = JSON.parse(dataMatch![1]!) as {
+      tokens: Array<{ m: string; sp: number[] | null; pr: number | null }>;
+      catalogDeferred: boolean;
+      totalTokens: number;
+    };
+    expect(parsedData.catalogDeferred).toBe(true);
+    expect(parsedData.totalTokens).toBe(2500);
+    // Only top 50 rows + up to 4 highlight cards are inlined
+    expect(parsedData.tokens.length).toBeLessThanOrEqual(54);
+    expect(parsedData.tokens.length).toBeGreaterThanOrEqual(50);
+
+    // Inline script compiles cleanly with zero innerHTML / .style. / inline style=
+    const execScript = largeHtml.match(/<script nonce="signal-nonce-1">([\s\S]*?)<\/script>/);
+    expect(execScript).not.toBeNull();
+    expect(() => new Function(execScript![1]!)).not.toThrow();
+    const noScripts = largeHtml.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(noScripts).not.toMatch(/\sstyle\s*=/i);
+    expect(largeHtml).not.toContain("innerHTML");
+    expect(largeHtml).not.toMatch(/\.style\./);
+
+    // GET /_live/catalog enforces exact same-origin + HMAC gating
+    const env = makeEnv({ PENNYSIA_TOKENS_API_KEY: "test-signal-secret-key-123456" });
+    const reqNoToken = new Request("https://tokens.pennysia.com/_live/catalog", {
+      headers: {
+        referer: "https://tokens.pennysia.com/",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    expect((await handleRequest(reqNoToken, env, { nowMs })).status).toBe(404);
+
+    const reqCrossOrigin = new Request("https://tokens.pennysia.com/_live/catalog", {
+      headers: {
+        referer: "https://evil.example/",
+        "sec-fetch-site": "cross-site",
+        "x-pennysia-tick-token": tickToken,
+      },
+    });
+    expect((await handleRequest(reqCrossOrigin, env, { nowMs })).status).toBe(404);
+
+    const reqValid = new Request("https://tokens.pennysia.com/_live/catalog", {
+      headers: {
+        referer: "https://tokens.pennysia.com/",
+        "sec-fetch-site": "same-origin",
+        "x-pennysia-tick-token": tickToken,
+      },
+    });
+    const resValid = await handleRequest(reqValid, env, {
+      nowMs,
+      fetchImpl: createMultiSourceFixtureFetch(),
+    });
+    expect(resValid.status).toBe(200);
+    expect(resValid.headers.get("access-control-allow-origin")).toBeNull();
+    const catBody = (await resValid.json()) as {
+      tokens: Array<{ m: string; s: string; sp: number[] | null }>;
+    };
+    expect(Array.isArray(catBody.tokens)).toBe(true);
+    expect(catBody.tokens.length).toBeGreaterThan(0);
+    expect(catBody.tokens.some((t) => t.m === SOL_MINT)).toBe(true);
+  });
 });
