@@ -2173,9 +2173,6 @@ ${SHARED_THEME_CSS}
     }
 
     thead th {
-      position: sticky;
-      top: 64px;
-      z-index: 15;
       font-size: 13px;
       font-weight: 500;
       letter-spacing: 0.01em;
@@ -2219,13 +2216,39 @@ ${SHARED_THEME_CSS}
     thead th.col-name,
     td.col-name {
       width: 31%;
-      min-width: 250px;
+      min-width: 260px;
       padding-right: 4px;
     }
 
     thead th.col-price,
     td.col-price {
+      min-width: 96px;
       padding-left: 8px;
+    }
+
+    thead th.col-change,
+    td.col-change {
+      min-width: 88px;
+    }
+
+    thead th.col-mcap,
+    td.col-mcap {
+      min-width: 108px;
+    }
+
+    thead th.col-vol,
+    td.col-vol {
+      min-width: 96px;
+    }
+
+    thead th.col-liq,
+    td.col-liq {
+      min-width: 102px;
+    }
+
+    thead th.col-holders,
+    td.col-holders {
+      min-width: 88px;
     }
 
     .sort-btn {
@@ -2578,7 +2601,6 @@ ${SHARED_THEME_CSS}
         width: 100%;
       }
       thead th {
-        top: 58px;
         padding: 10px 6px;
       }
       td {
@@ -2593,12 +2615,14 @@ ${SHARED_THEME_CSS}
       thead th.col-price,
       td.col-price {
         width: 88px;
+        min-width: 0;
         padding-right: 4px;
       }
       td.col-price { font-size: 14px; }
       thead th.col-change,
       td.col-change {
         width: 80px;
+        min-width: 0;
         padding-left: 8px;
         padding-right: 12px;
       }
