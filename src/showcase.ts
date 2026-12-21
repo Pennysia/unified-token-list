@@ -572,7 +572,7 @@ ${renderHtmlTagOpen(input.theme)}
 ${SHARED_THEME_CSS}
     /* Registry Stats Hero Strip — centered 3-stat band with short vertical dividers */
     .hero-stats {
-      margin: 28px auto 22px;
+      margin: 32px auto;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -642,7 +642,7 @@ ${SHARED_THEME_CSS}
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
-      margin: 14px 0 36px;
+      margin: 0 0 36px;
     }
 
     .hl-shell {
@@ -1354,7 +1354,7 @@ ${SHARED_THEME_CSS}
 
     @media (max-width: 680px) {
       .highlights { grid-template-columns: 1fr; }
-      .hero-stats { margin: 18px auto 16px; }
+      .hero-stats { margin: 22px auto; }
       .hero-stat { padding: 6px 16px; }
       .hero-stat-val { font-size: 22px; }
       .hero-stat-sub { max-width: 150px; }
