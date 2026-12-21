@@ -1527,7 +1527,7 @@ ${SHARED_THEME_CSS}
       grid-template-columns: 0px minmax(0, 1fr);
       gap: 0px;
       align-items: start;
-      transition: grid-template-columns 960ms cubic-bezier(0.25, 0.85, 0.3, 1), gap 960ms cubic-bezier(0.25, 0.85, 0.3, 1);
+      transition: grid-template-columns 1500ms cubic-bezier(0.37, 0.65, 0.25, 1), gap 1500ms cubic-bezier(0.37, 0.65, 0.25, 1);
     }
 
     .directory-layout.is-sidebar-visible {
@@ -1559,7 +1559,7 @@ ${SHARED_THEME_CSS}
       transform: translateX(-16px);
       pointer-events: none;
       visibility: hidden;
-      transition: opacity 720ms cubic-bezier(0.25, 0.85, 0.3, 1), transform 920ms cubic-bezier(0.25, 0.85, 0.3, 1), visibility 0s linear 920ms;
+      transition: opacity 1100ms cubic-bezier(0.37, 0.65, 0.25, 1), transform 1450ms cubic-bezier(0.37, 0.65, 0.25, 1), visibility 0s linear 1450ms;
     }
 
     .directory-layout.is-sidebar-visible .dir-sidebar {
@@ -1567,7 +1567,7 @@ ${SHARED_THEME_CSS}
       transform: translateX(0);
       pointer-events: auto;
       visibility: visible;
-      transition: opacity 820ms cubic-bezier(0.25, 0.85, 0.3, 1) 120ms, transform 960ms cubic-bezier(0.25, 0.85, 0.3, 1), visibility 0s linear 0s;
+      transition: opacity 1250ms cubic-bezier(0.37, 0.65, 0.25, 1) 180ms, transform 1500ms cubic-bezier(0.37, 0.65, 0.25, 1), visibility 0s linear 0s;
     }
 
     .dir-sidebar-inner {
@@ -3037,17 +3037,6 @@ ${rowsHtml}
 
       function createFilterLogoNode(id, label) {
         const wrap = el("span", "brand-ico-wrap filter-ico-wrap");
-        if (id === "pennysia") {
-          const fav = el("img", "brand-ico-img filter-logo");
-          fav.src = "/favicon.svg";
-          fav.alt = "";
-          fav.width = 18;
-          fav.height = 18;
-          fav.decoding = "async";
-          fav.setAttribute("aria-hidden", "true");
-          wrap.appendChild(fav);
-          return wrap;
-        }
         if (Object.prototype.hasOwnProperty.call(ISSUER_BRAND_SVGS, id)) {
           const svgMarkup = ISSUER_BRAND_SVGS[id];
           if (svgMarkup && typeof DOMParser !== "undefined") {

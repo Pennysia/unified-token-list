@@ -61,6 +61,13 @@ export interface TokenDetailRenderInput {
   profile?: TokenProfileDetails | null;
   sparkline1m?: readonly number[] | null;
   sparkline1y?: readonly number[] | null;
+  volume7d?: readonly number[] | null;
+  volumeDir7d?: readonly (-1 | 0 | 1)[] | null;
+  volumeRolling7d?: boolean;
+  volume1m?: readonly number[] | null;
+  volumeDir1m?: readonly (-1 | 0 | 1)[] | null;
+  volume1y?: readonly number[] | null;
+  volumeDir1y?: readonly (-1 | 0 | 1)[] | null;
   updatedAt: number;
   nonce: string;
   tickToken?: string;
@@ -409,20 +416,149 @@ const DETAIL_BASE_Y = 236;
 const DETAIL_PLOT_H = DETAIL_BASE_Y - DETAIL_PAD_T;
 const DETAIL_DOT_COLS = 113;
 const DETAIL_DOT_ROWS = 40;
+const DETAIL_VOL_HEIGHT = 0.24;
+const DETAIL_VOL_GAP = 0.06;
+const DETAIL_VOL_LIFT = DETAIL_VOL_HEIGHT + DETAIL_VOL_GAP;
+const DETAIL_VOL_FLOOR_Y = DETAIL_BASE_Y - 3;
+const DETAIL_VOL_MAX_BARS = 76;
+const DETAIL_VOL_MIN_BAR_W = 1.5;
+const DETAIL_VOL_MAX_BAR_W = 12;
+const DETAIL_VOL_MIN_BAR_H = 2;
+
+function syncSeriesWithSpotPrice(
+  series: readonly number[] | null | undefined,
+  spotPrice: number | null,
+): readonly number[] | null {
+  if (!series || series.length < 2) return null;
+  if (spotPrice === null || !Number.isFinite(spotPrice) || spotPrice <= 0) {
+    return series;
+  }
+  const copy = series.slice();
+  const last = copy[copy.length - 1]!;
+  if (last > 0 && Math.abs(spotPrice - last) / last <= 0.01) {
+    copy[copy.length - 1] = spotPrice;
+  } else {
+    copy.push(spotPrice);
+  }
+  return copy;
+}
+
+interface DetailVolumeBar {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly fill: string;
+  readonly v: number;
+}
+
+function buildDetailVolumeBars(
+  volumes: readonly number[] | null | undefined,
+  dirs: readonly (-1 | 0 | 1)[] | null | undefined,
+  rollingSubDay = false,
+): readonly DetailVolumeBar[] {
+  if (!volumes || volumes.length < 2) return [];
+  const n = volumes.length;
+  const bucketCount = Math.max(1, Math.min(DETAIL_VOL_MAX_BARS, n));
+  const vals: number[] = [];
+  const barDirs: (-1 | 0 | 1)[] = [];
+  for (let b = 0; b < bucketCount; b += 1) {
+    const start = Math.floor((b * n) / bucketCount);
+    const end = Math.max(start + 1, Math.floor(((b + 1) * n) / bucketCount));
+    let sum = 0;
+    let cnt = 0;
+    let dirSum = 0;
+    for (let j = start; j < end && j < n; j += 1) {
+      const v = volumes[j] ?? 0;
+      if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+        sum += v;
+        cnt += 1;
+      }
+      const d = dirs?.[j] ?? 0;
+      dirSum += d;
+    }
+    const aggregated = cnt > 0 ? (rollingSubDay ? sum / cnt : sum) : 0;
+    vals.push(aggregated);
+    barDirs.push(dirSum > 0 ? 1 : dirSum < 0 ? -1 : 0);
+  }
+
+  const positive = vals.filter((v) => v > 0).sort((a, b) => a - b);
+  if (positive.length < 2) return [];
+  const maxVol = positive[positive.length - 1]!;
+  const minVol = positive[0]!;
+  const bandH = DETAIL_PLOT_H * DETAIL_VOL_HEIGHT;
+  const p95Idx = Math.min(positive.length - 2, Math.floor(positive.length * 0.95));
+  const p95 = positive.length >= 10 && p95Idx >= 0 ? positive[p95Idx]! : maxVol;
+  const slotW = DETAIL_PLOT_W / bucketCount;
+  const gap = Math.max(1.2, Math.min(2.6, slotW * 0.26));
+  const rawW =
+    slotW > gap + DETAIL_VOL_MIN_BAR_W
+      ? slotW - gap
+      : Math.max(DETAIL_VOL_MIN_BAR_W, slotW * 0.72);
+  const width = Math.round(Math.min(DETAIL_VOL_MAX_BAR_W, rawW) * 10) / 10;
+
+  const bars: DetailVolumeBar[] = [];
+  for (let i = 0; i < bucketCount; i += 1) {
+    const v = vals[i]!;
+    if (!(v > 0)) continue;
+    let h: number;
+    if (rollingSubDay && minVol > 0 && maxVol / minVol < 1.25) {
+      const floor = minVol * 0.96;
+      const span = Math.max(maxVol - floor, maxVol * 0.04);
+      const norm = Math.max(0, Math.min(1, (v - floor) / span));
+      h = Math.round((0.22 + norm * 0.68) * bandH * 10) / 10;
+    } else {
+      const ratio =
+        maxVol > p95 * 2.2 && p95 > 0
+          ? v <= p95
+            ? (v / p95) * 0.78
+            : 0.78 + 0.22 * ((v - p95) / (maxVol - p95))
+          : v / maxVol;
+      h = Math.max(
+        DETAIL_VOL_MIN_BAR_H,
+        Math.min(bandH, Math.round(ratio * bandH * 10) / 10),
+      );
+    }
+    const slotX0 = DETAIL_PAD_L + i * slotW;
+    const x =
+      Math.round(
+        Math.max(
+          DETAIL_PAD_L,
+          Math.min(DETAIL_PAD_L + DETAIL_PLOT_W - width, slotX0 + (slotW - width) / 2),
+        ) * 10,
+      ) / 10;
+    const y = Math.round((DETAIL_VOL_FLOOR_Y - h) * 10) / 10;
+    const dir = barDirs[i]!;
+    const fill =
+      dir > 0
+        ? "var(--chart-up)"
+        : dir < 0
+          ? "var(--chart-down)"
+          : "var(--chart-axis)";
+    bars.push({ x, y, width, height: h, fill, v });
+  }
+  return bars;
+}
 
 interface DetailDotChartGeometry {
   pathsMarkup: string;
+  endX: string;
+  endY: string;
   yTicks: readonly { y: string; label: string }[];
   pillY: string;
   pillTextY: string;
   pillLabel: string;
   toneColor: string;
   toneClass: string;
+  volumeBars: readonly DetailVolumeBar[];
 }
 
 function buildDetailDotChartGeometry(
   points: readonly number[],
   tone: "pos" | "neg" | "flat",
+  volumes?: readonly number[] | null,
+  volumeDirs?: readonly (-1 | 0 | 1)[] | null,
+  volumeRolling = false,
 ): DetailDotChartGeometry {
   let min = points[0]!;
   let max = points[0]!;
@@ -436,6 +572,15 @@ function buildDetailDotChartGeometry(
   const hi = max + padVal;
   const span = hi - lo || 1;
 
+  const volumeBars = buildDetailVolumeBars(volumes, volumeDirs, volumeRolling);
+  const hasVolume = volumeBars.length > 0;
+  const dotPlotH = hasVolume
+    ? Math.round(DETAIL_PLOT_H * (1 - DETAIL_VOL_LIFT))
+    : DETAIL_PLOT_H;
+  const dotRows = hasVolume
+    ? Math.max(18, Math.round(DETAIL_DOT_ROWS * (1 - DETAIL_VOL_LIFT)))
+    : DETAIL_DOT_ROWS;
+
   const toneColor = resolveChartToneColor(tone);
   const field = buildDotMatrixField(
     points,
@@ -443,10 +588,10 @@ function buildDetailDotChartGeometry(
       x: DETAIL_PAD_L,
       y: DETAIL_PAD_T,
       width: DETAIL_PLOT_W,
-      height: DETAIL_PLOT_H,
+      height: dotPlotH,
     },
-    { cols: DETAIL_DOT_COLS, rows: DETAIL_DOT_ROWS },
-    { headroomRatio: 0.06, floorRatio: 0.14, range: [lo, hi] },
+    { cols: DETAIL_DOT_COLS, rows: dotRows },
+    { headroomRatio: 0.06, floorRatio: hasVolume ? 0.06 : 0.14, range: [lo, hi] },
   );
 
   const pathsMarkup = renderDotMatrixPathsMarkup(
@@ -454,13 +599,14 @@ function buildDetailDotChartGeometry(
     toneColor,
     DOT_SCALE,
     "detail-dot",
+    { omitEndDot: true },
   );
 
-  // 4 evenly spaced Y ticks matching MultiRangeChartPlot
+  // 4 evenly spaced Y ticks aligned to active price band
   const yTicks = [0, 1, 2, 3].map((idx) => {
     const frac = idx / 3;
     const val = hi - span * frac;
-    const y = DETAIL_PAD_T + DETAIL_PLOT_H * frac;
+    const y = DETAIL_PAD_T + dotPlotH * frac;
     return { y: y.toFixed(1), label: formatPriceUsd(val) };
   });
 
@@ -472,12 +618,15 @@ function buildDetailDotChartGeometry(
 
   return {
     pathsMarkup,
+    endX: field.end.x.toFixed(1),
+    endY: field.end.y.toFixed(1),
     yTicks,
     pillY: (clampedPillY - 10).toFixed(1),
     pillTextY: (clampedPillY + 3.5).toFixed(1),
     pillLabel: formatPriceUsd(latestVal),
     toneColor,
     toneClass: `chart-tone-${tone}`,
+    volumeBars,
   };
 }
 
@@ -708,22 +857,48 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         </div>`
       : "";
 
-  // Price & Real Sparkline Chart (24H / 1W / 1M / 1Y)
-  const spark7d =
+  // Price & Real Sparkline Chart (24H / 1W / 1M / 1Y) synced to live spot price
+  const rawSpark7d =
     token.market.sparkline7d && token.market.sparkline7d.length >= 2
       ? token.market.sparkline7d
       : null;
-  const spark24h = sliceSparkline24h(spark7d);
-  const spark1m =
+  const rawSpark24h = sliceSparkline24h(rawSpark7d);
+  const rawSpark1m =
     input.sparkline1m && input.sparkline1m.length >= 2
       ? input.sparkline1m
       : null;
-  const spark1y =
+  const rawSpark1y =
     input.sparkline1y && input.sparkline1y.length >= 2
       ? input.sparkline1y
       : null;
+  const spark7d = syncSeriesWithSpotPrice(rawSpark7d, token.market.priceUsd);
+  const spark24h = syncSeriesWithSpotPrice(rawSpark24h, token.market.priceUsd);
+  const spark1m = syncSeriesWithSpotPrice(rawSpark1m, token.market.priceUsd);
+  const spark1y = syncSeriesWithSpotPrice(rawSpark1y, token.market.priceUsd);
   const has1m = spark1m !== null;
   const has1y = spark1y !== null;
+  const vol7d =
+    input.volume7d && input.volume7d.length >= 2 ? input.volume7d : null;
+  const volDir7d =
+    vol7d && input.volumeDir7d && input.volumeDir7d.length === vol7d.length
+      ? input.volumeDir7d
+      : null;
+  const volRolling7d = Boolean(input.volumeRolling7d);
+  const vol24h = vol7d ? sliceSparkline24h(vol7d) : null;
+  const volDir24h =
+    volDir7d && vol24h ? volDir7d.slice(volDir7d.length - vol24h.length) : null;
+  const vol1m =
+    input.volume1m && input.volume1m.length >= 2 ? input.volume1m : null;
+  const volDir1m =
+    vol1m && input.volumeDir1m && input.volumeDir1m.length === vol1m.length
+      ? input.volumeDir1m
+      : null;
+  const vol1y =
+    input.volume1y && input.volume1y.length >= 2 ? input.volume1y : null;
+  const volDir1y =
+    vol1y && input.volumeDir1y && input.volumeDir1y.length === vol1y.length
+      ? input.volumeDir1y
+      : null;
   const effectiveChange7dPct =
     token.market.change7dPct !== null
       ? token.market.change7dPct
@@ -736,6 +911,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const change1h = formatChangePct(token.market.change1hPct);
   const change24h = formatChangePct(token.market.change24hPct);
   const change7d = formatChangePct(effectiveChange7dPct);
+  const heroInitialDelta = spark7d ? change7d : change24h;
   const updatedDate = escapeHtml(formatUpdatedDate(updatedAt));
 
   let chartSectionHtml: string;
@@ -748,16 +924,30 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
           : spark7d[spark7d.length - 1]! < spark7d[0]!
             ? "neg"
             : "flat";
-    const geo = buildDetailDotChartGeometry(spark7d, defaultTone);
+    const geo = buildDetailDotChartGeometry(
+      spark7d,
+      defaultTone,
+      vol7d,
+      volDir7d,
+      volRolling7d,
+    );
     const xTicks = buildXAxisDateLabels(updatedAt, "7d");
     const gridLinesHtml = geo.yTicks
       .map(
         (t, idx) => `<g>
-          <line x1="${DETAIL_PAD_L}" y1="${t.y}" x2="${DETAIL_PAD_L + DETAIL_PLOT_W}" y2="${t.y}" stroke="var(--chart-grid)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>
+          <line id="chart-ygrid-${idx}" x1="${DETAIL_PAD_L}" y1="${t.y}" x2="${DETAIL_PAD_L + DETAIL_PLOT_W}" y2="${t.y}" stroke="var(--chart-grid)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>
           <text id="chart-ytick-${idx}" x="${DETAIL_SVG_W - 4}" y="${(Number(t.y) + 3.5).toFixed(1)}" text-anchor="end" class="chart-axis-label">${escapeHtml(t.label)}</text>
         </g>`,
       )
       .join("\n        ");
+
+    const volFloorHiddenAttr = geo.volumeBars.length > 0 ? "" : " hidden";
+    const volBarsHtml = geo.volumeBars
+      .map(
+        (b, idx) =>
+          `<rect data-vol-idx="${idx}" x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="1" fill="${b.fill}" fill-opacity="0.44"/>`,
+      )
+      .join("");
 
     const pillX = DETAIL_PAD_L + DETAIL_PLOT_W + 6;
     const pillW = DETAIL_Y_AXIS_W - 8;
@@ -766,16 +956,24 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
     chartSectionHtml = `<div class="chart-wrap">
       <svg id="detail-chart-svg" class="dot-chart-svg ${geo.toneClass}" viewBox="0 0 ${DETAIL_SVG_W} ${DETAIL_SVG_H}" width="100%" height="264" fill="none" role="img" aria-label="${safeName} price history chart">
         ${gridLinesHtml}
+        <line id="chart-vol-floor" x1="${DETAIL_PAD_L}" y1="${DETAIL_VOL_FLOOR_Y}" x2="${DETAIL_PAD_L + DETAIL_PLOT_W}" y2="${DETAIL_VOL_FLOOR_Y}" stroke="var(--chart-grid)" stroke-opacity="0.5" stroke-width="1" vector-effect="non-scaling-stroke"${volFloorHiddenAttr}/>
+        <g id="chart-vol-bars">${volBarsHtml}</g>
         <g id="detail-dot-field">${geo.pathsMarkup}</g>
+        <g id="detail-live-dot">
+          <circle id="detail-dot-end-ring" class="live-dot-ring" cx="${geo.endX}" cy="${geo.endY}" r="5.5" fill="none" stroke="${geo.toneColor}" stroke-width="1.6"/>
+          <circle id="detail-dot-end-halo" class="live-dot-halo" cx="${geo.endX}" cy="${geo.endY}" r="6" fill="${geo.toneColor}"/>
+          <circle id="detail-dot-end-core" class="live-dot-core" cx="${geo.endX}" cy="${geo.endY}" r="3.4" fill="${geo.toneColor}" stroke="var(--bg)" stroke-width="1.2"/>
+        </g>
         <line id="chart-hover-line" x1="${DETAIL_PAD_L}" y1="${DETAIL_PAD_T}" x2="${DETAIL_PAD_L}" y2="${DETAIL_BASE_Y}" stroke="var(--chart-cursor)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" hidden/>
         <circle id="chart-hover-dot" cx="${DETAIL_PAD_L}" cy="${DETAIL_PAD_T}" r="4.5" fill="${geo.toneColor}" stroke="var(--card)" stroke-width="2" hidden/>
-        <foreignObject id="chart-hover-fo" x="${DETAIL_PAD_L + 12}" y="${DETAIL_PAD_T + 12}" width="154" height="46" pointer-events="none" hidden>
+        <foreignObject id="chart-hover-fo" x="${DETAIL_PAD_L + 12}" y="${DETAIL_PAD_T + 12}" width="160" height="60" pointer-events="none" hidden>
           <div class="chart-hover-bubble">
             <div id="chart-hover-val" class="chart-hover-val"></div>
             <div class="chart-hover-meta">
               <span id="chart-hover-time"></span>
               <span id="chart-hover-pct"></span>
             </div>
+            <div id="chart-hover-vol" class="chart-hover-vol" hidden></div>
           </div>
         </foreignObject>
         <g id="chart-price-pill">
@@ -1460,6 +1658,15 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
           change7d: effectiveChange7dPct,
           change1m: change1mPct,
           change1y: change1yPct,
+          volFull: vol7d,
+          volDirFull: volDir7d,
+          volRollingFull: volRolling7d,
+          volDay: vol24h,
+          volDirDay: volDir24h,
+          volMonth: vol1m,
+          volDirMonth: volDir1m,
+          volYear: vol1y,
+          volDirYear: volDir1y,
           xLabels7d: buildXAxisDateLabels(updatedAt, "7d"),
           xLabels24h: buildXAxisDateLabels(updatedAt, "24h"),
           xLabels1m: buildXAxisDateLabels(updatedAt, "1m"),
@@ -1771,6 +1978,62 @@ ${SHARED_THEME_CSS}
     .chart-hover-down {
       color: var(--chart-down);
       font-weight: 600;
+    }
+
+    .chart-hover-vol {
+      color: var(--text-low);
+      font-size: 9.5px;
+      line-height: 1.25;
+      border-top: 1px solid var(--border-light);
+      padding-top: 2px;
+      margin-top: 1px;
+    }
+
+    @keyframes liveDotRingPulse {
+      0% { transform: scale(0.8); opacity: 0.85; }
+      70% { transform: scale(2.15); opacity: 0; }
+      100% { transform: scale(2.15); opacity: 0; }
+    }
+
+    @keyframes liveDotHaloPulse {
+      0%, 100% { opacity: 0.16; }
+      50% { opacity: 0.42; }
+    }
+
+    @keyframes liveDotCoreBlink {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.58; transform: scale(1.12); }
+    }
+
+    .live-dot-ring,
+    .live-dot-halo,
+    .live-dot-core {
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: cx 480ms cubic-bezier(0.22, 1, 0.36, 1), cy 480ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .live-dot-ring {
+      animation: liveDotRingPulse 1.8s ease-out infinite;
+    }
+
+    .live-dot-halo {
+      animation: liveDotHaloPulse 1.8s ease-in-out infinite;
+    }
+
+    .live-dot-core {
+      animation: liveDotCoreBlink 1.8s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .live-dot-ring,
+      .live-dot-halo,
+      .live-dot-core {
+        animation: none;
+        transition: none;
+      }
+      .live-dot-ring { opacity: 0; }
+      .live-dot-halo { opacity: 0.22; }
     }
 
     .chart-controls {
@@ -3012,7 +3275,7 @@ ${SHARED_THEME_CSS}
           <div class="price-block">
             <div class="price-row">
               <span id="price-hero-display" class="price-hero tnum">${escapeHtml(formatPriceUsd(token.market.priceUsd))}</span>
-              <span id="price-delta-display" class="price-delta tnum tone-${change24h.tone}">${escapeHtml(change24h.text)}</span>
+              <span id="price-delta-display" class="price-delta tnum tone-${heroInitialDelta.tone}">${escapeHtml(heroInitialDelta.text)}</span>
             </div>
             <div id="price-date-display" class="price-date">Observed ${updatedDate} UTC</div>
           </div>
@@ -3289,23 +3552,30 @@ ${SHARED_THEME_CSS}
         });
       }
 
-      // Interactive 24H / 7D Pennysia LED dot-matrix chart switch + hover bubble & price pill
+      // Interactive 24H / 7D / 1M / 1Y Pennysia LED dot-matrix chart + UPB volume bars + live pulsing dot
+      let applyLivePriceTick = null;
       if (chartData) {
+        const SVG_NS = "http://www.w3.org/2000/svg";
         const chartSvg = document.getElementById("detail-chart-svg");
         const rangeBtns = Array.from(document.querySelectorAll("[data-chart-range]"));
         const lvlPaths = Array.from({ length: ${DOT_LEVELS} }, (_, i) =>
           document.getElementById("detail-dot-lvl-" + i),
         );
+        const endRing = document.getElementById("detail-dot-end-ring");
         const endHalo = document.getElementById("detail-dot-end-halo");
         const endCore = document.getElementById("detail-dot-end-core");
+        const volFloor = document.getElementById("chart-vol-floor");
+        const volBarsGroup = document.getElementById("chart-vol-bars");
         const hoverLine = document.getElementById("chart-hover-line");
         const hoverDot = document.getElementById("chart-hover-dot");
         const hoverFo = document.getElementById("chart-hover-fo");
         const hoverVal = document.getElementById("chart-hover-val");
         const hoverTime = document.getElementById("chart-hover-time");
         const hoverPct = document.getElementById("chart-hover-pct");
+        const hoverVol = document.getElementById("chart-hover-vol");
         const pillRect = document.getElementById("chart-pill-rect");
         const pillText = document.getElementById("chart-pill-text");
+        const yGrids = [0, 1, 2, 3].map((i) => document.getElementById("chart-ygrid-" + i));
         const yTicks = [0, 1, 2, 3].map((i) => document.getElementById("chart-ytick-" + i));
         const xTicks = [0, 1, 2, 3].map((i) => document.getElementById("chart-x-" + i));
         const heroPriceEl = document.getElementById("price-hero-display");
@@ -3320,10 +3590,20 @@ ${SHARED_THEME_CSS}
         const COLS = ${DETAIL_DOT_COLS};
         const ROWS = ${DETAIL_DOT_ROWS};
         const N_LEVELS = ${DOT_LEVELS};
+        const VOL_HEIGHT = ${DETAIL_VOL_HEIGHT};
+        const VOL_LIFT = ${DETAIL_VOL_LIFT};
+        const VOL_FLOOR_Y = ${DETAIL_VOL_FLOOR_Y};
+        const VOL_MAX_BARS = ${DETAIL_VOL_MAX_BARS};
+        const VOL_MIN_BAR_W = ${DETAIL_VOL_MIN_BAR_W};
+        const VOL_MAX_BAR_W = ${DETAIL_VOL_MAX_BAR_W};
+        const VOL_MIN_BAR_H = ${DETAIL_VOL_MIN_BAR_H};
 
         let activeRange = "7d";
         let activeCoords = [];
         let activePoints = [];
+        let activeVolBuckets = [];
+        let activeVolNodes = [];
+        let hoveredVolIdx = -1;
         let activeColor = "var(--chart-up)";
         let defaultPillY = PAD_T + 10;
         let defaultPillLabel = "";
@@ -3344,6 +3624,14 @@ ${SHARED_THEME_CSS}
             return sign + "$0.0" + sub + m[1] + m[2];
           }
           return sign + "$" + a.toPrecision(3);
+        }
+
+        function fmtVol(v) {
+          if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return "";
+          if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
+          if (v >= 1e6) return "$" + (v / 1e6).toFixed(2) + "M";
+          if (v >= 1e3) return "$" + (v / 1e3).toFixed(1) + "K";
+          return "$" + v.toFixed(v < 10 ? 2 : 0);
         }
 
         function fmtDelta(v) {
@@ -3368,6 +3656,103 @@ ${SHARED_THEME_CSS}
           }
         }
 
+        function renderVolumeBarsForRange(vols, dirs, rollingSubDay) {
+          activeVolBuckets = [];
+          activeVolNodes = [];
+          hoveredVolIdx = -1;
+          if (!volBarsGroup) return false;
+          while (volBarsGroup.firstChild) volBarsGroup.removeChild(volBarsGroup.firstChild);
+          if (!Array.isArray(vols) || vols.length < 2) {
+            if (volFloor) volFloor.setAttribute("hidden", "");
+            return false;
+          }
+          const n = vols.length;
+          const bucketCount = Math.max(1, Math.min(VOL_MAX_BARS, n));
+          const vals = [];
+          const barDirs = [];
+          for (let b = 0; b < bucketCount; b += 1) {
+            const start = Math.floor((b * n) / bucketCount);
+            const end = Math.max(start + 1, Math.floor(((b + 1) * n) / bucketCount));
+            let sum = 0;
+            let cnt = 0;
+            let dirSum = 0;
+            for (let j = start; j < end && j < n; j += 1) {
+              const v = vols[j] || 0;
+              if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+                sum += v;
+                cnt += 1;
+              }
+              dirSum += (Array.isArray(dirs) && dirs[j]) ? dirs[j] : 0;
+            }
+            vals.push(cnt > 0 ? (rollingSubDay ? sum / cnt : sum) : 0);
+            barDirs.push(dirSum > 0 ? 1 : dirSum < 0 ? -1 : 0);
+          }
+          const positive = vals.filter((v) => v > 0).sort((a, b) => a - b);
+          if (positive.length < 2) {
+            if (volFloor) volFloor.setAttribute("hidden", "");
+            return false;
+          }
+          if (volFloor) volFloor.removeAttribute("hidden");
+          const maxVol = positive[positive.length - 1];
+          const minVol = positive[0];
+          const bandH = PLOT_H * VOL_HEIGHT;
+          const p95Idx = Math.min(positive.length - 2, Math.floor(positive.length * 0.95));
+          const p95 = positive.length >= 10 && p95Idx >= 0 ? positive[p95Idx] : maxVol;
+          const slotW = PLOT_W / bucketCount;
+          const gap = Math.max(1.2, Math.min(2.6, slotW * 0.26));
+          const rawW = slotW > gap + VOL_MIN_BAR_W ? slotW - gap : Math.max(VOL_MIN_BAR_W, slotW * 0.72);
+          const width = Math.round(Math.min(VOL_MAX_BAR_W, rawW) * 10) / 10;
+
+          activeVolBuckets = vals;
+          const nodes = new Array(bucketCount).fill(null);
+          for (let i = 0; i < bucketCount; i += 1) {
+            const v = vals[i];
+            if (!(v > 0)) continue;
+            let h;
+            if (rollingSubDay && minVol > 0 && maxVol / minVol < 1.25) {
+              const floor = minVol * 0.96;
+              const span = Math.max(maxVol - floor, maxVol * 0.04);
+              const norm = Math.max(0, Math.min(1, (v - floor) / span));
+              h = Math.round((0.22 + norm * 0.68) * bandH * 10) / 10;
+            } else {
+              const ratio =
+                maxVol > p95 * 2.2 && p95 > 0
+                  ? v <= p95
+                    ? (v / p95) * 0.78
+                    : 0.78 + 0.22 * ((v - p95) / (maxVol - p95))
+                  : v / maxVol;
+              h = Math.max(VOL_MIN_BAR_H, Math.min(bandH, Math.round(ratio * bandH * 10) / 10));
+            }
+            const slotX0 = PAD_L + i * slotW;
+            const x = Math.round(Math.max(PAD_L, Math.min(PAD_L + PLOT_W - width, slotX0 + (slotW - width) / 2)) * 10) / 10;
+            const y = Math.round((VOL_FLOOR_Y - h) * 10) / 10;
+            const rect = document.createElementNS(SVG_NS, "rect");
+            rect.setAttribute("data-vol-idx", String(i));
+            rect.setAttribute("x", String(x));
+            rect.setAttribute("y", String(y));
+            rect.setAttribute("width", String(width));
+            rect.setAttribute("height", String(h));
+            rect.setAttribute("rx", "1");
+            rect.setAttribute("fill", barDirs[i] > 0 ? "var(--chart-up)" : barDirs[i] < 0 ? "var(--chart-down)" : "var(--chart-axis)");
+            rect.setAttribute("fill-opacity", "0.44");
+            volBarsGroup.appendChild(rect);
+            nodes[i] = rect;
+          }
+          activeVolNodes = nodes;
+          return true;
+        }
+
+        function setHoveredVolBar(nextIdx) {
+          if (hoveredVolIdx === nextIdx) return;
+          if (hoveredVolIdx >= 0 && activeVolNodes[hoveredVolIdx]) {
+            activeVolNodes[hoveredVolIdx].setAttribute("fill-opacity", "0.44");
+          }
+          hoveredVolIdx = nextIdx;
+          if (hoveredVolIdx >= 0 && activeVolNodes[hoveredVolIdx]) {
+            activeVolNodes[hoveredVolIdx].setAttribute("fill-opacity", "0.88");
+          }
+        }
+
         function updateChart(range) {
           activeRange = range;
           const pts =
@@ -3379,6 +3764,25 @@ ${SHARED_THEME_CSS}
                   ? chartData.year
                   : chartData.full;
           if (!Array.isArray(pts) || pts.length < 2) return;
+          const vols =
+            range === "24h"
+              ? chartData.volDay
+              : range === "1m"
+                ? chartData.volMonth
+                : range === "1y"
+                  ? chartData.volYear
+                  : chartData.volFull;
+          const volDirs =
+            range === "24h"
+              ? chartData.volDirDay
+              : range === "1m"
+                ? chartData.volDirMonth
+                : range === "1y"
+                  ? chartData.volDirYear
+                  : chartData.volDirFull;
+          const volRolling = range === "24h" || range === "7d" ? Boolean(chartData.volRollingFull) : false;
+          const hasVolume = renderVolumeBarsForRange(vols, volDirs, volRolling);
+
           const pct =
             range === "24h"
               ? chartData.change24h
@@ -3409,6 +3813,11 @@ ${SHARED_THEME_CSS}
           const hi = max + padVal;
           const span = hi - lo || 1;
 
+          const dotPlotH = hasVolume ? Math.round(PLOT_H * (1 - VOL_LIFT)) : PLOT_H;
+          const dotRows = hasVolume ? Math.max(18, Math.round(ROWS * (1 - VOL_LIFT))) : ROWS;
+          const floorRatio = hasVolume ? 0.06 : 0.14;
+          const activeRatio = Math.max(0.1, 1 - 0.06 - floorRatio);
+
           // Smooth 3-pt moving average for LED dot matrix (matching DotSpark)
           const smooth = pts.map((_, i) => {
             const s = Math.max(0, i - 1);
@@ -3424,21 +3833,21 @@ ${SHARED_THEME_CSS}
             const b = smooth[Math.min(idx + 1, smooth.length - 1)];
             return a + (b - a) * (pos - idx);
           };
-          const yOfVal = (v) => PAD_T + (0.06 + (1 - (v - lo) / span) * 0.8) * PLOT_H;
+          const yOfVal = (v) => PAD_T + (0.06 + (1 - (v - lo) / span) * activeRatio) * dotPlotH;
 
           const pitchX = PLOT_W / COLS;
-          const pitchY = PLOT_H / ROWS;
+          const pitchY = dotPlotH / dotRows;
           const levels = Array.from({ length: N_LEVELS }, () => "");
           let endX = PAD_L;
-          let endY = PAD_T + PLOT_H / 2;
+          let endY = PAD_T + dotPlotH / 2;
 
           for (let c = 0; c < COLS; c += 1) {
             const x = Math.round((PAD_L + (c + 0.5) * pitchX) * 10) / 10;
             const lineY = yOfVal(at(c / (COLS - 1)));
-            const first = Math.max(0, Math.min(ROWS - 1, Math.ceil((lineY - PAD_T - pitchY / 2) / pitchY - 0.5)));
-            for (let r = first; r < ROWS; r += 1) {
+            const first = Math.max(0, Math.min(dotRows - 1, Math.ceil((lineY - PAD_T - pitchY / 2) / pitchY - 0.5)));
+            for (let r = first; r < dotRows; r += 1) {
               const y = Math.round((PAD_T + (r + 0.5) * pitchY) * 10) / 10;
-              const depth = (r - first - 1) / Math.max(1, ROWS - 2 - first);
+              const depth = (r - first - 1) / Math.max(1, dotRows - 2 - first);
               const lvl = r === first ? 0 : 1 + Math.min(N_LEVELS - 2, Math.floor(depth * (N_LEVELS - 1)));
               levels[lvl] += "M" + x + " " + y + "h0";
             }
@@ -3470,19 +3879,36 @@ ${SHARED_THEME_CSS}
               lvlPaths[i].setAttribute("stroke", color);
             }
           }
+          const endXStr = endX.toFixed(1);
+          const endYStr = endY.toFixed(1);
+          if (endRing) {
+            endRing.setAttribute("cx", endXStr);
+            endRing.setAttribute("cy", endYStr);
+            endRing.setAttribute("stroke", color);
+          }
           if (endHalo) {
-            endHalo.setAttribute("d", "M" + endX + " " + endY + "h0");
-            endHalo.setAttribute("stroke", color);
+            endHalo.setAttribute("cx", endXStr);
+            endHalo.setAttribute("cy", endYStr);
+            endHalo.setAttribute("fill", color);
           }
           if (endCore) {
-            endCore.setAttribute("d", "M" + endX + " " + endY + "h0");
-            endCore.setAttribute("stroke", color);
+            endCore.setAttribute("cx", endXStr);
+            endCore.setAttribute("cy", endYStr);
+            endCore.setAttribute("fill", color);
           }
           if (hoverDot) hoverDot.setAttribute("fill", color);
           setPricePill(defaultPillY, defaultPillLabel, color);
 
           for (let i = 0; i < 4; i += 1) {
-            if (yTicks[i]) yTicks[i].textContent = fmtP(hi - (span * i) / 3);
+            const yPos = PAD_T + (dotPlotH * i) / 3;
+            if (yGrids[i]) {
+              yGrids[i].setAttribute("y1", yPos.toFixed(1));
+              yGrids[i].setAttribute("y2", yPos.toFixed(1));
+            }
+            if (yTicks[i]) {
+              yTicks[i].setAttribute("y", (yPos + 3.5).toFixed(1));
+              yTicks[i].textContent = fmtP(hi - (span * i) / 3);
+            }
           }
           const xl =
             range === "24h"
@@ -3503,7 +3929,29 @@ ${SHARED_THEME_CSS}
           }
         }
 
-        // Initialize hover coordinate tables
+        // Atomic tick updater: keeps hero price, delta, live dot, right-axis pill & chart series in lockstep
+        applyLivePriceTick = (nextPrice, nextChange24h) => {
+          const updateTail = (arr) => {
+            if (!Array.isArray(arr) || arr.length < 2) return null;
+            arr[arr.length - 1] = nextPrice;
+            return arr[0] > 0 ? ((nextPrice - arr[0]) / arr[0]) * 100 : null;
+          };
+          const cDay = updateTail(chartData.day);
+          const cFull = updateTail(chartData.full);
+          const cMonth = updateTail(chartData.month);
+          const cYear = updateTail(chartData.year);
+          if (typeof nextChange24h === "number" && Number.isFinite(nextChange24h)) {
+            chartData.change24h = nextChange24h;
+          } else if (cDay !== null) {
+            chartData.change24h = cDay;
+          }
+          if (cFull !== null) chartData.change7d = cFull;
+          if (cMonth !== null) chartData.change1m = cMonth;
+          if (cYear !== null) chartData.change1y = cYear;
+          updateChart(activeRange);
+        };
+
+        // Initialize hover coordinate tables & volume bars
         updateChart("7d");
 
         if (chartSvg) {
@@ -3557,10 +4005,23 @@ ${SHARED_THEME_CSS}
             }
             if (heroPriceEl) heroPriceEl.textContent = priceStr;
 
+            let volLabel = "";
+            if (activeVolBuckets.length > 0) {
+              const vIdx = Math.max(0, Math.min(activeVolBuckets.length - 1, Math.round(ratio * (activeVolBuckets.length - 1))));
+              setHoveredVolBar(vIdx);
+              const bv = activeVolBuckets[vIdx];
+              if (typeof bv === "number" && bv > 0) {
+                volLabel = "Vol " + fmtVol(bv);
+              }
+            } else {
+              setHoveredVolBar(-1);
+            }
+
             // Floating cursor-tracking hover bubble (flips left/right cleanly)
             if (hoverFo) {
-              const bubbleW = 154;
-              const bubbleH = 46;
+              const bubbleW = 160;
+              const bubbleH = volLabel ? 60 : 46;
+              hoverFo.setAttribute("height", String(bubbleH));
               const rightEdge = PAD_L + PLOT_W;
               const fitsRight = pt.x + 12 + bubbleW <= rightEdge;
               const rawX = fitsRight ? pt.x + 12 : pt.x - 12 - bubbleW;
@@ -3576,12 +4037,22 @@ ${SHARED_THEME_CSS}
                 hoverPct.textContent = (chg >= 0 ? "+" : "\u2212") + Math.abs(chg).toFixed(2) + "%";
                 hoverPct.className = chg >= 0 ? "chart-hover-up" : "chart-hover-down";
               }
+              if (hoverVol) {
+                if (volLabel) {
+                  hoverVol.textContent = volLabel;
+                  hoverVol.removeAttribute("hidden");
+                } else {
+                  hoverVol.textContent = "";
+                  hoverVol.setAttribute("hidden", "");
+                }
+              }
             }
           });
           chartSvg.addEventListener("pointerleave", () => {
             if (hoverLine) hoverLine.setAttribute("hidden", "");
             if (hoverDot) hoverDot.setAttribute("hidden", "");
             if (hoverFo) hoverFo.setAttribute("hidden", "");
+            setHoveredVolBar(-1);
             setPricePill(defaultPillY, defaultPillLabel, activeColor);
             if (heroPriceEl && detailPayload && detailPayload.latestPriceText) {
               heroPriceEl.textContent = detailPayload.latestPriceText;
@@ -3605,7 +4076,7 @@ ${SHARED_THEME_CSS}
         }
       }
 
-      // 15s same-origin live price & 24h change ticks (pauses cleanly in background tabs)
+      // 15s same-origin live price & chart sync ticks (pauses cleanly in background tabs)
       const tickToken = detailPayload && detailPayload.tickToken ? detailPayload.tickToken : "";
       const tickMint = detailPayload && detailPayload.mint ? detailPayload.mint : "";
       if (tickToken && tickMint && typeof fetch === "function") {
@@ -3659,7 +4130,9 @@ ${SHARED_THEME_CSS}
                   pHero.classList.add(cls);
                 }
               }
-              if (pDelta && !isScrubbing) {
+              if (typeof applyLivePriceTick === "function" && !isScrubbing) {
+                applyLivePriceTick(nextPrice, pair[1]);
+              } else if (pDelta && !isScrubbing) {
                 const d = fmtTickPct(pair[1]);
                 if (d) {
                   pDelta.textContent = d.text;
@@ -3673,6 +4146,7 @@ ${SHARED_THEME_CSS}
               tickInFlight = false;
             });
         };
+        window.setTimeout(pollDetailTick, 1200);
         window.setInterval(pollDetailTick, TICK_MS);
         document.addEventListener("visibilitychange", () => {
           if (document.visibilityState === "visible" && Date.now() - lastTickAt >= TICK_MS) {

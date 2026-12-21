@@ -26,6 +26,7 @@ import {
   COINGECKO_PRO_BASE_URL,
   COINGECKO_PUBLIC_BASE_URL,
   compactSparkline7d,
+  fetchCoinGeckoMarketChartVolume,
   fetchCoinGeckoSource,
   fetchCoinGeckoTokenProfile,
   resolveCoinGeckoEndpoint,
@@ -33,6 +34,7 @@ import {
 import {
   clearJupiterVerifiedCache,
   fetchJupiterChartSeries,
+  fetchJupiterChartWithVolume,
   fetchJupiterLivePrices,
   fetchJupiterSparkline,
   fetchJupiterSparklinesByMints,
@@ -3537,7 +3539,7 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(showcaseHtml).toContain('aria-label="Scroll categories left"');
     expect(showcaseHtml).toContain('aria-label="Scroll categories right"');
     expect(showcaseHtml).toContain('id="directory-layout"');
-    expect(showcaseHtml).toContain("960ms cubic-bezier(0.25, 0.85, 0.3, 1)");
+    expect(showcaseHtml).toContain("1500ms cubic-bezier(0.37, 0.65, 0.25, 1)");
     expect(showcaseHtml).toContain("dir-sidebar-inner");
     expect(showcaseHtml).toContain("data-collapsible");
     expect(showcaseHtml).toContain("side-group-trigger");
@@ -5201,7 +5203,7 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(html).toContain("spark-reveal-core");
     expect(html).toContain('svg.querySelector("[data-reveal-group]")');
     expect(html).toContain("slot.clientWidth || svg.clientWidth");
-    expect(html).toContain("transition: grid-template-columns 960ms cubic-bezier(0.25, 0.85, 0.3, 1), gap 960ms cubic-bezier(0.25, 0.85, 0.3, 1);");
+    expect(html).toContain("transition: grid-template-columns 1500ms cubic-bezier(0.37, 0.65, 0.25, 1), gap 1500ms cubic-bezier(0.37, 0.65, 0.25, 1);");
     expect(html).toContain("animateDotSparkReveal(svg, token.sp, resolveSparkColor(token), 60, 16, 0.52, delay, 1350);");
 
     // Strict CSP guarantees: zero inline style/event attributes, zero innerHTML
@@ -5726,5 +5728,134 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(noCgHtml).not.toContain("+badinvite");
     expect(noCgHtml).not.toContain("evil.example");
     expect(noCgHtml).not.toContain("/issues");
+  });
+
+  it("renders circular Pennysia brand icon, slower wave/sidebar transitions, synced live dot & volume bars", async () => {
+    // 1. Smooth circular Pennysia brand icon everywhere (no squircle favicon.svg)
+    expect(BRAND_ICON_SVGS.pennysia).toContain('<circle cx="9" cy="9" r="8.6"');
+    const pennysiaHtml = renderBrandLogoHtml("pennysia", "Pennysia Curated", null, 18);
+    expect(pennysiaHtml).toContain('<circle cx="9" cy="9" r="8.6"');
+    expect(pennysiaHtml).not.toContain("/favicon.svg");
+
+    const env = makeEnv();
+    const homeRes = await handleRequest(new Request("https://tokens.pennysia.com/"), env);
+    expect(homeRes.status).toBe(200);
+    const homeHtml = await homeRes.text();
+    expect(homeHtml).toContain("animation: vtDotWave 1850ms cubic-bezier(0.35, 0.65, 0.25, 1) forwards;");
+    expect(homeHtml).toContain("1500ms cubic-bezier(0.37, 0.65, 0.25, 1)");
+    expect(homeHtml).toContain('data-source="pennysia"');
+    expect(homeHtml).not.toContain('fav.src = "/favicon.svg"');
+
+    // 2. fetchJupiterChartWithVolume parses real closes, volume, and dirs
+    const jupVolSeries = await fetchJupiterChartWithVolume(SOL_MINT, "7d", {
+      bypassCache: true,
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            candles: [
+              { open: 140, close: 142, volume: 100000 },
+              { open: 142, close: 141, volume: 250000 },
+              { open: 141, close: 143, volume: 180000 },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )) as typeof fetch,
+    });
+    expect(jupVolSeries).toEqual({
+      closes: [142, 141, 143],
+      volumes: [100000, 250000, 180000],
+      dirs: [1, -1, 1],
+    });
+
+    const jupZeroVol = await fetchJupiterChartWithVolume(SOL_MINT, "7d", {
+      bypassCache: true,
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            candles: [
+              { open: 10, close: 11, volume: 0 },
+              { open: 11, close: 10.5, volume: 0 },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )) as typeof fetch,
+    });
+    expect(jupZeroVol?.volumes).toBeNull();
+
+    // 3. fetchCoinGeckoMarketChartVolume parses total_volumes strictly in-memory
+    const cgVol = await fetchCoinGeckoMarketChartVolume("solana", 7, {
+      bypassCache: true,
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            prices: [
+              [1000, 140],
+              [2000, 142],
+              [3000, 141],
+            ],
+            total_volumes: [
+              [1000, 1000000],
+              [2000, 1500000],
+              [3000, 1200000],
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )) as typeof fetch,
+    });
+    expect(cgVol?.rollingSubDay).toBe(true);
+    expect(cgVol?.volumes.length).toBe(3);
+    expect(cgVol?.dirs).toEqual([0, 1, -1]);
+
+    // 4. Token detail syncs hero price & chart pill, renders pulsing live dot & volume bars
+    const snap = buildRegistrySnapshot({
+      seed: getCuratedSeed(),
+      nowMs: 1_797_800_000_000,
+    });
+    const solTok = snap.tokens.find((t) => t.mint === SOL_MINT)!;
+    const syncedDetail = renderTokenDetailHtml({
+      token: {
+        ...solTok,
+        market: {
+          ...solTok.market,
+          priceUsd: 145.25,
+          change24hPct: 2.5,
+          sparkline7d: [140, 141, 142, 143],
+        },
+      },
+      volume7d: [120000, 240000, 180000, 310000],
+      volumeDir7d: [1, -1, 1, 1],
+      updatedAt: 1_797_800_000_000,
+      nonce: "volnonce1",
+    });
+    expect(syncedDetail).toContain('id="price-hero-display" class="price-hero tnum">$145.25</span>');
+    expect(syncedDetail).toContain('id="chart-pill-text"');
+    expect(syncedDetail).toContain(">$145.25</text>");
+    expect(syncedDetail).toContain('id="detail-dot-end-ring"');
+    expect(syncedDetail).toContain('id="detail-dot-end-halo"');
+    expect(syncedDetail).toContain('id="detail-dot-end-core"');
+    expect(syncedDetail).toContain("@keyframes liveDotRingPulse");
+    expect(syncedDetail).toContain("@keyframes liveDotCoreBlink");
+    expect(syncedDetail).toContain("applyLivePriceTick");
+    expect(syncedDetail).toContain('id="chart-vol-bars"');
+    expect(syncedDetail).toContain('data-vol-idx="0"');
+    expect(syncedDetail).not.toContain('id="chart-vol-floor" x1="8" y1="233" x2="636" y2="233" stroke="var(--chart-grid)" stroke-opacity="0.5" stroke-width="1" vector-effect="non-scaling-stroke" hidden');
+    expect(syncedDetail).toContain('<circle cx="9" cy="9" r="8.6"');
+    const detailNoScripts = syncedDetail.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(detailNoScripts).not.toMatch(/\sstyle\s*=/i);
+    expect(syncedDetail).not.toContain("innerHTML");
+    expect(syncedDetail).not.toMatch(/\.style\./);
+
+    // 5. Fails closed cleanly (hides volume floor & bars) when volume7d is absent
+    const noVolDetail = renderTokenDetailHtml({
+      token: {
+        ...solTok,
+        market: { ...solTok.market, priceUsd: 145.25, sparkline7d: [140, 141, 142] },
+      },
+      volume7d: null,
+      updatedAt: 1_797_800_000_000,
+      nonce: "volnonce2",
+    });
+    expect(noVolDetail).toContain('vector-effect="non-scaling-stroke" hidden/>');
+    expect(noVolDetail).not.toContain('data-vol-idx="0"');
   });
 });

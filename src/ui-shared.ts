@@ -455,6 +455,7 @@ export function renderStickyHeaderHtml(
 
 export const BRAND_ICON_SVGS: Record<string, string> = {
   all: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="3" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/></svg>`,
+  pennysia: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="8.6" fill="#FFFFFF" stroke="#DCE1EC" stroke-width="0.7"/><g transform="translate(3.3 2.55) scale(0.215)" fill="#18182B"><path d="M30.0055 44.4628C30.0055 50.514 25.1002 55.4195 19.0491 55.4195C12.9982 55.4195 8.09268 50.514 8.09268 44.4628V33.9448H12.4752V44.4628C12.4752 48.0935 15.4184 51.0369 19.0491 51.0369C22.6797 51.0369 25.6229 48.0935 25.6229 44.4628V33.5067H8.09268V29.1239H25.1848V33.5064H25.6229V16.4146H30.0055V44.4628ZM12.4755 11.5939V15.9764H12.4752V28.6857H8.09268V11.5939H8.09365V11.5927H40.9629C47.0137 11.5929 51.9192 16.4982 51.9192 22.5493C51.9192 28.6002 47.0137 33.5055 40.9629 33.5055H30.4436V29.1239H40.9619C44.5925 29.1239 47.5357 26.1809 47.5357 22.5503C47.5357 18.9196 44.5925 15.9764 40.9619 15.9764H12.9136V11.5939H12.4755Z"/><path d="M8.09268 7.86752C8.09268 6.65739 9.07383 5.67624 10.284 5.67624C11.4941 5.67624 12.4752 6.65739 12.4752 7.86752V28.6847H8.09268V7.86752Z"/><path d="M3.27212 15.9752C2.06175 15.9752 1.08084 14.9943 1.08084 13.7839C1.08084 12.5738 2.06175 11.5927 3.27212 11.5927H7.65468V15.9752H3.27212Z"/><path d="M25.623 6.77192C25.623 5.56179 26.6039 4.58064 27.8143 4.58064C29.0244 4.58064 30.0056 5.56179 30.0056 6.77192V11.1545H25.623V6.77192Z"/><path d="M3.71017 33.5054C2.50004 33.5054 1.51889 32.5245 1.51889 31.3141C1.51889 30.104 2.50004 29.1228 3.71017 29.1228H25.1848V33.5054H3.71017Z"/><path d="M34.3881 11.5927C35.5983 11.5927 36.5794 12.5738 36.5794 13.7839C36.5794 14.9943 35.5983 15.9752 34.3881 15.9752H12.9135V11.5927H34.3881Z"/><path d="M8.09268 7.20997C8.09268 5.99984 9.07383 5.01869 10.284 5.01869C11.4941 5.01869 12.4752 5.99984 12.4752 7.20997V28.6846H8.09268V7.20997Z"/><path d="M25.623 16.4135H30.0056V40.0792H25.623V16.4135Z"/></g></svg>`,
   "tokens.xyz": `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M4.2 5.2h8.6l1.3 1.8H5.5L4.2 5.2Z" fill="#9945FF"/><path d="M5.5 8.1h8.6l-1.3 1.8H4.2l1.3-1.8Z" fill="#6366F1"/><path d="M4.2 11h8.6l1.3 1.8H5.5L4.2 11Z" fill="#14F195"/></svg>`,
   backpack: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
   "backpack-securities": `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
@@ -650,9 +651,6 @@ export function renderBrandLogoHtml(
   size: 18 | 20 = 18,
 ): string {
   const sizeCls = size === 20 ? " is-20" : "";
-  if (id === "pennysia") {
-    return `<span class="brand-ico-wrap filter-ico-wrap${sizeCls}"><img class="brand-ico-img filter-logo" src="/favicon.svg" alt="" width="${size}" height="${size}" decoding="async" aria-hidden="true" /></span>`;
-  }
   const brandSvg = BRAND_ICON_SVGS[id];
   if (brandSvg) {
     return `<span class="brand-ico-wrap filter-ico-wrap${sizeCls}">${brandSvg}</span>`;
@@ -1928,7 +1926,7 @@ export const THEME_TOGGLE_CLIENT_JS = `
           const cell = w < 768 ? 12 : 14;
           const maxR = Math.hypot(Math.max(ox, w - ox), Math.max(oy, h - oy)) + cell;
           const ringW = Math.max(110, Math.min(180, maxR * 0.14));
-          const duration = 560;
+          const duration = 1650;
           const startTs = typeof performance !== "undefined" ? performance.now() : Date.now();
           let rafId = null;
           let done = false;
@@ -1956,7 +1954,7 @@ export const THEME_TOGGLE_CLIENT_JS = `
               ? nowTs
               : (typeof performance !== "undefined" ? performance.now() : Date.now());
             const t = Math.min(1, Math.max(0, (now - startTs) / duration));
-            const ease = 1 - Math.pow(1 - t, 2.2);
+            const ease = 1 - Math.pow(1 - t, 1.55);
             const rOuter = ease * (maxR + ringW);
             const rInner = Math.max(0, rOuter - ringW);
             const fade = 1 - Math.pow(t, 2.4);
@@ -2021,7 +2019,7 @@ export const THEME_TOGGLE_CLIENT_JS = `
               activeVt = null;
             }
             const maxR = Math.ceil(
-              Math.hypot(Math.max(ox, window.innerWidth - ox), Math.max(oy, window.innerHeight - oy)) + 230,
+              Math.hypot(Math.max(ox, window.innerWidth - ox), Math.max(oy, window.innerHeight - oy)) + 280,
             );
             waveDyn.textContent =
               ":root.is-theme-waving::view-transition-new(root){--vt-x:" +
@@ -2690,20 +2688,20 @@ export const SHARED_THEME_CSS = `
 
     :root.is-theme-waving::view-transition-new(root) {
       -webkit-mask-image:
-        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 210px), transparent calc(var(--vt-r) - 135px)),
+        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 260px), transparent calc(var(--vt-r) - 165px)),
         radial-gradient(circle, #000 4.6px, transparent 5.2px),
-        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 165px), rgba(0, 0, 0, 0.92) calc(var(--vt-r) - 65px), transparent var(--vt-r));
+        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 205px), rgba(0, 0, 0, 0.92) calc(var(--vt-r) - 85px), transparent var(--vt-r));
       mask-image:
-        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 210px), transparent calc(var(--vt-r) - 135px)),
+        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 260px), transparent calc(var(--vt-r) - 165px)),
         radial-gradient(circle, #000 4.6px, transparent 5.2px),
-        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 165px), rgba(0, 0, 0, 0.92) calc(var(--vt-r) - 65px), transparent var(--vt-r));
+        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 205px), rgba(0, 0, 0, 0.92) calc(var(--vt-r) - 85px), transparent var(--vt-r));
       -webkit-mask-size: 100% 100%, 14px 14px, 100% 100%;
       mask-size: 100% 100%, 14px 14px, 100% 100%;
       -webkit-mask-repeat: no-repeat, repeat, no-repeat;
       mask-repeat: no-repeat, repeat, no-repeat;
       -webkit-mask-composite: source-over, source-in;
       mask-composite: add, intersect;
-      animation: vtDotWave 820ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      animation: vtDotWave 1850ms cubic-bezier(0.35, 0.65, 0.25, 1) forwards;
     }
 
     @media (prefers-reduced-motion: reduce) {

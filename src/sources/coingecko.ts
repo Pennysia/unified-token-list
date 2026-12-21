@@ -104,6 +104,20 @@ interface ProfileCacheEntry {
 const inMemoryProfileCache = new Map<string, ProfileCacheEntry>();
 const inFlightProfileFetches = new Map<string, Promise<TokenProfileDetails | null>>();
 
+export interface CoinGeckoVolumeSeries {
+  readonly volumes: readonly number[];
+  readonly dirs: readonly (-1 | 0 | 1)[];
+  readonly rollingSubDay: boolean;
+}
+
+interface MarketVolumeCacheEntry {
+  fetchedAt: number;
+  series: CoinGeckoVolumeSeries | null;
+}
+
+const inMemoryMarketVolumeCache = new Map<string, MarketVolumeCacheEntry>();
+const inFlightMarketVolumeFetches = new Map<string, Promise<CoinGeckoVolumeSeries | null>>();
+
 export function clearCoinGeckoCache(): void {
   inMemoryCoinGeckoCache = null;
   inMemoryCoinListCache = null;
@@ -111,6 +125,8 @@ export function clearCoinGeckoCache(): void {
   inFlightFingerprint = null;
   inMemoryProfileCache.clear();
   inFlightProfileFetches.clear();
+  inMemoryMarketVolumeCache.clear();
+  inFlightMarketVolumeFetches.clear();
 }
 
 function stripHtmlToPlainText(raw: string): string | null {
@@ -266,6 +282,165 @@ export async function fetchCoinGeckoTokenProfile(
     }
   });
   inFlightProfileFetches.set(coingeckoId, promise);
+  return promise;
+}
+
+/**
+ * Fetches real CoinGecko `total_volumes` + directional price signs for a token
+ * detail chart fallback when Jupiter Datapi candles lack volume.
+ * Strictly cached in-memory only (<= 10 min TTL) — NEVER written to D1, KV, or disk.
+ * Fails closed silently to null on error or HTTP 429.
+ */
+export async function fetchCoinGeckoMarketChartVolume(
+  coingeckoId: string | null | undefined,
+  days: 7 | 30 | 365 = 7,
+  options: FetchCoinGeckoOptions = {},
+): Promise<CoinGeckoVolumeSeries | null> {
+  if (!coingeckoId || !isValidCoingeckoId(coingeckoId)) return null;
+
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const now = options.nowMs ?? Date.now();
+  const cacheKey = `${coingeckoId}:${days}`;
+
+  if (useCache) {
+    const cached = inMemoryMarketVolumeCache.get(cacheKey);
+    if (
+      cached &&
+      now - cached.fetchedAt >= 0 &&
+      now - cached.fetchedAt < COINGECKO_PROFILE_CACHE_TTL_MS
+    ) {
+      return cached.series;
+    }
+    const pending = inFlightMarketVolumeFetches.get(cacheKey);
+    if (pending) return pending;
+  }
+
+  const runFetch = async (): Promise<CoinGeckoVolumeSeries | null> => {
+    const { baseUrl, headers } = resolveCoinGeckoEndpoint(
+      options.apiKey,
+      options.plan,
+    );
+    const url = `${baseUrl}/coins/${encodeURIComponent(coingeckoId)}/market_chart?vs_currency=usd&days=${days}`;
+    const payload = await fetchJsonWithTimeout(url, {
+      headers,
+      timeoutMs: options.timeoutMs ?? 4_000,
+      fetchImpl: options.fetchImpl,
+    });
+
+    if (!isRecord(payload) || !Array.isArray(payload.total_volumes)) return null;
+
+    const rawVols: Array<[number, number]> = [];
+    for (const entry of payload.total_volumes) {
+      if (!Array.isArray(entry) || entry.length < 2) continue;
+      const ts = entry[0];
+      const vol = entry[1];
+      if (
+        typeof ts === "number" &&
+        Number.isFinite(ts) &&
+        typeof vol === "number" &&
+        Number.isFinite(vol) &&
+        vol > 0
+      ) {
+        rawVols.push([ts, vol]);
+      }
+    }
+    if (rawVols.length < 2) return null;
+
+    const rawPrices: Array<[number, number]> = [];
+    if (Array.isArray(payload.prices)) {
+      for (const entry of payload.prices) {
+        if (!Array.isArray(entry) || entry.length < 2) continue;
+        const ts = entry[0];
+        const pr = entry[1];
+        if (
+          typeof ts === "number" &&
+          Number.isFinite(ts) &&
+          typeof pr === "number" &&
+          Number.isFinite(pr) &&
+          pr > 0
+        ) {
+          rawPrices.push([ts, pr]);
+        }
+      }
+    }
+
+    const tStart = rawVols[0]![0];
+    const tEnd = rawVols[rawVols.length - 1]![0];
+    const tSpan = tEnd - tStart;
+    if (!(tSpan > 0)) return null;
+
+    const rollingSubDay = days < 90;
+    const targetBuckets = Math.min(COINGECKO_SPARKLINE_POINTS, rawVols.length);
+    const step = tSpan / targetBuckets;
+    const volSums = new Float64Array(targetBuckets);
+    const volCounts = new Uint32Array(targetBuckets);
+    for (const [ts, v] of rawVols) {
+      const idx = Math.min(targetBuckets - 1, Math.max(0, Math.floor((ts - tStart) / step)));
+      volSums[idx] = (volSums[idx] ?? 0) + v;
+      volCounts[idx] = (volCounts[idx] ?? 0) + 1;
+    }
+
+    const priceLast = new Float64Array(targetBuckets);
+    const priceHas = new Uint8Array(targetBuckets);
+    for (const [ts, p] of rawPrices) {
+      const idx = Math.min(targetBuckets - 1, Math.max(0, Math.floor((ts - tStart) / step)));
+      priceLast[idx] = p;
+      priceHas[idx] = 1;
+    }
+
+    const volumes: number[] = [];
+    const dirs: (-1 | 0 | 1)[] = [];
+    let prevPrice: number | null = null;
+    for (let i = 0; i < targetBuckets; i += 1) {
+      const cnt = volCounts[i] ?? 0;
+      const sum = volSums[i] ?? 0;
+      const v = cnt > 0 ? (rollingSubDay ? sum / cnt : sum) : 0;
+      volumes.push(v);
+      const curPrice = priceHas[i] ? priceLast[i]! : null;
+      const dir: -1 | 0 | 1 =
+        curPrice === null || prevPrice === null
+          ? 0
+          : curPrice > prevPrice
+            ? 1
+            : curPrice < prevPrice
+              ? -1
+              : 0;
+      dirs.push(dir);
+      if (curPrice !== null) prevPrice = curPrice;
+    }
+
+    const positiveCount = volumes.filter((v) => v > 0).length;
+    if (positiveCount < 2) return null;
+
+    const series: CoinGeckoVolumeSeries = { volumes, dirs, rollingSubDay };
+
+    if (useCache) {
+      for (const [key, entry] of inMemoryMarketVolumeCache) {
+        if (
+          now - entry.fetchedAt < 0 ||
+          now - entry.fetchedAt >= COINGECKO_PROFILE_CACHE_TTL_MS
+        ) {
+          inMemoryMarketVolumeCache.delete(key);
+        }
+      }
+      if (inMemoryMarketVolumeCache.size >= MAX_CACHED_PROFILES) {
+        const oldestKey = inMemoryMarketVolumeCache.keys().next().value;
+        if (oldestKey !== undefined) inMemoryMarketVolumeCache.delete(oldestKey);
+      }
+      inMemoryMarketVolumeCache.set(cacheKey, { fetchedAt: now, series });
+    }
+
+    return series;
+  };
+
+  if (!useCache) return runFetch();
+
+  const promise = runFetch().finally(() => {
+    if (inFlightMarketVolumeFetches.get(cacheKey) === promise) {
+      inFlightMarketVolumeFetches.delete(cacheKey);
+    }
+  });
+  inFlightMarketVolumeFetches.set(cacheKey, promise);
   return promise;
 }
 

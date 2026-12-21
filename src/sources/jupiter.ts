@@ -51,9 +51,20 @@ const JUPITER_LIVE_PRICE_MAX_MINTS = 150;
 const JUPITER_LIVE_PRICE_BATCH_SIZE = 50;
 const JUPITER_LIVE_PRICE_TIMEOUT_MS = 4_000;
 
+export interface JupiterChartSeries {
+  readonly closes: readonly number[];
+  readonly volumes: readonly number[] | null;
+  readonly dirs: readonly (-1 | 0 | 1)[] | null;
+}
+
 interface SparklineCacheEntry {
   fetchedAt: number;
   points: readonly number[] | null;
+}
+
+interface ChartSeriesCacheEntry {
+  fetchedAt: number;
+  series: JupiterChartSeries | null;
 }
 
 interface VerifiedCacheEntry {
@@ -78,6 +89,8 @@ interface LivePriceCacheEntry {
 }
 
 const jupiterSparklineCache = new Map<string, SparklineCacheEntry>();
+const jupiterChartSeriesCache = new Map<string, ChartSeriesCacheEntry>();
+const JUPITER_CHART_SERIES_MAX_CACHE = 240;
 const jupiterSearchCache = new Map<string, SearchCacheEntry>();
 const jupiterLivePriceCache = new Map<string, LivePriceCacheEntry>();
 const jupiterLivePriceInFlight = new Map<string, Promise<Map<string, JupiterLivePriceTick>>>();
@@ -85,6 +98,7 @@ let jupiterVerifiedCache: VerifiedCacheEntry | null = null;
 
 export function clearJupiterSparklineCache(): void {
   jupiterSparklineCache.clear();
+  jupiterChartSeriesCache.clear();
 }
 
 export function clearJupiterVerifiedCache(): void {
@@ -718,6 +732,120 @@ export async function fetchJupiterChartSeries(
   }
 
   return points;
+}
+
+/**
+ * Fetches real price closes + per-candle USD volume + directional bar sign
+ * from Jupiter Datapi (`datapi.jup.ag/v2/charts/:mint`).
+ * Consolidates cleanly to <= 168 buckets (summing real volume per bucket).
+ * Cached in-memory for 15 min; fails closed to null on error or < 2 closes.
+ */
+export async function fetchJupiterChartWithVolume(
+  mint: string,
+  range: "7d" | "1m" | "1y",
+  options: {
+    fetchImpl?: typeof fetch;
+    nowMs?: number;
+    timeoutMs?: number;
+    bypassCache?: boolean;
+  } = {},
+): Promise<JupiterChartSeries | null> {
+  if (!isValidSolanaMint(mint)) return null;
+  const now = options.nowMs ?? Date.now();
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const cacheKey = `${mint}:vol:${range}`;
+
+  if (useCache) {
+    const cached = jupiterChartSeriesCache.get(cacheKey);
+    if (
+      cached &&
+      now - cached.fetchedAt >= 0 &&
+      now - cached.fetchedAt < JUPITER_SPARKLINE_CACHE_TTL_MS
+    ) {
+      return cached.series;
+    }
+  }
+
+  const interval = range === "7d" ? "1_HOUR" : range === "1m" ? "4_HOUR" : "1_DAY";
+  const candles = range === "7d" ? 168 : range === "1m" ? 180 : 365;
+  const url = `${JUPITER_DATAPI_CHARTS_BASE_URL}/${encodeURIComponent(mint)}?interval=${interval}&to=${Math.trunc(now)}&candles=${candles}&type=price`;
+  const payload = await fetchJsonWithTimeout(url, {
+    headers: { accept: "application/json" },
+    timeoutMs: options.timeoutMs ?? (range === "7d" ? JUPITER_SPARKLINE_TIMEOUT_MS : 3_000),
+    fetchImpl: options.fetchImpl,
+  });
+
+  let series: JupiterChartSeries | null = null;
+  if (isRecord(payload) && Array.isArray(payload.candles)) {
+    const valid: Array<{ open: number | null; close: number; volume: number }> = [];
+    for (const item of payload.candles) {
+      if (!isRecord(item)) continue;
+      const close = positiveNumberOrNull(item.close);
+      if (close === null) continue;
+      const open = positiveNumberOrNull(item.open);
+      const volume = nonNegativeNumberOrNull(item.volume) ?? 0;
+      valid.push({ open, close, volume });
+    }
+
+    if (valid.length >= 2) {
+      const closes: number[] = [];
+      const volumes: number[] = [];
+      const dirs: (-1 | 0 | 1)[] = [];
+      let hasPositiveVol = false;
+
+      if (valid.length <= JUPITER_SPARKLINE_POINTS) {
+        let prevClose: number | null = null;
+        for (const c of valid) {
+          closes.push(c.close);
+          volumes.push(c.volume);
+          if (c.volume > 0) hasPositiveVol = true;
+          const ref = c.open ?? prevClose;
+          const dir: -1 | 0 | 1 =
+            ref === null ? 0 : c.close > ref ? 1 : c.close < ref ? -1 : 0;
+          dirs.push(dir);
+          prevClose = c.close;
+        }
+      } else {
+        const bucketCount = JUPITER_SPARKLINE_POINTS;
+        const n = valid.length;
+        let prevClose: number | null = null;
+        for (let b = 0; b < bucketCount; b += 1) {
+          const start = Math.floor((b * n) / bucketCount);
+          const end = Math.max(start + 1, Math.floor(((b + 1) * n) / bucketCount));
+          let volSum = 0;
+          for (let j = start; j < end && j < n; j += 1) {
+            volSum += valid[j]!.volume;
+          }
+          const first = valid[start]!;
+          const last = valid[Math.min(end - 1, n - 1)]!;
+          closes.push(last.close);
+          volumes.push(volSum);
+          if (volSum > 0) hasPositiveVol = true;
+          const ref = first.open ?? prevClose;
+          const dir: -1 | 0 | 1 =
+            ref === null ? 0 : last.close > ref ? 1 : last.close < ref ? -1 : 0;
+          dirs.push(dir);
+          prevClose = last.close;
+        }
+      }
+
+      series = {
+        closes,
+        volumes: hasPositiveVol ? volumes : null,
+        dirs: hasPositiveVol ? dirs : null,
+      };
+    }
+  }
+
+  if (useCache) {
+    if (jupiterChartSeriesCache.size >= JUPITER_CHART_SERIES_MAX_CACHE) {
+      const oldestKey = jupiterChartSeriesCache.keys().next().value;
+      if (oldestKey !== undefined) jupiterChartSeriesCache.delete(oldestKey);
+    }
+    jupiterChartSeriesCache.set(cacheKey, { fetchedAt: now, series });
+  }
+
+  return series;
 }
 
 /**

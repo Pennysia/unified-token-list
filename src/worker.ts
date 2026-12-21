@@ -24,12 +24,14 @@ import {
   toPrivateApiSnapshot,
   upsertKvOverride,
 } from "./registry.js";
-import { fetchCoinGeckoTokenProfile } from "./sources/coingecko.js";
+import {
+  fetchCoinGeckoMarketChartVolume,
+  fetchCoinGeckoTokenProfile,
+} from "./sources/coingecko.js";
 import { fetchSolanaTokenPools } from "./sources/geckoterminal.js";
 import {
-  fetchJupiterChartSeries,
+  fetchJupiterChartWithVolume,
   fetchJupiterLivePrices,
-  fetchJupiterSparkline,
   fetchJupiterTokensByMints,
 } from "./sources/jupiter.js";
 import { inspectSolanaMintsOnChain } from "./sources/solana-rpc.js";
@@ -442,9 +444,9 @@ export async function handleRequest(
     const [
       pools,
       profile,
-      onDemandSpark,
-      spark1m,
-      spark1y,
+      jupChart7d,
+      jupChart1m,
+      jupChart1y,
       onDemandJupMap,
       onDemandRpcMap,
     ] = await Promise.all([
@@ -460,19 +462,17 @@ export async function handleRequest(
         nowMs: registryOptions.nowMs,
         bypassCache: registryOptions.bypassCache,
       }),
-      needsSparkline
-        ? fetchJupiterSparkline(token.mint, {
-            fetchImpl: registryOptions.fetchImpl,
-            nowMs: registryOptions.nowMs,
-            bypassCache: registryOptions.bypassCache,
-          })
-        : Promise.resolve(null),
-      fetchJupiterChartSeries(token.mint, "1m", {
+      fetchJupiterChartWithVolume(token.mint, "7d", {
         fetchImpl: registryOptions.fetchImpl,
         nowMs: registryOptions.nowMs,
         bypassCache: registryOptions.bypassCache,
       }),
-      fetchJupiterChartSeries(token.mint, "1y", {
+      fetchJupiterChartWithVolume(token.mint, "1m", {
+        fetchImpl: registryOptions.fetchImpl,
+        nowMs: registryOptions.nowMs,
+        bypassCache: registryOptions.bypassCache,
+      }),
+      fetchJupiterChartWithVolume(token.mint, "1y", {
         fetchImpl: registryOptions.fetchImpl,
         nowMs: registryOptions.nowMs,
         bypassCache: registryOptions.bypassCache,
@@ -491,6 +491,26 @@ export async function handleRequest(
           })
         : Promise.resolve(new Map()),
     ]);
+
+    const onDemandSpark = jupChart7d?.closes ?? null;
+    const spark1m = jupChart1m?.closes ?? null;
+    const spark1y = jupChart1y?.closes ?? null;
+
+    // Fallback to CoinGecko total_volumes ONLY when Jupiter Datapi has no volume for this mint
+    const cgVolFallback =
+      (!jupChart7d?.volumes || jupChart7d.volumes.length < 2) && token.coingeckoId
+        ? await fetchCoinGeckoMarketChartVolume(token.coingeckoId, 7, {
+            apiKey: env.COINGECKO_API_KEY,
+            plan: env.COINGECKO_PLAN,
+            fetchImpl: registryOptions.fetchImpl,
+            nowMs: registryOptions.nowMs,
+            bypassCache: registryOptions.bypassCache,
+          })
+        : null;
+
+    const volume7d = jupChart7d?.volumes ?? cgVolFallback?.volumes ?? null;
+    const volumeDir7d = jupChart7d?.dirs ?? cgVolFallback?.dirs ?? null;
+    const volumeRolling7d = !jupChart7d?.volumes && Boolean(cgVolFallback?.rollingSubDay);
 
     const onDemandJup = onDemandJupMap.get(token.mint) ?? null;
     const onDemandRpc = onDemandRpcMap.get(token.mint) ?? null;
@@ -664,6 +684,13 @@ export async function handleRequest(
       profile,
       sparkline1m: spark1m,
       sparkline1y: spark1y,
+      volume7d,
+      volumeDir7d,
+      volumeRolling7d,
+      volume1m: jupChart1m?.volumes ?? null,
+      volumeDir1m: jupChart1m?.dirs ?? null,
+      volume1y: jupChart1y?.volumes ?? null,
+      volumeDir1y: jupChart1y?.dirs ?? null,
       updatedAt: snapshot.updatedAt,
       nonce,
       tickToken,

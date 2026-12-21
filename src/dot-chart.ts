@@ -155,6 +155,7 @@ export function renderDotMatrixPathsMarkup(
   color: string,
   scale: number = DOT_SCALE,
   idPrefix?: string,
+  options?: { readonly omitEndDot?: boolean },
 ): string {
   const parts: string[] = [];
   for (let i = 0; i < DOT_LEVELS; i += 1) {
@@ -168,15 +169,17 @@ export function renderDotMatrixPathsMarkup(
       );
     }
   }
-  const haloW = Math.round(13 * scale * 100) / 100;
-  const coreW = Math.round(6.5 * scale * 100) / 100;
-  const haloId = idPrefix ? ` id="${idPrefix}-end-halo"` : "";
-  const coreId = idPrefix ? ` id="${idPrefix}-end-core"` : "";
-  parts.push(
-    `<path${haloId} d="M${field.end.x} ${field.end.y}h0" fill="none" stroke="${color}" stroke-width="${haloW}" stroke-opacity="0.22" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`,
-  );
-  parts.push(
-    `<path${coreId} d="M${field.end.x} ${field.end.y}h0" fill="none" stroke="${color}" stroke-width="${coreW}" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`,
-  );
+  if (!options?.omitEndDot) {
+    const haloW = Math.round(13 * scale * 100) / 100;
+    const coreW = Math.round(6.5 * scale * 100) / 100;
+    const haloId = idPrefix ? ` id="${idPrefix}-end-halo"` : "";
+    const coreId = idPrefix ? ` id="${idPrefix}-end-core"` : "";
+    parts.push(
+      `<path${haloId} d="M${field.end.x} ${field.end.y}h0" fill="none" stroke="${color}" stroke-width="${haloW}" stroke-opacity="0.22" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`,
+    );
+    parts.push(
+      `<path${coreId} d="M${field.end.x} ${field.end.y}h0" fill="none" stroke="${color}" stroke-width="${coreW}" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`,
+    );
+  }
   return parts.join("");
 }
