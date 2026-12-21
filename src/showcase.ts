@@ -128,6 +128,8 @@ const LIQUIDITY_ICON_SVG = `<svg class="tc-ico" width="13" height="13" viewBox="
 const HOLDERS_ICON_SVG = `<svg class="tc-ico" width="14" height="13" viewBox="0 0 26 24" aria-hidden="true"><circle cx="17.5" cy="8" r="3.4" fill="currentColor" opacity="0.6"/><path d="M11.6 20.5a6 6 0 0 1 12 0z" fill="currentColor" opacity="0.6"/><circle cx="9.5" cy="7.5" r="4" fill="currentColor"/><path d="M2 21a7.5 7.5 0 0 1 15 0z" fill="currentColor"/></svg>`;
 const SORT_TRIANGLES_SVG = `<svg class="sort-triangles" width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><path class="sort-tri sort-tri-up" d="M4 1L7.2 4.6H0.8L4 1Z"/><path class="sort-tri sort-tri-down" d="M4 11L0.8 7.4H7.2L4 11Z"/></svg>`;
 const INFO_ICON_SVG = `<svg class="hero-info-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.35"/><path d="M8 7.2v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.85" fill="currentColor"/></svg>`;
+const CHEVRON_LEFT_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const CHEVRON_RIGHT_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 /**
  * Generates a mathematically projected 3D Pennysia LED dot-matrix upper-hemisphere
@@ -986,13 +988,49 @@ ${SHARED_THEME_CSS}
       }
     }
 
-    /* Registry Stats Hero Strip — centered along the globe's horizontal diameter */
+    /* Registry Stats Hero Strip — centered single row, horizontally scrollable on mobile with overflow arrows */
+    .hero-stats-shell {
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero-scroll-btn {
+      position: absolute;
+      top: 64%;
+      transform: translateY(-50%);
+      z-index: 4;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: 9999px;
+      border: 1px solid var(--border-medium);
+      background: color-mix(in srgb, var(--card) 86%, transparent);
+      color: var(--text-high);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: var(--shadow-1);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+    }
+
+    .hero-scroll-btn:hover {
+      background: var(--card);
+      color: var(--text-extra-high);
+    }
+
+    .hero-scroll-btn.is-left { left: 2px; }
+    .hero-scroll-btn.is-right { right: 2px; }
+
     .hero-stats {
       position: relative;
       z-index: 1;
       margin: 0 auto;
       padding: 130px 0 54px;
       display: flex;
+      flex-wrap: nowrap;
       align-items: center;
       justify-content: center;
       gap: 0;
@@ -1878,16 +1916,38 @@ ${SHARED_THEME_CSS}
       .highlights { grid-template-columns: 1fr; }
       .hero-globe-wrap { inset: 0 -14px -16px; }
       .hero-globe-svg { height: 220px; }
-      .hero-stats { padding: 76px 0 38px; }
-      .hero-stat { padding: 6px 16px; }
+      .hero-stats {
+        width: fit-content;
+        max-width: 100%;
+        padding: 76px 12px 38px;
+        justify-content: flex-start;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scroll-behavior: smooth;
+      }
+      .hero-stats-shell.can-scroll-left .hero-stats {
+        padding-left: 34px;
+      }
+      .hero-stats-shell.can-scroll-right .hero-stats {
+        padding-right: 34px;
+      }
+      .hero-stat {
+        flex: 0 0 auto;
+        padding: 6px 20px;
+        white-space: nowrap;
+      }
+      .hero-stat + .hero-stat::before { height: 24px; }
       .hero-stat-val { font-size: 26px; }
+      .hero-scroll-btn { top: 61%; }
+      .hero-tooltip {
+        top: auto;
+        bottom: calc(100% + 10px);
+        transform: translateX(-50%) translateY(4px);
+      }
     }
 
     @media (max-width: 600px) {
       .col-rank { display: none; }
-      .hero-stats { flex-wrap: wrap; gap: 12px 16px; }
-      .hero-stat { padding: 4px 10px; }
-      .hero-stat + .hero-stat::before { display: none; }
     }
 
     @media (max-width: 560px) {
@@ -1926,37 +1986,41 @@ ${SHARED_THEME_CSS}
       <div class="hero-globe-wrap" aria-hidden="true">
         ${HERO_HALF_GLOBE_SVG}
       </div>
-      <div class="hero-stats">
-        <div class="hero-stat">
-          <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}+</div>
-          <div class="hero-stat-label">
-            <span>Verified Tokens</span>
-            <span class="hero-info" tabindex="0" aria-label="${escapeHtml(verifiedSub)}">
-              ${INFO_ICON_SVG}
-              <span class="hero-tooltip" role="tooltip">${escapeHtml(verifiedSub)}</span>
-            </span>
+      <div class="hero-stats-shell" id="hero-stats-shell">
+        <button type="button" class="hero-scroll-btn is-left" id="hero-stats-prev" hidden aria-label="Scroll stats left">${CHEVRON_LEFT_SVG}</button>
+        <div class="hero-stats" id="hero-stats">
+          <div class="hero-stat">
+            <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}+</div>
+            <div class="hero-stat-label">
+              <span>Verified Tokens</span>
+              <span class="hero-info" tabindex="0" aria-label="${escapeHtml(verifiedSub)}">
+                ${INFO_ICON_SVG}
+                <span class="hero-tooltip" role="tooltip">${escapeHtml(verifiedSub)}</span>
+              </span>
+            </div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-val tnum">${escapeHtml(liquidityValue)}</div>
+            <div class="hero-stat-label">
+              <span>Tracked Liquidity</span>
+              <span class="hero-info" tabindex="0" aria-label="${escapeHtml(liquiditySub)}">
+                ${INFO_ICON_SVG}
+                <span class="hero-tooltip" role="tooltip">${escapeHtml(liquiditySub)}</span>
+              </span>
+            </div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}+</div>
+            <div class="hero-stat-label">
+              <span>Trusted Sources</span>
+              <span class="hero-info" tabindex="0" aria-label="${escapeHtml(sourceSummary)}">
+                ${INFO_ICON_SVG}
+                <span class="hero-tooltip" role="tooltip">${escapeHtml(sourceSummary)}</span>
+              </span>
+            </div>
           </div>
         </div>
-        <div class="hero-stat">
-          <div class="hero-stat-val tnum">${escapeHtml(liquidityValue)}</div>
-          <div class="hero-stat-label">
-            <span>Tracked Liquidity</span>
-            <span class="hero-info" tabindex="0" aria-label="${escapeHtml(liquiditySub)}">
-              ${INFO_ICON_SVG}
-              <span class="hero-tooltip" role="tooltip">${escapeHtml(liquiditySub)}</span>
-            </span>
-          </div>
-        </div>
-        <div class="hero-stat">
-          <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}+</div>
-          <div class="hero-stat-label">
-            <span>Trusted Sources</span>
-            <span class="hero-info" tabindex="0" aria-label="${escapeHtml(sourceSummary)}">
-              ${INFO_ICON_SVG}
-              <span class="hero-tooltip" role="tooltip">${escapeHtml(sourceSummary)}</span>
-            </span>
-          </div>
-        </div>
+        <button type="button" class="hero-scroll-btn is-right" id="hero-stats-next" hidden aria-label="Scroll stats right">${CHEVRON_RIGHT_SVG}</button>
       </div>
 
       <div class="highlights" aria-label="Market highlights">
@@ -2852,6 +2916,36 @@ ${rowsHtml}
           const href = row.getAttribute("data-href");
           if (href) window.location.assign(href);
         });
+      }
+
+      // Mobile horizontal scroll arrows for single-row hero stats when overflowing
+      const heroStatsShell = document.getElementById("hero-stats-shell");
+      const heroStatsEl = document.getElementById("hero-stats");
+      const heroStatsPrev = document.getElementById("hero-stats-prev");
+      const heroStatsNext = document.getElementById("hero-stats-next");
+
+      function syncHeroStatsArrows() {
+        if (!heroStatsShell || !heroStatsEl || !heroStatsPrev || !heroStatsNext) return;
+        const maxScroll = heroStatsEl.scrollWidth - heroStatsEl.clientWidth;
+        const hasOverflow = maxScroll > 4;
+        const canLeft = hasOverflow && heroStatsEl.scrollLeft > 4;
+        const canRight = hasOverflow && heroStatsEl.scrollLeft < maxScroll - 4;
+        heroStatsPrev.hidden = !canLeft;
+        heroStatsNext.hidden = !canRight;
+        heroStatsShell.classList.toggle("can-scroll-left", canLeft);
+        heroStatsShell.classList.toggle("can-scroll-right", canRight);
+      }
+
+      if (heroStatsEl && heroStatsPrev && heroStatsNext) {
+        heroStatsEl.addEventListener("scroll", syncHeroStatsArrows, { passive: true });
+        heroStatsPrev.addEventListener("click", () => {
+          heroStatsEl.scrollBy({ left: -170, behavior: "smooth" });
+        });
+        heroStatsNext.addEventListener("click", () => {
+          heroStatsEl.scrollBy({ left: 170, behavior: "smooth" });
+        });
+        window.addEventListener("resize", syncHeroStatsArrows);
+        syncHeroStatsArrows();
       }
 
       const initialAvatars = document.querySelectorAll("[data-avatar] img");
