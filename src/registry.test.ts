@@ -5234,5 +5234,18 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(notFoundHtml).toContain("function runDotThemeWave(");
     expect(notFoundHtml).toContain(".theme-dot-canvas");
     expect(notFoundHtml).not.toMatch(/\.style\./);
+
+    // Search modal right column and results pane match the root canvas background (--bg)
+    const homeRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/"),
+      env,
+    );
+    const homeHtml = await homeRes.text();
+    const browseMainRule = /\.sp-browse-main\s*\{[^}]*\}/.exec(homeHtml);
+    const resultsRule = /\.sp-results\s*\{[^}]*\}/.exec(homeHtml);
+    expect(browseMainRule).not.toBeNull();
+    expect(browseMainRule![0]).toContain("background: var(--bg);");
+    expect(resultsRule).not.toBeNull();
+    expect(resultsRule![0]).toContain("background: var(--bg);");
   });
 });

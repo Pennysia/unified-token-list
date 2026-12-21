@@ -3005,6 +3005,7 @@ export const SHARED_THEME_CSS = `
       flex: 1 1 auto;
       min-width: 0;
       min-height: 0;
+      background: var(--bg);
       overflow-y: auto;
       overscroll-behavior: contain;
       scrollbar-width: none;
@@ -3457,6 +3458,7 @@ export const SHARED_THEME_CSS = `
       min-height: 0;
       display: flex;
       flex-direction: column;
+      background: var(--bg);
       overflow: hidden;
     }
 
