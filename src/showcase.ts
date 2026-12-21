@@ -482,7 +482,8 @@ ${renderHtmlTagOpen(input.theme)}
 ${SHARED_THEME_CSS}
     /* Registry Stats Hero Strip — centered 3-stat band with short vertical dividers */
     .hero-stats {
-      margin: 32px auto;
+      margin: 0 auto;
+      padding: 44px 0 40px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -544,9 +545,9 @@ ${SHARED_THEME_CSS}
 
     .hero-tooltip {
       position: absolute;
-      bottom: calc(100% + 9px);
+      top: calc(100% + 9px);
       left: 50%;
-      transform: translateX(-50%) translateY(4px);
+      transform: translateX(-50%) translateY(-4px);
       width: max-content;
       max-width: 240px;
       padding: 7px 10px;
@@ -588,7 +589,7 @@ ${SHARED_THEME_CSS}
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 14px;
-      margin: 0 0 36px;
+      margin: 0 0 52px;
     }
 
     .hl-shell {
@@ -1347,8 +1348,8 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 680px) {
-      .highlights { grid-template-columns: 1fr; }
-      .hero-stats { margin: 22px auto; }
+      .highlights { grid-template-columns: 1fr; margin: 0 0 34px; }
+      .hero-stats { padding: 28px 0 26px; }
       .hero-stat { padding: 6px 16px; }
       .hero-stat-val { font-size: 26px; }
     }
@@ -1394,6 +1395,7 @@ ${SHARED_THEME_CSS}
   <div class="page-shell">
     <section class="hero-stats" aria-label="Registry overview statistics">
       <div class="hero-stat">
+        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}</div>
         <div class="hero-stat-label">
           <span>Verified Tokens</span>
           <span class="hero-info" tabindex="0" aria-label="${escapeHtml(verifiedSub)}">
@@ -1401,9 +1403,9 @@ ${SHARED_THEME_CSS}
             <span class="hero-tooltip" role="tooltip">${escapeHtml(verifiedSub)}</span>
           </span>
         </div>
-        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}</div>
       </div>
       <div class="hero-stat">
+        <div class="hero-stat-val tnum">${escapeHtml(liquidityValue)}</div>
         <div class="hero-stat-label">
           <span>Tracked Liquidity</span>
           <span class="hero-info" tabindex="0" aria-label="${escapeHtml(liquiditySub)}">
@@ -1411,9 +1413,9 @@ ${SHARED_THEME_CSS}
             <span class="hero-tooltip" role="tooltip">${escapeHtml(liquiditySub)}</span>
           </span>
         </div>
-        <div class="hero-stat-val tnum">${escapeHtml(liquidityValue)}</div>
       </div>
       <div class="hero-stat">
+        <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}</div>
         <div class="hero-stat-label">
           <span>Trusted Sources</span>
           <span class="hero-info" tabindex="0" aria-label="${escapeHtml(sourceSummary)}">
@@ -1421,7 +1423,6 @@ ${SHARED_THEME_CSS}
             <span class="hero-tooltip" role="tooltip">${escapeHtml(sourceSummary)}</span>
           </span>
         </div>
-        <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}</div>
       </div>
     </section>
 
