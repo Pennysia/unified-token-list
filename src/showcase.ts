@@ -812,7 +812,6 @@ ${SHARED_THEME_CSS}
 
     .hero-stage {
       position: relative;
-      isolation: isolate;
       margin: 0 auto 52px;
       padding-top: 6px;
     }
@@ -824,6 +823,8 @@ ${SHARED_THEME_CSS}
       align-items: flex-start;
       justify-content: center;
       overflow: hidden;
+      isolation: isolate;
+      contain: layout paint;
       pointer-events: none;
       z-index: 0;
     }
@@ -959,8 +960,8 @@ ${SHARED_THEME_CSS}
     }
 
     @keyframes globeAuroraBreathe {
-      0% { opacity: calc(var(--globe-aurora-opacity) * 0.72); transform: translateY(3px); }
-      100% { opacity: calc(var(--globe-aurora-opacity) * 1.18); transform: translateY(-4px); }
+      0% { opacity: calc(var(--globe-aurora-opacity) * 0.72); }
+      100% { opacity: calc(var(--globe-aurora-opacity) * 1.18); }
     }
 
     @keyframes globeAuraBreathe {
@@ -1018,7 +1019,7 @@ ${SHARED_THEME_CSS}
     /* Registry Stats Hero Strip — centered single row, fluidly scaled on mobile to fit without overflow */
     .hero-stats {
       position: relative;
-      z-index: 1;
+      z-index: 2;
       margin: 0 auto;
       padding: 130px 0 54px;
       display: flex;
@@ -1026,6 +1027,8 @@ ${SHARED_THEME_CSS}
       align-items: center;
       justify-content: center;
       gap: 0;
+      transform: translateZ(0);
+      backface-visibility: hidden;
     }
 
     .hero-stats::before {
@@ -1037,14 +1040,11 @@ ${SHARED_THEME_CSS}
       height: 136px;
       transform: translate(-50%, -50%);
       background: radial-gradient(
-        ellipse 54% 56% at 50% 50%,
-        color-mix(in srgb, var(--bg) 18%, transparent) 0%,
+        ellipse 52% 54% at 50% 50%,
+        color-mix(in srgb, var(--bg) 48%, transparent) 0%,
+        color-mix(in srgb, var(--bg) 20%, transparent) 55%,
         transparent 100%
       );
-      backdrop-filter: blur(6px);
-      -webkit-backdrop-filter: blur(6px);
-      -webkit-mask-image: radial-gradient(ellipse 52% 54% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.5) 58%, transparent 100%);
-      mask-image: radial-gradient(ellipse 52% 54% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.5) 58%, transparent 100%);
       pointer-events: none;
       z-index: 0;
     }
@@ -1147,7 +1147,7 @@ ${SHARED_THEME_CSS}
     /* 4 Institutional Jewel Hero Cards (HeroPromoShell.module.css + TokenCard.module.css) */
     .highlights {
       position: relative;
-      z-index: 1;
+      z-index: 2;
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
@@ -1226,8 +1226,6 @@ ${SHARED_THEME_CSS}
       color: var(--text-extra-high);
       text-decoration: none;
       overflow: hidden;
-      container-type: inline-size;
-      container-name: tcard;
       transition: box-shadow 180ms ease;
     }
 
@@ -1417,14 +1415,6 @@ ${SHARED_THEME_CSS}
       width: 1px;
       height: 11px;
       background: var(--border-medium);
-    }
-
-    @container tcard (max-width: 245px) {
-      .tc-meta {
-        gap: 4px;
-        font-size: 11.5px;
-        letter-spacing: -0.01em;
-      }
     }
 
     /* Category Bar — single unified row with scrollable tabs + right-aligned category token count */
@@ -1889,6 +1879,7 @@ ${SHARED_THEME_CSS}
         flex-wrap: nowrap;
         gap: 12px;
         overflow-x: auto;
+        overscroll-behavior-x: contain;
         scroll-snap-type: x mandatory;
         scroll-padding-left: 16px;
         -webkit-overflow-scrolling: touch;
@@ -1898,6 +1889,8 @@ ${SHARED_THEME_CSS}
       .hl-shell {
         flex: 0 0 min(82vw, 310px);
         scroll-snap-align: start;
+        transform: translateZ(0);
+        backface-visibility: hidden;
       }
       .hero-globe-wrap { inset: 0 -16px -16px; }
       .hero-globe-svg {
@@ -2506,8 +2499,9 @@ ${rowsHtml}
             t.setAttribute("aria-pressed", isAct ? "true" : "false");
           }
           updateCatPill(tab, true);
-          if (typeof tab.scrollIntoView === "function") {
-            tab.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+          if (catTabsWrap) {
+            const targetLeft = tab.offsetLeft - (catTabsWrap.clientWidth - tab.offsetWidth) / 2;
+            catTabsWrap.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
           }
           syncUrlState();
           recompute(true);
