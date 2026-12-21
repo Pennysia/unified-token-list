@@ -288,7 +288,7 @@ function buildHighlightCardHtml(options: {
   const sparkMarkup =
     sparkPoints && sparkPoints.length >= 2
       ? renderMiniSparklineSvg(sparkPoints, {
-          width: 250,
+          width: 425,
           height: 88,
           tone: sparkTone,
           className: "tc-spark",
@@ -2071,7 +2071,85 @@ ${rowsHtml}
         }
       }
 
-      // 1) Hero Token Cards chart scrubbing
+      // 1) Hero Token Cards responsive dot frequency (matching apps/web ResponsiveDotSpark) + chart scrubbing
+      const CARD_PITCH_X = 5.0;
+      const CARD_ROWS = 22;
+      const CARD_SCALE = 0.63;
+
+      function rebuildCardSparkSvg(svg, points, color, cols, rows, scale) {
+        const smooth = points.map((_, i) => {
+          const s = Math.max(0, i - 1);
+          const e = Math.min(points.length, i + 2);
+          let sum = 0;
+          for (let j = s; j < e; j += 1) sum += points[j];
+          return sum / (e - s);
+        });
+        let lo = smooth[0];
+        let hi = smooth[0];
+        for (const v of smooth) {
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+        const span = hi - lo || 1;
+        const nLevels = 8;
+        const levels = new Array(nLevels).fill("");
+        const pitchY = 100 / rows;
+        let endX = 0;
+        let endY = 0;
+        for (let c = 0; c < cols; c += 1) {
+          const x = Math.round((((c + 0.5) / cols) * 300) * 10) / 10;
+          const pos = (c / (cols - 1)) * (smooth.length - 1);
+          const idx = Math.floor(pos);
+          const a = smooth[idx];
+          const b = smooth[Math.min(idx + 1, smooth.length - 1)];
+          const val = a + (b - a) * (pos - idx);
+          const lineY = 10 + (1 - (val - lo) / span) * 62;
+          const first = Math.max(0, Math.min(rows - 1, Math.ceil((lineY - pitchY / 2) / pitchY - 0.5)));
+          for (let r = first; r < rows; r += 1) {
+            const y = Math.round(((r + 0.5) * pitchY) * 10) / 10;
+            const depth = (r - first - 1) / Math.max(1, rows - 2 - first);
+            const lvl = r === first ? 0 : 1 + Math.min(nLevels - 2, Math.floor(depth * (nLevels - 1)));
+            levels[lvl] += "M" + x + " " + y + "h0";
+          }
+          if (c === cols - 1) {
+            endX = x;
+            endY = Math.round(((first + 0.5) * pitchY) * 10) / 10;
+          }
+        }
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < nLevels; i += 1) {
+          if (!levels[i]) continue;
+          const p = document.createElementNS(SVG_NS, "path");
+          p.setAttribute("d", levels[i]);
+          p.setAttribute("fill", "none");
+          p.setAttribute("stroke", color);
+          p.setAttribute("stroke-width", String(Math.round((4.4 - (3 * i) / (nLevels - 1)) * scale * 100) / 100));
+          const op = i === 0 ? 1 : Math.round((0.34 - (0.29 * (i - 1)) / (nLevels - 2)) * 100) / 100;
+          p.setAttribute("stroke-opacity", String(op));
+          p.setAttribute("stroke-linecap", "round");
+          p.setAttribute("vector-effect", "non-scaling-stroke");
+          frag.appendChild(p);
+        }
+        const halo = document.createElementNS(SVG_NS, "path");
+        halo.setAttribute("d", "M" + endX + " " + endY + "h0");
+        halo.setAttribute("fill", "none");
+        halo.setAttribute("stroke", color);
+        halo.setAttribute("stroke-width", String(Math.round(13 * scale * 100) / 100));
+        halo.setAttribute("stroke-opacity", "0.22");
+        halo.setAttribute("stroke-linecap", "round");
+        halo.setAttribute("vector-effect", "non-scaling-stroke");
+        frag.appendChild(halo);
+        const core = document.createElementNS(SVG_NS, "path");
+        core.setAttribute("d", "M" + endX + " " + endY + "h0");
+        core.setAttribute("fill", "none");
+        core.setAttribute("stroke", color);
+        core.setAttribute("stroke-width", String(Math.round(6.5 * scale * 100) / 100));
+        core.setAttribute("stroke-linecap", "round");
+        core.setAttribute("vector-effect", "non-scaling-stroke");
+        frag.appendChild(core);
+        svg.replaceChildren(frag);
+      }
+
       const heroCards = Array.from(document.querySelectorAll(".tc-card[data-mint]"));
       for (const card of heroCards) {
         const mint = card.getAttribute("data-mint");
@@ -2087,13 +2165,31 @@ ${rowsHtml}
         const origChange = changeEl ? changeEl.textContent || "" : "";
         const origChangeCls = changeEl ? changeEl.className : "";
         const baseColor = fmtPct(token.c24).tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
+        let liveCols = 84;
+
+        const syncCardDots = (w) => {
+          if (!w || w <= 0) return;
+          const nextCols = Math.max(24, Math.round(w / CARD_PITCH_X));
+          if (Math.abs(nextCols - liveCols) < 2) return;
+          liveCols = nextCols;
+          rebuildCardSparkSvg(svg, token.sp, baseColor, liveCols, CARD_ROWS, CARD_SCALE);
+        };
+        const initRect = svg.getBoundingClientRect();
+        if (initRect.width > 0) syncCardDots(initRect.width);
+        if (typeof ResizeObserver !== "undefined") {
+          const ro = new ResizeObserver((entries) => {
+            const cr = entries[0] && entries[0].contentRect;
+            if (cr && cr.width > 0) syncCardDots(cr.width);
+          });
+          ro.observe(svg);
+        }
 
         slot.addEventListener("pointermove", (event) => {
           const rect = svg.getBoundingClientRect();
           if (rect.width <= 0) return;
           const frac = (event.clientX - rect.left) / rect.width;
-          const pt = sampleDotPoint(token.sp, frac, 54, 20);
-          renderScrubMarker(svg, pt.x, pt.y, baseColor, 0.7);
+          const pt = sampleDotPoint(token.sp, frac, liveCols, CARD_ROWS);
+          renderScrubMarker(svg, pt.x, pt.y, baseColor, CARD_SCALE);
           priceEl.textContent = fmtPrice(pt.val);
           priceEl.classList.add("is-scrubbing");
           if (changeEl && pt.firstVal > 0) {

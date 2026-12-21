@@ -215,12 +215,13 @@ export function renderMiniSparklineSvg(
     options.variant ?? (options.width && options.width >= 200 ? "card" : "mini");
   const isCard = variant === "card";
   const isList = variant === "list";
-  // Exact 1:1 mirror of apps/web DotSpark.tsx (card: 54x20@0.7, mini: 28x12@0.55)
-  // and Explore TokenList physical pitch (255x44 / 60x16 @ 0.52 = 0.58 * 0.9 desktop zoom).
-  const width = options.width ?? (isCard ? 250 : isList ? 255 : 108);
+  // Exact 1:1 mirror of apps/web ResponsiveDotSpark / DotSpark.tsx physical pitch:
+  // Hero card (3-col ~425x88): 84x22 @ 0.63 (~5.0px X / 4.0px Y pitch matching desktop 0.9 zoom);
+  // Explore TokenList (255x44): 60x16 @ 0.52 (0.58 * 0.9 desktop zoom).
+  const width = options.width ?? (isCard ? 425 : isList ? 255 : 108);
   const height = options.height ?? (isCard ? 88 : isList ? 44 : 36);
   const grid = isCard
-    ? { cols: 54, rows: 20, scale: 0.7 }
+    ? { cols: 84, rows: 22, scale: 0.63 }
     : isList
       ? { cols: 60, rows: 16, scale: 0.52 }
       : { cols: 28, rows: 12, scale: 0.55 };
