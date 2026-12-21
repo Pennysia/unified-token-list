@@ -2929,10 +2929,10 @@ ${SHARED_THEME_CSS}
                     <button type="button" class="sort-btn" data-sort="change24h">24h ${SORT_TRIANGLES_SVG}</button>
                   </th>
                   <th class="col-num col-mcap" aria-sort="none">
-                    <button type="button" class="sort-btn" data-sort="mcap">Market Cap ${SORT_TRIANGLES_SVG}</button>
+                    <button type="button" class="sort-btn" data-sort="mcap" title="Market Cap">MCap ${SORT_TRIANGLES_SVG}</button>
                   </th>
                   <th class="col-num col-vol" aria-sort="none">
-                    <button type="button" class="sort-btn" data-sort="vol24h">${FLAME_ICON_SVG}<span>Volume</span> ${SORT_TRIANGLES_SVG}</button>
+                    <button type="button" class="sort-btn" data-sort="vol24h" title="24h Volume">${FLAME_ICON_SVG}<span>Vol</span> ${SORT_TRIANGLES_SVG}</button>
                   </th>
                   <th class="col-num col-liq" aria-sort="none">
                     <button type="button" class="sort-btn" data-sort="liq">${LIQUIDITY_ICON_SVG}<span>Liquidity</span> ${SORT_TRIANGLES_SVG}</button>
@@ -4374,7 +4374,6 @@ ${rowsHtml}
       const CARD_SCALE = 0.63;
 
       function rebuildCardSparkSvg(svg, points, color, cols, rows, scale) {
-        finishSparkReveal(svg);
         const smooth = points.map((_, i) => {
           const s = Math.max(0, i - 1);
           const e = Math.min(points.length, i + 2);
@@ -4445,7 +4444,12 @@ ${rowsHtml}
         core.setAttribute("stroke-linecap", "round");
         core.setAttribute("vector-effect", "non-scaling-stroke");
         frag.appendChild(core);
-        svg.replaceChildren(frag);
+        const revealGroup = svg.querySelector("[data-reveal-group]");
+        if (revealGroup) {
+          revealGroup.replaceChildren(frag);
+        } else {
+          svg.replaceChildren(frag);
+        }
       }
 
       const heroCards = Array.from(document.querySelectorAll(".tc-card[data-mint]"));
@@ -4473,9 +4477,9 @@ ${rowsHtml}
           liveCols = nextCols;
           rebuildCardSparkSvg(svg, token.sp, baseColor, liveCols, CARD_ROWS, CARD_SCALE);
         };
-        const initRect = svg.getBoundingClientRect();
-        if (initRect.width > 0) syncCardDots(initRect.width);
-        animateDotSparkReveal(svg, token.sp, baseColor, liveCols, CARD_ROWS, CARD_SCALE, 420 + cardIdx * 95, 920);
+        const initW = slot.clientWidth || svg.clientWidth || svg.getBoundingClientRect().width;
+        if (initW > 0) syncCardDots(initW);
+        animateDotSparkReveal(svg, token.sp, baseColor, liveCols, CARD_ROWS, CARD_SCALE, 460 + cardIdx * 100, 960);
         if (typeof ResizeObserver !== "undefined") {
           const ro = new ResizeObserver((entries) => {
             const cr = entries[0] && entries[0].contentRect;

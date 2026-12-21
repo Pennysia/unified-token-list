@@ -1648,9 +1648,9 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain('data-sort="rank"');
     expect(html).toContain('property="og:title"');
     expect(html).toContain('data-sort="name">Token');
-    expect(html).toContain('data-sort="mcap">Market Cap');
+    expect(html).toContain('data-sort="mcap" title="Market Cap">MCap');
     expect(html).toContain('data-sort="vol24h"');
-    expect(html).toContain("<span>Volume</span>");
+    expect(html).toContain("<span>Vol</span>");
     expect(html).toContain('data-sort="liq"');
     expect(html).toContain("<span>Liquidity</span>");
     expect(html).toContain('data-sort="holders"');
@@ -5187,6 +5187,8 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(html).toContain("new IntersectionObserver(");
     expect(html).toContain("spark-reveal-halo");
     expect(html).toContain("spark-reveal-core");
+    expect(html).toContain('svg.querySelector("[data-reveal-group]")');
+    expect(html).toContain("slot.clientWidth || svg.clientWidth");
 
     // Strict CSP guarantees: zero inline style/event attributes, zero innerHTML
     const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
