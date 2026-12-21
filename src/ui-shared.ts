@@ -1876,26 +1876,262 @@ export const THEME_TOGGLE_CLIENT_JS = `
       function initThemeToggle() {
         const btns = document.querySelectorAll("[data-theme-toggle]");
         if (!btns.length) return;
+        const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+        const TAU = Math.PI * 2;
+        let activeAnim = null;
+
+        function cellHash(c, r) {
+          return (((c * 374761393) ^ (r * 668265263)) >>> 0) % 100;
+        }
+
+        function persistThemeCookie(next) {
+          const secure = window.location.protocol === "https:" ? "; secure" : "";
+          document.cookie =
+            "${THEME_COOKIE_NAME}=" +
+            next +
+            "; path=/; max-age=31536000; samesite=lax" +
+            secure;
+        }
+
+        function applyThemeAttr(next) {
+          document.documentElement.dataset.theme = next;
+        }
+
+        function drawDotBuckets(ctx, mainColor, mainDots, accents, accentBuckets) {
+          if (mainDots.length > 0) {
+            ctx.fillStyle = mainColor;
+            ctx.beginPath();
+            for (let i = 0; i < mainDots.length; i += 3) {
+              const cx = mainDots[i];
+              const cy = mainDots[i + 1];
+              const rad = mainDots[i + 2];
+              ctx.moveTo(cx + rad, cy);
+              ctx.arc(cx, cy, rad, 0, TAU);
+            }
+            ctx.fill();
+          }
+          ctx.globalAlpha = 0.88;
+          for (let a = 0; a < accents.length; a += 1) {
+            const bucket = accentBuckets[a];
+            if (bucket.length === 0) continue;
+            ctx.fillStyle = accents[a];
+            ctx.beginPath();
+            for (let i = 0; i < bucket.length; i += 3) {
+              const cx = bucket[i];
+              const cy = bucket[i + 1];
+              const rad = bucket[i + 2];
+              ctx.moveTo(cx + rad, cy);
+              ctx.arc(cx, cy, rad, 0, TAU);
+            }
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        function runDotThemeWave(ox, oy, next) {
+          const canvas = document.createElement("canvas");
+          canvas.className = "theme-dot-canvas";
+          canvas.setAttribute("aria-hidden", "true");
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          canvas.width = Math.max(1, Math.round(w * dpr));
+          canvas.height = Math.max(1, Math.round(h * dpr));
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            applyThemeAttr(next);
+            return;
+          }
+          document.body.appendChild(canvas);
+
+          const isDark = next === "dark";
+          const targetBg = isDark ? "#0f0f0f" : "#e4eaee";
+          const accents = isDark
+            ? ["#16c784", "#6d5ce7", "#3b82f6", "#f1f1f1"]
+            : ["#01754b", "#5b4ec4", "#2563c9", "#121212"];
+          const cell = w < 768 ? 12 : 14;
+          const maxR = Math.hypot(Math.max(ox, w - ox), Math.max(oy, h - oy)) + cell;
+          const band = Math.max(210, Math.min(340, maxR * 0.27));
+          const duration = 760;
+          const split = 0.48;
+          const startTs = typeof performance !== "undefined" ? performance.now() : Date.now();
+          let flipped = false;
+          let rafId = null;
+          let done = false;
+
+          const finish = () => {
+            if (done) return;
+            done = true;
+            if (rafId !== null && typeof cancelAnimationFrame === "function") {
+              cancelAnimationFrame(rafId);
+              rafId = null;
+            }
+            if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+            if (activeAnim && activeAnim.cancel === finish) {
+              activeAnim = null;
+            }
+          };
+
+          activeAnim = { target: next, cancel: finish };
+
+          const tick = (nowTs) => {
+            if (done) return;
+            const now = typeof nowTs === "number"
+              ? nowTs
+              : (typeof performance !== "undefined" ? performance.now() : Date.now());
+            const t = Math.min(1, Math.max(0, (now - startTs) / duration));
+
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+
+            const mainDots = [];
+            const accentBuckets = accents.map(() => []);
+
+            if (t < split) {
+              const p1 = t / split;
+              const e1 = 1 - Math.pow(1 - p1, 2.3);
+              const outerR = e1 * (maxR + band);
+              const innerR = Math.max(0, outerR - band);
+
+              if (innerR > 0) {
+                ctx.fillStyle = targetBg;
+                ctx.beginPath();
+                ctx.arc(ox, oy, innerR, 0, TAU);
+                ctx.fill();
+              }
+
+              const cMin = Math.max(0, Math.floor((ox - outerR - cell) / cell));
+              const cMax = Math.min(Math.ceil(w / cell), Math.ceil((ox + outerR + cell) / cell));
+              const rMin = Math.max(0, Math.floor((oy - outerR - cell) / cell));
+              const rMax = Math.min(Math.ceil(h / cell), Math.ceil((oy + outerR + cell) / cell));
+              const minDist = Math.max(0, innerR - cell);
+              const maxDist = outerR + cell;
+
+              for (let r = rMin; r <= rMax; r += 1) {
+                const cy = r * cell + cell * 0.5;
+                const dy = cy - oy;
+                for (let c = cMin; c <= cMax; c += 1) {
+                  const cx = c * cell + cell * 0.5;
+                  const dx = cx - ox;
+                  const d = Math.hypot(dx, dy);
+                  if (d < minDist || d > maxDist) continue;
+                  const ripple = Math.sin(Math.atan2(dy, dx) * 3 + d * 0.01) * (cell * 0.7);
+                  const u = Math.max(0, Math.min(1, (outerR - (d + ripple)) / band));
+                  const b = BAYER4[((r & 3) << 2) | (c & 3)] / 16;
+                  const s = Math.max(0, Math.min(1, (u * 1.38 - b * 0.55) / 0.83));
+                  if (s <= 0.04) continue;
+                  const rad = s * cell * 0.72;
+                  if (u > 0.06 && u < 0.42 && cellHash(c, r) < 24) {
+                    const bucketIdx = cellHash(c + 7, r + 13) % accents.length;
+                    accentBuckets[bucketIdx].push(cx, cy, rad);
+                  } else {
+                    mainDots.push(cx, cy, rad);
+                  }
+                }
+              }
+              drawDotBuckets(ctx, targetBg, mainDots, accents, accentBuckets);
+            } else {
+              if (!flipped) {
+                flipped = true;
+                applyThemeAttr(next);
+              }
+              const p2 = (t - split) / (1 - split);
+              const e2 = 1 - Math.pow(1 - p2, 2.1);
+              const clearOuter = e2 * (maxR + band);
+              const clearInner = Math.max(0, clearOuter - band);
+
+              ctx.fillStyle = targetBg;
+              ctx.beginPath();
+              ctx.rect(0, 0, w, h);
+              if (clearOuter > 0) {
+                ctx.moveTo(ox + clearOuter, oy);
+                ctx.arc(ox, oy, clearOuter, 0, TAU);
+              }
+              ctx.fill("evenodd");
+
+              const cMin = Math.max(0, Math.floor((ox - clearOuter - cell) / cell));
+              const cMax = Math.min(Math.ceil(w / cell), Math.ceil((ox + clearOuter + cell) / cell));
+              const rMin = Math.max(0, Math.floor((oy - clearOuter - cell) / cell));
+              const rMax = Math.min(Math.ceil(h / cell), Math.ceil((oy + clearOuter + cell) / cell));
+              const minDist = Math.max(0, clearInner - cell);
+              const maxDist = clearOuter + cell;
+
+              for (let r = rMin; r <= rMax; r += 1) {
+                const cy = r * cell + cell * 0.5;
+                const dy = cy - oy;
+                for (let c = cMin; c <= cMax; c += 1) {
+                  const cx = c * cell + cell * 0.5;
+                  const dx = cx - ox;
+                  const d = Math.hypot(dx, dy);
+                  if (d < minDist || d > maxDist) continue;
+                  const ripple = Math.sin(Math.atan2(dy, dx) * 3 - d * 0.01) * (cell * 0.7);
+                  const u = Math.max(0, Math.min(1, ((d + ripple) - clearInner) / band));
+                  const b = BAYER4[((r & 3) << 2) | (c & 3)] / 16;
+                  const s = Math.max(0, Math.min(1, (u * 1.38 - b * 0.55) / 0.83));
+                  if (s <= 0.04) continue;
+                  const rad = s * cell * 0.72;
+                  if (u > 0.06 && u < 0.36 && cellHash(c, r) < 22) {
+                    const bucketIdx = cellHash(c + 7, r + 13) % accents.length;
+                    accentBuckets[bucketIdx].push(cx, cy, rad);
+                  } else {
+                    mainDots.push(cx, cy, rad);
+                  }
+                }
+              }
+              drawDotBuckets(ctx, targetBg, mainDots, accents, accentBuckets);
+            }
+
+            if (t >= 1) {
+              finish();
+              return;
+            }
+            rafId = requestAnimationFrame(tick);
+          };
+
+          rafId = requestAnimationFrame(tick);
+        }
+
         for (const btn of btns) {
+          let popTimer = null;
           btn.addEventListener("click", () => {
             const prefersDark =
               typeof window.matchMedia === "function" &&
               window.matchMedia("(prefers-color-scheme: dark)").matches;
             const stored = document.documentElement.dataset.theme;
-            const current =
-              stored === "light" || stored === "dark"
+            const current = activeAnim
+              ? activeAnim.target
+              : stored === "light" || stored === "dark"
                 ? stored
                 : prefersDark
                   ? "dark"
                   : "light";
             const next = current === "dark" ? "light" : "dark";
-            document.documentElement.dataset.theme = next;
-            const secure = window.location.protocol === "https:" ? "; secure" : "";
-            document.cookie =
-              "${THEME_COOKIE_NAME}=" +
-              next +
-              "; path=/; max-age=31536000; samesite=lax" +
-              secure;
+            persistThemeCookie(next);
+
+            btn.classList.remove("is-toggling");
+            void btn.offsetWidth;
+            btn.classList.add("is-toggling");
+            if (popTimer !== null) clearTimeout(popTimer);
+            popTimer = setTimeout(() => {
+              btn.classList.remove("is-toggling");
+              popTimer = null;
+            }, 440);
+
+            const reducedMotion =
+              typeof window.matchMedia === "function" &&
+              window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            if (reducedMotion || typeof requestAnimationFrame !== "function") {
+              if (activeAnim) activeAnim.cancel();
+              applyThemeAttr(next);
+              return;
+            }
+
+            if (activeAnim) activeAnim.cancel();
+            const rect = btn.getBoundingClientRect();
+            const hasRect = rect.width > 0 || rect.height > 0;
+            const ox = hasRect ? rect.left + rect.width / 2 : window.innerWidth - 48;
+            const oy = hasRect ? rect.top + rect.height / 2 : 32;
+            runDotThemeWave(ox, oy, next);
           });
         }
       }
@@ -2444,6 +2680,31 @@ export const SHARED_THEME_CSS = `
 
     :root[data-theme="dark"] .theme-sun { display: block; }
     :root[data-theme="dark"] .theme-moon { display: none; }
+
+    @keyframes themeIconPop {
+      0% { transform: scale(0.76) rotate(-40deg); opacity: 0.4; }
+      65% { transform: scale(1.1) rotate(8deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+
+    .theme-toggle-btn.is-toggling svg {
+      animation: themeIconPop 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .theme-dot-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .theme-toggle-btn.is-toggling svg {
+        animation: none;
+      }
+    }
 
     .header-cta {
       display: inline-flex;

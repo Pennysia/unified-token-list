@@ -5195,4 +5195,44 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(html).not.toContain("innerHTML");
     expect(html).not.toMatch(/\.style\./);
   });
+
+  it("renders Bayer-dithered LED dot-matrix theme wave animation across /, /token/:mint, and /methodology with strict CSP", async () => {
+    const env = makeEnv();
+    const routes = ["/", `/token/${SOL_MINT}`, "/methodology"];
+
+    for (const path of routes) {
+      const res = await handleRequest(
+        new Request(`https://tokens.pennysia.com${path}`),
+        env,
+      );
+      expect(res.status, path).toBe(200);
+      const csp = res.headers.get("content-security-policy") ?? "";
+      expect(csp, path).not.toContain("unsafe-inline");
+      const html = await res.text();
+
+      expect(html, path).toContain(".theme-dot-canvas");
+      expect(html, path).toContain("@keyframes themeIconPop");
+      expect(html, path).toContain(".theme-toggle-btn.is-toggling svg");
+      expect(html, path).toContain("const BAYER4 =");
+      expect(html, path).toContain("function runDotThemeWave(");
+      expect(html, path).toContain("evenodd");
+
+      const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
+      expect(htmlWithoutScripts, path).not.toMatch(/\sstyle\s*=/i);
+      expect(htmlWithoutScripts, path).not.toMatch(/\son[a-z]+\s*=/i);
+      expect(html, path).not.toContain("innerHTML");
+      expect(html, path).not.toMatch(/\.style\./);
+    }
+
+    // 404 page also keeps strict CSP with dot theme wave
+    const notFoundRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/token/not-a-valid-mint"),
+      env,
+    );
+    expect(notFoundRes.status).toBe(404);
+    const notFoundHtml = await notFoundRes.text();
+    expect(notFoundHtml).toContain("function runDotThemeWave(");
+    expect(notFoundHtml).toContain(".theme-dot-canvas");
+    expect(notFoundHtml).not.toMatch(/\.style\./);
+  });
 });
