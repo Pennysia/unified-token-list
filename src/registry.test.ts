@@ -3753,4 +3753,165 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(bodyNoScript).not.toMatch(/\sstyle\s*=/i);
     expect(bodyNoScript).not.toMatch(/\son[a-z]+\s*=/i);
   });
+
+  it("recovers legitimate Jupiter-verified LST/PreStock small-holder tokens, Ondo *on RFQ equities, and $5K+ liquid pools while still pruning junk", () => {
+    const nowMs = Date.UTC(2026, 11, 21, 12, 0, 0);
+    const orcaSolMint = "orCASoL111111111111111111111111111111111111";
+    const databricksMint = "DBRK111111111111111111111111111111111111111";
+    const smallMemeMint = "SMMM111111111111111111111111111111111111111";
+    const ivvonMint = "1VVon11111111111111111111111111111111111111";
+    const unpricedOndoMint = "UNPon11111111111111111111111111111111111111";
+    const dustXstockMint = "DSTx111111111111111111111111111111111111111";
+    const liq5kMint = "LQ5K111111111111111111111111111111111111111";
+    const dust500Mint = "DST5111111111111111111111111111111111111111";
+
+    const jupBase = {
+      decimals: 6,
+      program: "spl-token" as const,
+      logoUrl: "https://example.com/icon.png",
+      website: null,
+      marketCapUsd: 100_000,
+      fdvUsd: 100_000,
+      circulatingSupply: 100_000,
+      totalSupply: 100_000,
+      organicScore: 50,
+      change24hPct: 0.5,
+      mintAuthorityRevoked: true,
+      freezeAuthorityRevoked: true,
+    };
+
+    const snap = buildRegistrySnapshot({
+      seed: [],
+      nowMs,
+      jupiter: new Map([
+        [
+          orcaSolMint,
+          {
+            ...jupBase,
+            mint: orcaSolMint,
+            symbol: "orcaSOL",
+            name: "Orca Staked SOL",
+            priceUsd: 61.5,
+            liquidityUsd: 15_000,
+            volume24hUsd: 16,
+            holders: 26,
+            tags: ["verified", "lst"],
+          },
+        ],
+        [
+          databricksMint,
+          {
+            ...jupBase,
+            mint: databricksMint,
+            symbol: "DATABRICKS",
+            name: "Databricks PreStocks",
+            priceUsd: 284.2,
+            liquidityUsd: 15_000,
+            volume24hUsd: 35,
+            holders: 26,
+            tags: ["verified", "stocks", "rwa", "prestocks"],
+          },
+        ],
+        [
+          smallMemeMint,
+          {
+            ...jupBase,
+            mint: smallMemeMint,
+            symbol: "SMEME",
+            name: "Small Holder Meme",
+            priceUsd: 0.01,
+            liquidityUsd: 15_000,
+            volume24hUsd: 500,
+            holders: 20,
+            tags: ["verified", "meme"],
+          },
+        ],
+        [
+          ivvonMint,
+          {
+            ...jupBase,
+            mint: ivvonMint,
+            symbol: "IVVon",
+            name: "iShares Core S&P 500 ETF (Ondo Tokenized)",
+            priceUsd: 550.0,
+            liquidityUsd: 0,
+            volume24hUsd: 0,
+            holders: 135,
+            tags: ["verified", "stocks", "rwa", "ondo"],
+          },
+        ],
+        [
+          unpricedOndoMint,
+          {
+            ...jupBase,
+            mint: unpricedOndoMint,
+            symbol: "UNPon",
+            name: "Unpriced (Ondo Tokenized)",
+            priceUsd: null,
+            liquidityUsd: 0,
+            volume24hUsd: 0,
+            holders: 50,
+            tags: ["verified", "stocks", "rwa", "ondo"],
+          },
+        ],
+        [
+          dustXstockMint,
+          {
+            ...jupBase,
+            mint: dustXstockMint,
+            symbol: "DSTx",
+            name: "Dust xStock",
+            priceUsd: 100.0,
+            liquidityUsd: 0,
+            volume24hUsd: 0,
+            holders: 10,
+            tags: ["verified", "stocks", "rwa", "xstocks"],
+          },
+        ],
+        [
+          liq5kMint,
+          {
+            ...jupBase,
+            mint: liq5kMint,
+            symbol: "LIQ5K",
+            name: "Liquid 5K Token",
+            priceUsd: 0.5,
+            liquidityUsd: 8_000,
+            volume24hUsd: 10,
+            holders: 300,
+            tags: ["verified"],
+          },
+        ],
+        [
+          dust500Mint,
+          {
+            ...jupBase,
+            mint: dust500Mint,
+            symbol: "DUST5",
+            name: "Dust 500 Pool",
+            priceUsd: 0.5,
+            liquidityUsd: 500,
+            volume24hUsd: 10,
+            holders: 300,
+            tags: ["verified"],
+          },
+        ],
+      ]),
+    });
+
+    const byMint = new Map(snap.tokens.map((t) => [t.mint, t]));
+    // Bucket 1 admitted, non-institutional small-holder meme still pruned
+    expect(byMint.has(orcaSolMint)).toBe(true);
+    expect(byMint.has(databricksMint)).toBe(true);
+    expect(byMint.has(smallMemeMint)).toBe(false);
+
+    // Bucket 2 admitted with Mint/Redeem settlement; unpriced Ondo & dust non-Ondo xStock still pruned
+    expect(byMint.get(ivvonMint)?.settlementMode).toBe("mint-redeem");
+    expect(byMint.has(unpricedOndoMint)).toBe(false);
+    expect(byMint.has(dustXstockMint)).toBe(false);
+
+    // Bucket 3 admitted at >= $5K liquidity; < $1K dust pool still pruned
+    expect(byMint.has(liq5kMint)).toBe(true);
+    expect(byMint.has(dust500Mint)).toBe(false);
+  });
 });

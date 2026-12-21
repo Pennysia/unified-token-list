@@ -684,7 +684,8 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       : { icon: "ok" as const, value: "Clear", cls: "sec-val-ok" };
 
   const isMintRedeemRwa =
-    token.settlementMode === "mint-redeem" && token.market.liquidityUsd === null;
+    token.settlementMode === "mint-redeem" &&
+    (token.market.liquidityUsd === null || token.market.liquidityUsd === 0);
   const prov = token.market.provenance;
   const formatProvTag = (src: string | null | undefined): string => {
     if (!src) return "";

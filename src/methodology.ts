@@ -1302,12 +1302,15 @@ ${renderHtmlTagOpen(options.initialTheme)}
               Canonical symbols (such as <code>SOL</code>, <code>USDC</code>, <code>USDT</code>,
               <code>WBTC</code>, <code>JUP</code>, and <code>BONK</code>) cannot be spoofed by
               uncorroborated mints. Non-core tokens must pass real Solana DEX liquidity
-              (at least $1,000), live trading activity, and holder floors (at least 50 holders,
-              except deep institutional LSTs and permissioned Mint/Redeem RWAs such as
-              <code>BUIDL</code>, <code>USYC</code>, <code>USTB</code>, and <code>JAAA</code> that
-              settle directly with regulated issuers rather than AMM pools and display explicit
-              <code>Mint/Redeem</code> labels). When multiple tokens share a ticker, dormant clones
-              and migrated v1 shells are automatically pruned in favor of the active market.
+              (at least $1,000, with Jupiter-verified pools admitted unconditionally at $5,000+),
+              live trading activity, and holder floors (at least 50 holders, except deep
+              institutional LSTs, PreStocks, and regulated fiat assets with at least $10,000
+              liquidity). Ondo Global Markets <code>*on</code> RFQ equities with live pricing and
+              permissioned Mint/Redeem RWAs (such as <code>BUIDL</code>, <code>USYC</code>,
+              <code>USTB</code>, and <code>JAAA</code>) settle directly with regulated issuers
+              rather than AMM pools and display explicit <code>Mint/Redeem</code> labels when off-hours
+              DEX pools are empty. When multiple tokens share a ticker, dormant clones and migrated
+              v1 shells are automatically pruned in favor of the active market.
             </p>
             <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.symbolImpersonationsBlocked))} impersonators blocked, ${escapeHtml(formatInteger(pipe.dustOrUnpricedPruned + pipe.deprecatedExcluded))} dust/clone/deprecated mints pruned</div>
           </li>

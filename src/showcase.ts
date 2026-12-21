@@ -112,7 +112,8 @@ function toCompactClientToken(
     (token.launchpad !== null && token.launchpad !== "dex-native") ||
     token.origin?.category === "launchpad-graduated";
   const isMintRedeem =
-    token.settlementMode === "mint-redeem" && token.market.liquidityUsd === null;
+    token.settlementMode === "mint-redeem" &&
+    (token.market.liquidityUsd === null || token.market.liquidityUsd === 0);
   const cleanSources = token.sources.filter((s) => s !== "kv-override");
   return {
     m: token.mint,
@@ -626,7 +627,8 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   const mcapText = escapeHtml(formatCompactUsd(token.market.marketCapUsd));
   const volText = escapeHtml(formatCompactUsd(token.market.volume24hUsd));
   const isMintRedeem =
-    token.settlementMode === "mint-redeem" && token.market.liquidityUsd === null;
+    token.settlementMode === "mint-redeem" &&
+    (token.market.liquidityUsd === null || token.market.liquidityUsd === 0);
   const liqCellHtml = isMintRedeem
     ? `<span class="liq-mr" title="Primary issuer mint and redeem settlement (no AMM pool)">Mint/Redeem</span>`
     : escapeHtml(formatCompactUsd(token.market.liquidityUsd));
@@ -2530,7 +2532,7 @@ ${rowsHtml}
         tr.appendChild(el("td", "col-num col-mcap tnum", fmtCompactUsd(t.mc)));
         tr.appendChild(el("td", "col-num col-vol tnum", fmtCompactUsd(t.v24)));
         const tdLiq = el("td", "col-num col-liq tnum");
-        if (t.lq === null && t.sm === "mr") {
+        if ((t.lq === null || t.lq === 0) && t.sm === "mr") {
           const mrSpan = el("span", "liq-mr", "Mint/Redeem");
           mrSpan.title = "Primary issuer mint and redeem settlement (no AMM pool)";
           tdLiq.appendChild(mrSpan);

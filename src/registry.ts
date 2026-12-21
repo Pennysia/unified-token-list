@@ -1108,6 +1108,15 @@ export function buildRegistrySnapshot(
       sunriseBridgeRoute: sun?.bridgeRoute ?? null,
     });
 
+    // Bucket 2 helper: verified Ondo Global Markets *on RFQ equities (may have $0 DEX volume off-hours/weekends)
+    const isVerifiedOndoRfqEquity =
+      Boolean(isJupVerified) &&
+      symbol.endsWith("on") &&
+      name.trim().length > 0 &&
+      Boolean(jup?.tags.includes("ondo") || originInfo.issuer?.id === "ondo") &&
+      (lists.includes("stocks") || lists.includes("rwas")) &&
+      (market.holders === null || market.holders >= 1);
+
     // Stage 4b: Active Curated Quality Gate (production data hygiene)
     // Preserve advisory-flagged tokens (status="listed") so direct /token/:mint lookups
     // display the Caution Banner; they remain excluded from the verified directory.
@@ -1137,8 +1146,10 @@ export function buildRegistrySnapshot(
 
       // RFQ / mint-redeem / custom-pool institutional assets (e.g., AUSD, PAXG, EURCV, AUDD,
       // Ondo *on stocks, Backpack Securities .US stocks, Sunrise gateway assets, Perena USD*) settle outside
-      // standard AMM LP pools: admit when verified with >= $25K real 24h volume (or >= 500 holders + >= $50K vol).
+      // standard AMM LP pools: admit when verified with >= $25K real 24h volume (or >= 500 holders + >= $50K vol),
+      // or for verified Ondo *on RFQ equities with a live price during off-hours/weekends.
       const passesRfqInstitutionalTrack =
+        isVerifiedOndoRfqEquity ||
         (isInstitutionalOrRfqAsset &&
           (Boolean(txyz) || Boolean(jup) || Boolean(bp) || Boolean(sun)) &&
           volUsd >= 25_000) ||
@@ -1158,15 +1169,26 @@ export function buildRegistrySnapshot(
       const hasHealthyActivity =
         passesRfqInstitutionalTrack ||
         liqUsd >= 25_000 ||
+        (Boolean(isJupVerified) && liqUsd >= 5_000) ||
         (liqUsd >= 10_000 && volUsd >= 150) ||
         (liqUsd >= 2_500 && volUsd >= 250 && holdersCount >= 100) ||
         (liqUsd >= 1_000 && volUsd >= 500 && holdersCount >= 200) ||
         (market.liquidityUsd === null && volUsd >= 50_000);
+      // Bucket 1: exempt verified LSTs, PreStocks, regulated fiat stablecoins, and RWAs
+      // with real liquidity (>= $10K) from the 50-holder floor (e.g., orcaSOL, fmSOL, DATABRICKS, GBPA).
+      const isLstOrPreStockOrRegulated =
+        lists.includes("lsts") ||
+        Boolean(sanc) ||
+        isInstitutionalOrRfqAsset ||
+        originInfo.origin.category === "regulated-issuer" ||
+        originInfo.origin.category === "stake-pool-lst";
       const hasTinyHolderShell =
         market.holders !== null &&
         market.holders < 50 &&
         liqUsd < 250_000 &&
         !originInfo.isMintRedeemRwa &&
+        !isVerifiedOndoRfqEquity &&
+        !(isLstOrPreStockOrRegulated && liqUsd >= 10_000) &&
         !(isInstitutionalOrRfqAsset && Boolean(txyz) && volUsd >= 1_000_000);
       if (
         logoUrl === null ||
@@ -1295,7 +1317,9 @@ export function buildRegistrySnapshot(
       listedOn,
       origin: originInfo.origin,
       issuer: originInfo.issuer,
-      ...(originInfo.isMintRedeemRwa && market.liquidityUsd === null
+      ...( (originInfo.isMintRedeemRwa && market.liquidityUsd === null) ||
+      (isVerifiedOndoRfqEquity &&
+        (market.liquidityUsd === null || market.liquidityUsd < 1_000))
         ? { settlementMode: "mint-redeem" as const }
         : {}),
     });
