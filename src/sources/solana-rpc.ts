@@ -279,7 +279,7 @@ export async function inspectSolanaMintsOnChain(
       : [primaryRpcUrl, FALLBACK_SOLANA_MAINNET_RPC];
   const timeoutMs = options.timeoutMs ?? RPC_TIMEOUT_MS;
 
-  const BATCH = 100;
+  const BATCH = 10;
   for (let i = 0; i < toFetch.length; i += BATCH) {
     const chunk = toFetch.slice(i, i + BATCH);
     for (const rpcUrl of rpcEndpoints) {
@@ -291,6 +291,7 @@ export async function inspectSolanaMintsOnChain(
           headers: {
             "content-type": "application/json",
             accept: "application/json",
+            "user-agent": "pennysia-tokens/1.0 (+https://pennysia.com)",
           },
           body: JSON.stringify({
             jsonrpc: "2.0",
@@ -300,9 +301,26 @@ export async function inspectSolanaMintsOnChain(
           }),
           signal: controller.signal,
         });
-        if (!res.ok) continue;
+        if (!res.ok) {
+          console.warn(
+            JSON.stringify({
+              message: "solana rpc non-ok",
+              host: new URL(rpcUrl).hostname,
+              status: res.status,
+              mints: chunk.length,
+            }),
+          );
+          continue;
+        }
         const json = (await res.json()) as unknown;
         if (!isRecord(json) || !isRecord(json.result) || !Array.isArray(json.result.value)) {
+          console.warn(
+            JSON.stringify({
+              message: "solana rpc invalid body",
+              host: new URL(rpcUrl).hostname,
+              hasError: isRecord(json) && "error" in json,
+            }),
+          );
           continue;
         }
         const values = json.result.value;
@@ -320,7 +338,14 @@ export async function inspectSolanaMintsOnChain(
           }
         }
         break;
-      } catch {
+      } catch (err) {
+        console.warn(
+          JSON.stringify({
+            message: "solana rpc fetch error",
+            host: new URL(rpcUrl).hostname,
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        );
         // Try fallback RPC endpoint if configured; otherwise fail closed
       } finally {
         clearTimeout(timer);
