@@ -31,6 +31,7 @@ import {
 import {
   fetchVerifiedLaunchpadSource,
   type LaunchpadSourceResult,
+  type LaunchpadTokenRecord,
 } from "./sources/launchpads.js";
 import {
   fetchOrcaWhitelistedSource,
@@ -44,7 +45,16 @@ import {
   fetchSanctumLstSource,
   type SanctumLstRecord,
 } from "./sources/sanctum.js";
-import { clearSolanaRpcCache } from "./sources/solana-rpc.js";
+import {
+  clearSolanaRpcCache,
+} from "./sources/solana-rpc.js";
+import { clearRugCheckCache } from "./sources/rugcheck.js";
+import {
+  clearMultiVenueDiscoveryCache,
+  fetchMultiVenueDiscovery,
+  type MultiVenueDiscoveryResult,
+} from "./sources/venues.js";
+import { loadAutoVerifiedFromD1 } from "./d1-store.js";
 import {
   fetchTokensXyzSource,
   type TokensXyzTokenRecord,
@@ -319,6 +329,8 @@ export interface BuildRegistryOptions {
   raydium?: RaydiumSourceData;
   orca?: ReadonlyMap<string, OrcaTokenRecord>;
   launchpads?: LaunchpadSourceResult;
+  d1AutoVerified?: ReadonlyMap<string, LaunchpadTokenRecord>;
+  venueDiscovery?: MultiVenueDiscoveryResult;
   coingecko?: CoinGeckoSourceData;
   nowMs?: number;
 }
@@ -409,7 +421,23 @@ export function buildRegistrySnapshot(
   const raydium = options.raydium;
   const orca = options.orca;
   const launchpads = options.launchpads;
+  const d1AutoVerified = options.d1AutoVerified;
+  const venueDiscovery = options.venueDiscovery;
   const coingecko = options.coingecko;
+
+  // Merge live launchpad admissions with freshly verified D1 auto-verified records
+  // (live admissions take precedence over persisted D1 rows).
+  const mergedLaunchpads = new Map<string, LaunchpadTokenRecord>();
+  if (d1AutoVerified) {
+    for (const [mint, rec] of d1AutoVerified) {
+      mergedLaunchpads.set(mint, rec);
+    }
+  }
+  if (launchpads) {
+    for (const [mint, rec] of launchpads.admitted) {
+      mergedLaunchpads.set(mint, rec);
+    }
+  }
 
   const pipeline = createEmptyPipelineStats();
   pipeline.sourceCounts = {
@@ -419,15 +447,20 @@ export function buildRegistrySnapshot(
     sanctum: sanctum?.size ?? 0,
     raydium: raydium?.mints.size ?? 0,
     orca: orca?.size ?? 0,
-    launchpads: launchpads?.admitted.size ?? 0,
+    launchpads: mergedLaunchpads.size,
     coingecko: coingecko ? Math.max(coingecko.byMint.size, coingecko.byId.size) : 0,
   };
   if (launchpads) {
     pipeline.launchpadEvaluated = launchpads.evaluatedCount;
     pipeline.launchpadRejected = launchpads.rejectedCount;
-    pipeline.launchpadAdmitted = launchpads.admitted.size;
+    pipeline.launchpadAdmitted = mergedLaunchpads.size;
     pipeline.launchpadRejectionReasons = { ...launchpads.rejectionReasons };
+    pipeline.rugcheckEvaluated = launchpads.rugcheckEvaluated ?? 0;
+    pipeline.rugcheckRejected = launchpads.rugcheckRejected ?? 0;
+    pipeline.singleVenuePromoted = launchpads.singleVenuePromoted ?? 0;
   }
+  pipeline.d1AutoVerified = d1AutoVerified?.size ?? 0;
+  pipeline.venuesActive = venueDiscovery ? [...venueDiscovery.activeVenues] : [];
 
   const protectedSymbols = buildProtectedSymbolMap(seed);
 
@@ -474,8 +507,8 @@ export function buildRegistrySnapshot(
   if (raydium) {
     for (const mint of raydium.mints.keys()) allMints.add(mint);
   }
-  if (launchpads) {
-    for (const mint of launchpads.admitted.keys()) allMints.add(mint);
+  for (const mint of mergedLaunchpads.keys()) {
+    allMints.add(mint);
   }
   pipeline.rawCandidates = allMints.size;
 
@@ -514,7 +547,8 @@ export function buildRegistrySnapshot(
     const sanc = sanctum?.get(mint);
     const ray = raydium?.mints.get(mint);
     const orc = orca?.get(mint);
-    const lp = launchpads?.admitted.get(mint);
+    const lp = mergedLaunchpads.get(mint);
+    const liveVenues = venueDiscovery?.venuesByMint.get(mint);
     const cg = resolveCoingeckoMatch(
       mint,
       override?.coingeckoId ??
@@ -739,6 +773,8 @@ export function buildRegistrySnapshot(
     const metadataMutable = lp?.metadataMutable ?? null;
     const graduatedPool = lp?.graduatedPool ?? jup?.graduatedPool ?? null;
     const createdAtMs = lp?.createdAtMs ?? null;
+    const rugcheckScore = lp?.rugcheckScore ?? null;
+    const lpLockedPct = lp?.lpLockedPct ?? null;
 
     // Stage 4: Anti-Spoofing & Wash-Trading Metric Sanity Checks
     const isStockLike = lists.includes("stocks");
@@ -902,9 +938,24 @@ export function buildRegistrySnapshot(
       rpcVerified,
       metadataMutable,
       graduatedPool,
+      rugcheckScore,
+      lpLockedPct,
       admissionSourceCount,
       isCoreCurated,
     });
+
+    const trustTier = computeTrustTier({
+      advisory,
+      isCoreCurated,
+      isLaunchpadOnly,
+      sources,
+    });
+    const verificationTier: "canonical" | "auto-verified" | "flagged" =
+      advisory === "flagged"
+        ? "flagged"
+        : trustTier === "core-curated" || trustTier === "multi-source"
+          ? "canonical"
+          : "auto-verified";
 
     const risk: TokenRisk = {
       mintAuthorityRevoked,
@@ -919,6 +970,9 @@ export function buildRegistrySnapshot(
       metadataMutable,
       graduatedPool,
       createdAtMs,
+      rugcheckScore,
+      lpLockedPct,
+      verificationTier,
       flags: riskFlags,
     };
 
@@ -926,13 +980,24 @@ export function buildRegistrySnapshot(
     const telegram = jup?.telegram ?? lp?.telegram ?? null;
     const socials = twitter || telegram ? { twitter, telegram } : null;
 
+    // Unified cross-platform presence (registries + live Solana DEX venues + launchpad)
+    const listedOnSet = new Set<string>();
+    for (const s of sources) {
+      if (s !== "kv-override" && s !== "launchpads") {
+        listedOnSet.add(s);
+      }
+    }
+    if (lp?.launchpad) listedOnSet.add(lp.launchpad);
+    else if (jup?.launchpad) listedOnSet.add(jup.launchpad);
+    if (lp?.listedVenues) {
+      for (const v of lp.listedVenues) listedOnSet.add(v);
+    }
+    if (liveVenues) {
+      for (const v of liveVenues) listedOnSet.add(v);
+    }
+    const listedOn = Array.from(listedOnSet);
+
     // Stage 6: Deterministic Trust Tier
-    const trustTier = computeTrustTier({
-      advisory,
-      isCoreCurated,
-      isLaunchpadOnly,
-      sources,
-    });
     pipeline.tierCounts[trustTier] += 1;
 
     tokens.push({
@@ -955,6 +1020,7 @@ export function buildRegistrySnapshot(
       trustTier,
       launchpad: lp?.launchpad ?? jup?.launchpad ?? null,
       priceDivergencePct,
+      listedOn,
     });
   }
 
@@ -1035,7 +1101,12 @@ export function buildRegistrySnapshot(
   if (sanctum && sanctum.size > 0) sourcesActive.push("sanctum");
   if (raydium && raydium.mints.size > 0) sourcesActive.push("raydium");
   if (orca && orca.size > 0) sourcesActive.push("orca");
-  if (launchpads && launchpads.admitted.size > 0) sourcesActive.push("launchpads");
+  if (mergedLaunchpads.size > 0) sourcesActive.push("launchpads");
+  if (venueDiscovery && venueDiscovery.activeVenues.length > 0) {
+    for (const v of venueDiscovery.activeVenues) {
+      if (!sourcesActive.includes(v)) sourcesActive.push(v);
+    }
+  }
   if (coingecko && (coingecko.byMint.size > 0 || coingecko.byId.size > 0)) {
     sourcesActive.push("coingecko");
   }
@@ -1046,7 +1117,7 @@ export function buildRegistrySnapshot(
     (sanctum?.size ?? 0) > 0 ||
     (raydium?.mints.size ?? 0) > 0 ||
     (orca?.size ?? 0) > 0 ||
-    (launchpads?.admitted.size ?? 0) > 0 ||
+    mergedLaunchpads.size > 0 ||
     (coingecko?.byMint.size ?? 0) > 0 ||
     (coingecko?.byId.size ?? 0) > 0;
 
@@ -1119,6 +1190,9 @@ export function toPrivateApiSnapshot(
         metadataMutable: _mm,
         graduatedPool: _gp,
         createdAtMs: _ca,
+        rugcheckScore: _rc,
+        lpLockedPct: _lpLock,
+        verificationTier: _vt,
         flags: _fl,
         ...compactRisk
       } = token.risk;
@@ -1127,6 +1201,7 @@ export function toPrivateApiSnapshot(
         trustTier: _tt,
         launchpad: _lp,
         priceDivergencePct: _pd,
+        listedOn: _lo,
         ...compactToken
       } = token;
       return {
@@ -1182,6 +1257,8 @@ export function clearAllRegistryCaches(): void {
   clearJupiterSparklineCache();
   clearSolanaPoolsCache();
   clearSolanaRpcCache();
+  clearRugCheckCache();
+  clearMultiVenueDiscoveryCache();
 }
 
 export interface GetPrivateRegistryOptions {
@@ -1216,17 +1293,26 @@ async function buildLiveRegistrySnapshot(
   options: GetPrivateRegistryOptions,
 ): Promise<PennysiaPrivateRegistryPayload> {
   const nowMs = options.nowMs ?? Date.now();
+  // Discover multi-venue pools in parallel with primary registries & D1 store
+  const venueDiscoveryPromise = fetchMultiVenueDiscovery({
+    fetchImpl: options.fetchImpl,
+    nowMs,
+    bypassCache: options.bypassCache,
+  });
+
   const [
     overrides,
+    d1AutoVerified,
     tokensXyz,
     jupiter,
     sanctum,
     raydium,
     orca,
-    launchpads,
+    venueDiscovery,
     coingecko,
   ] = await Promise.all([
     listKvOverrides(env.OVERRIDES_KV),
+    loadAutoVerifiedFromD1(env.REGISTRY_DB, nowMs),
     fetchTokensXyzSource({
       apiKey: env.TOKENS_XYZ_API_KEY,
       fetchImpl: options.fetchImpl,
@@ -1244,12 +1330,7 @@ async function buildLiveRegistrySnapshot(
     fetchOrcaWhitelistedSource({
       fetchImpl: options.fetchImpl,
     }),
-    fetchVerifiedLaunchpadSource({
-      apiKey: env.JUPITER_API_KEY,
-      rpcUrl: env.SOLANA_RPC_URL,
-      fetchImpl: options.fetchImpl,
-      nowMs,
-    }),
+    venueDiscoveryPromise,
     fetchCoinGeckoSource({
       apiKey: env.COINGECKO_API_KEY,
       plan: env.COINGECKO_PLAN,
@@ -1258,6 +1339,14 @@ async function buildLiveRegistrySnapshot(
       bypassCache: options.bypassCache,
     }),
   ]);
+
+  const launchpads = await fetchVerifiedLaunchpadSource({
+    apiKey: env.JUPITER_API_KEY,
+    rpcUrl: env.SOLANA_RPC_URL,
+    fetchImpl: options.fetchImpl,
+    nowMs,
+    venueDiscovery,
+  });
 
   // Stage-2 Enrichment (in parallel):
   // A) Jupiter batch search for curated seed & KV override mints absent from `query=verified`
@@ -1367,6 +1456,8 @@ async function buildLiveRegistrySnapshot(
     raydium,
     orca,
     launchpads,
+    d1AutoVerified,
+    venueDiscovery,
     coingecko,
     nowMs,
   });
@@ -1420,6 +1511,8 @@ async function buildLiveRegistrySnapshot(
     raydium,
     orca,
     launchpads,
+    d1AutoVerified,
+    venueDiscovery,
     coingecko,
     nowMs,
   });

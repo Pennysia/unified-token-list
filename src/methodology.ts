@@ -119,17 +119,30 @@ export function renderMethodologyHtml(
     },
     {
       id: "launchpads",
-      name: "Audited Solana Launchpads",
+      name: "Audited Solana Launchpads & Direct Venues",
       role: "Zero-Trust Gate",
-      trust: "Graduated tokens from 9 allowlisted launchpads passing 12-point RPC anti-rug checks",
+      trust: "Direct PumpSwap, Raydium LaunchLab, Meteora DAMM v2, DexScreener & Jupiter feeds passing Solana RPC + RugCheck + anti-rug gates",
       count: pipe.sourceCounts.launchpads ?? 0,
-      live: activeSet.has("launchpads") || pipe.launchpadEvaluated > 0,
+      live:
+        activeSet.has("launchpads") ||
+        activeSet.has("pumpswap") ||
+        activeSet.has("raydium-launchlab") ||
+        activeSet.has("meteora") ||
+        pipe.launchpadEvaluated > 0,
+    },
+    {
+      id: "rugcheck",
+      name: "RugCheck On-Chain Safety Engine",
+      role: "Independent Audit",
+      trust: "Cross-checks normalized risk score (<= 45/100), LP lock/burn %, sniper holder correlation & danger flags for single-venue & launchpad tokens",
+      count: pipe.rugcheckEvaluated ?? 0,
+      live: (pipe.rugcheckEvaluated ?? 0) > 0 || activeSet.has("dexscreener"),
     },
     {
       id: "coingecko",
       name: "CoinGecko & Jupiter Datapi",
       role: "Enrichment Only",
-      trust: "Market caps, supplies, 7D sparklines & hourly on-chain candles (never auto-lists)",
+      trust: "Market caps, supplies, 7D sparklines & hourly on-chain candles (never auto-lists, never persisted to disk/D1)",
       count: pipe.sourceCounts.coingecko ?? 0,
       live: activeSet.has("coingecko"),
     },
@@ -167,15 +180,15 @@ export function renderMethodologyHtml(
   );
   const lpRejectionNote =
     pipe.launchpadEvaluated > 0
-      ? `Live snapshot evaluated ${formatInteger(pipe.launchpadEvaluated)} launchpad candidates: ${formatInteger(pipe.launchpadAdmitted)} passed all 12 gates, ${formatInteger(pipe.launchpadRejected)} rejected${
+      ? `Live snapshot evaluated ${formatInteger(pipe.launchpadEvaluated)} launchpad & venue candidates: ${formatInteger(pipe.launchpadAdmitted)} passed (${formatInteger(pipe.singleVenuePromoted ?? 0)} single-venue RPC+RugCheck, ${formatInteger(pipe.d1AutoVerified ?? 0)} persisted D1), ${formatInteger(pipe.launchpadRejected)} rejected (${formatInteger(pipe.rugcheckRejected ?? 0)} blocked by RugCheck)${
           rejectionEntries.length > 0
-            ? ` (${rejectionEntries
+            ? ` — top reasons: ${rejectionEntries
                 .slice(0, 4)
                 .map(([r, c]) => `${r.replace(/_/g, " ")}: ${c}`)
-                .join(", ")})`
+                .join(", ")}`
             : ""
         }.`
-      : "Fail-closed: launchpad candidates are only admitted when live API + Solana Mainnet RPC verification succeed.";
+      : "Fail-closed: launchpad & single-venue candidates are only admitted when live Solana Mainnet RPC + RugCheck + DEX sellability verification succeed.";
 
   return `<!DOCTYPE html>
 ${renderHtmlTagOpen(options.initialTheme)}
@@ -792,11 +805,13 @@ ${renderHtmlTagOpen(options.initialTheme)}
       </div>
       <div class="m-lp-box">
         <p class="m-stage-body">
-          Permissionless launchpads generate thousands of tokens daily, including rug pulls,
-          buy-only honeypots, and malicious Token-2022 extensions. Pennysia continuously scans
-          4 live Jupiter discovery feeds plus GeckoTerminal Solana trending &amp; top-volume pools,
-          restricts admission to <strong>${TRUSTED_SOLANA_LAUNCHPADS.length} audited Solana launchpads</strong>,
-          and rejects every candidate that fails any of the 12 mandatory gates below:
+          Permissionless launchpads generate thousands of tokens daily, and legitimate breakout assets
+          often trade exclusively on a single venue (such as PumpSwap or Raydium LaunchLab) long before
+          traditional registries list them. Pennysia unifies discovery across <strong>Jupiter v2</strong>,
+          <strong>PumpSwap</strong>, <strong>Raydium LaunchLab &amp; Pools</strong>, <strong>Meteora DAMM v2</strong>,
+          <strong>DexScreener</strong>, and <strong>GeckoTerminal</strong>, restricts admission to
+          <strong>${TRUSTED_SOLANA_LAUNCHPADS.length} audited Solana launchpads</strong>, and auto-verifies
+          both Jupiter-scored and single-venue tokens only when they pass every mandatory gate below:
         </p>
         <div class="m-lp-chips">
           ${launchpadBadgesHtml}
@@ -813,7 +828,8 @@ ${renderHtmlTagOpen(options.initialTheme)}
           <li><strong>Two-sided honeypot sellability (&ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minSells24h} sells &amp; &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minTraders24h} active traders/24h):</strong> Proves users can actively sell on-chain and blocks buy-only honeypots.</li>
           <li><strong>Concentration caps:</strong> Top-10 holders must be &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct}% and creator wallet &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxDevBalancePct}% of supply.</li>
           <li><strong>Serial rugger / spam-deployer guard:</strong> Rejects deployers with &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMints} mints and &lt; 5% graduation ratio.</li>
-          <li><strong>Symbol impersonation &amp; transparent risk flags:</strong> Cannot reuse a protected blue-chip ticker; passing assets publish as <code>Launchpad Graduated</code> with full live parameter flags surfaced on their token page.</li>
+          <li><strong>Independent RugCheck &amp; LP-lock audit:</strong> Rejects any <code>danger</code> risk, normalized risk score &gt; 45/100, or bundled sniper rings (<code>High holder correlation</code>). Single-venue tokens not yet scored by Jupiter must pass live Solana RPC + RugCheck + &ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinLiquidityUsd)} liquidity + &ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinVolume24hUsd)} volume + &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinSells24h} balanced two-sided trades.</li>
+          <li><strong>Symbol impersonation &amp; transparent risk flags:</strong> Cannot reuse a protected blue-chip ticker; passing assets publish with unified platform/venue badges and full live parameter flags surfaced on their token page.</li>
         </ul>
         <div class="m-lp-live-note">${escapeHtml(lpRejectionNote)}</div>
       </div>
@@ -839,6 +855,11 @@ ${renderHtmlTagOpen(options.initialTheme)}
                 <td class="tnum"><strong>Every 3 minutes</strong></td>
                 <td><span class="m-role-pill">Edge SWR Cache</span></td>
                 <td>Re-fetches all upstream admission &amp; market feeds, re-runs all 6 filtration stages, updates live prices and funnel counters (in-memory only).</td>
+              </tr>
+              <tr>
+                <td class="tnum"><strong>Every 10 minutes</strong></td>
+                <td><span class="m-role-pill">Cloudflare Cron + D1</span></td>
+                <td>Incrementally ingests active tokens across PumpSwap, Raydium LaunchLab, Meteora, DexScreener &amp; Jupiter, auto-verifies passing mints via Solana RPC + RugCheck, and automatically revokes stale or rugged entries (zero CoinGecko data stored).</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Every 15 minutes</strong></td>

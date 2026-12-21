@@ -1,0 +1,617 @@
+import { isSafeHttpsUrl, isValidSolanaMint, SOL_NATIVE_MINT } from "../types.js";
+import {
+  DEFAULT_UPSTREAM_TIMEOUT_MS,
+  fetchJsonWithTimeout,
+  finiteNumberOrNull,
+  isRecord,
+  nonNegativeIntOrNull,
+  nonNegativeNumberOrNull,
+  positiveNumberOrNull,
+  trimmedStringOrNull,
+} from "./fetch-utils.js";
+
+/**
+ * Direct keyless multi-venue Solana pool discovery feeds.
+ * Verified live 200 OK on 2026-12-21:
+ *  - PumpSwap (graduated Pump.fun AMM) via GeckoTerminal DEX pools
+ *  - Raydium LaunchLab via GeckoTerminal DEX pools
+ *  - Meteora DAMM v2 (Meteora DBC graduates) via GeckoTerminal DEX pools
+ *  - Raydium v3 live top-volume pools
+ *  - DexScreener top boosted & latest profiled Solana tokens + batched `/tokens/v1/solana/{mints}`
+ */
+const GECKOTERMINAL_VENUE_FEEDS = [
+  {
+    venueId: "pumpswap",
+    inferredLaunchpad: "pump.fun",
+    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/pumpswap/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
+  },
+  {
+    venueId: "raydium-launchlab",
+    inferredLaunchpad: "raydium-launchlab",
+    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/raydium-launchlab/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
+  },
+  {
+    venueId: "meteora",
+    inferredLaunchpad: "met-dbc",
+    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/meteora-damm-v2/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
+  },
+] as const;
+
+const RAYDIUM_TOP_POOLS_URL =
+  "https://api-v3.raydium.io/pools/info/list?poolType=all&poolSortField=volume24h&sortType=desc&pageSize=100&page=1";
+const DEXSCREENER_BOOSTS_URL =
+  "https://api.dexscreener.com/token-boosts/top/v1";
+const DEXSCREENER_PROFILES_URL =
+  "https://api.dexscreener.com/token-profiles/latest/v1";
+const DEXSCREENER_TOKENS_BASE_URL =
+  "https://api.dexscreener.com/tokens/v1/solana";
+
+const QUOTE_MINTS = new Set<string>([
+  SOL_NATIVE_MINT,
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+  "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB", // USD1
+  "USDSwr9ApdHk5bvJKMjzff41FfuX8bSxdKcR81vTwcA", // USDS
+]);
+
+const VENUE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export interface VenueDiscoveryRecord {
+  mint: string;
+  symbol: string | null;
+  name: string | null;
+  decimals: number | null;
+  logoUrl: string | null;
+  website: string | null;
+  twitter: string | null;
+  telegram: string | null;
+  /** Normalized Solana trading/launchpad venues where this mint has active pools. */
+  venues: string[];
+  /** Inferred audited launchpad protocol if graduated from a known curve. */
+  launchpad: string | null;
+  graduatedPool: string | null;
+  pairCreatedAtMs: number | null;
+  priceUsd: number | null;
+  change1hPct: number | null;
+  change24hPct: number | null;
+  liquidityUsd: number | null;
+  volume24hUsd: number | null;
+  marketCapUsd: number | null;
+  fdvUsd: number | null;
+  buys24h: number | null;
+  sells24h: number | null;
+}
+
+export interface MultiVenueDiscoveryResult {
+  byMint: Map<string, VenueDiscoveryRecord>;
+  venuesByMint: Map<string, Set<string>>;
+  activeVenues: string[];
+}
+
+let cachedDiscovery: {
+  fetchedAt: number;
+  result: MultiVenueDiscoveryResult;
+} | null = null;
+
+export function clearMultiVenueDiscoveryCache(): void {
+  cachedDiscovery = null;
+}
+
+export function normalizeDexVenueId(rawDexId: string): string | null {
+  const clean = rawDexId.trim().toLowerCase();
+  if (!clean) return null;
+  if (clean.includes("pumpswap") || clean === "pump") return "pumpswap";
+  if (clean.includes("launchlab")) return "raydium-launchlab";
+  if (clean.includes("raydium")) return "raydium";
+  if (clean.includes("meteora")) return "meteora";
+  if (clean.includes("orca") || clean.includes("whirlpool")) return "orca";
+  if (clean.includes("phoenix")) return "phoenix";
+  if (clean.includes("lifinity")) return "lifinity";
+  if (clean.includes("openbook")) return "openbook";
+  return null;
+}
+
+export function inferLaunchpadFromMintAndVenues(
+  mint: string,
+  venues: readonly string[],
+): string | null {
+  if (venues.includes("pumpswap") || mint.endsWith("pump")) return "pump.fun";
+  if (venues.includes("raydium-launchlab")) return "raydium-launchlab";
+  if (mint.endsWith("bonk")) return "letsbonk.fun";
+  if (mint.endsWith("BAGS")) return "bags";
+  if (venues.includes("meteora")) return "met-dbc";
+  return null;
+}
+
+function parseTimestampMs(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 1_500_000_000_000) {
+    return Math.trunc(raw);
+  }
+  if (typeof raw === "string" && raw.trim().length > 0) {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed) && parsed > 1_500_000_000_000) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+function ensureVenueRecord(
+  byMint: Map<string, VenueDiscoveryRecord>,
+  venuesByMint: Map<string, Set<string>>,
+  mint: string,
+): VenueDiscoveryRecord {
+  let rec = byMint.get(mint);
+  if (!rec) {
+    rec = {
+      mint,
+      symbol: null,
+      name: null,
+      decimals: null,
+      logoUrl: null,
+      website: null,
+      twitter: null,
+      telegram: null,
+      venues: [],
+      launchpad: null,
+      graduatedPool: null,
+      pairCreatedAtMs: null,
+      priceUsd: null,
+      change1hPct: null,
+      change24hPct: null,
+      liquidityUsd: null,
+      volume24hUsd: null,
+      marketCapUsd: null,
+      fdvUsd: null,
+      buys24h: null,
+      sells24h: null,
+    };
+    byMint.set(mint, rec);
+  }
+  if (!venuesByMint.has(mint)) {
+    venuesByMint.set(mint, new Set<string>());
+  }
+  return rec;
+}
+
+function addVenueTag(
+  rec: VenueDiscoveryRecord,
+  venuesByMint: Map<string, Set<string>>,
+  venueId: string,
+): void {
+  const set = venuesByMint.get(rec.mint) ?? new Set<string>();
+  set.add(venueId);
+  venuesByMint.set(rec.mint, set);
+  if (!rec.venues.includes(venueId)) {
+    rec.venues.push(venueId);
+  }
+}
+
+function parseGeckoTerminalVenuePayload(
+  payload: unknown,
+  venueId: string,
+  inferredLaunchpad: string,
+  byMint: Map<string, VenueDiscoveryRecord>,
+  venuesByMint: Map<string, Set<string>>,
+): number {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) return 0;
+
+  const includedMap = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(payload.included)) {
+    for (const inc of payload.included) {
+      if (isRecord(inc) && typeof inc.id === "string" && isRecord(inc.attributes)) {
+        includedMap.set(inc.id, inc.attributes);
+      }
+    }
+  }
+
+  let parsed = 0;
+  for (const pool of payload.data) {
+    if (!isRecord(pool) || !isRecord(pool.attributes)) continue;
+    const attr = pool.attributes;
+    const rel = isRecord(pool.relationships) ? pool.relationships : null;
+    const baseData =
+      rel && isRecord(rel.base_token) && isRecord(rel.base_token.data)
+        ? rel.base_token.data
+        : null;
+    const baseId = typeof baseData?.id === "string" ? baseData.id : null;
+    if (!baseId) continue;
+
+    const baseAttr = includedMap.get(baseId);
+    const mint =
+      (baseAttr && typeof baseAttr.address === "string"
+        ? baseAttr.address.trim()
+        : baseId.replace(/^solana_/, "").trim()) ?? "";
+    if (!isValidSolanaMint(mint) || QUOTE_MINTS.has(mint)) continue;
+
+    const rec = ensureVenueRecord(byMint, venuesByMint, mint);
+    addVenueTag(rec, venuesByMint, venueId);
+    if (!rec.launchpad) rec.launchpad = inferredLaunchpad;
+
+    if (baseAttr) {
+      rec.symbol ??= trimmedStringOrNull(baseAttr.symbol, 32);
+      rec.name ??= trimmedStringOrNull(baseAttr.name, 96);
+      const dec = baseAttr.decimals;
+      if (
+        rec.decimals === null &&
+        typeof dec === "number" &&
+        Number.isInteger(dec) &&
+        dec >= 0 &&
+        dec <= 18
+      ) {
+        rec.decimals = dec;
+      }
+      const img = typeof baseAttr.image_url === "string" ? baseAttr.image_url.trim() : "";
+      if (!rec.logoUrl && img && img !== "missing.png" && isSafeHttpsUrl(img)) {
+        rec.logoUrl = img;
+      }
+    }
+
+    const poolAddr = trimmedStringOrNull(attr.address, 64);
+    const liq = nonNegativeNumberOrNull(attr.reserve_in_usd);
+    const volObj = isRecord(attr.volume_usd) ? attr.volume_usd : null;
+    const vol24 = nonNegativeNumberOrNull(volObj?.h24);
+    const price = positiveNumberOrNull(attr.base_token_price_usd);
+    const chgObj = isRecord(attr.price_change_percentage)
+      ? attr.price_change_percentage
+      : null;
+    const chg1h = finiteNumberOrNull(chgObj?.h1);
+    const chg24 = finiteNumberOrNull(chgObj?.h24);
+    const createdMs = parseTimestampMs(attr.pool_created_at);
+    const txObj = isRecord(attr.transactions) ? attr.transactions : null;
+    const tx24 = txObj && isRecord(txObj.h24) ? txObj.h24 : null;
+    const buys24 = nonNegativeIntOrNull(tx24?.buys);
+    const sells24 = nonNegativeIntOrNull(tx24?.sells);
+
+    // Keep metrics from the deepest pool for this mint
+    if (liq !== null && (rec.liquidityUsd === null || liq > rec.liquidityUsd)) {
+      rec.liquidityUsd = liq;
+      if (poolAddr) rec.graduatedPool = poolAddr;
+      if (price !== null) rec.priceUsd = price;
+      if (chg1h !== null) rec.change1hPct = chg1h;
+      if (chg24 !== null) rec.change24hPct = chg24;
+    } else if (!rec.graduatedPool && poolAddr) {
+      rec.graduatedPool = poolAddr;
+    }
+
+    if (vol24 !== null) {
+      rec.volume24hUsd = (rec.volume24hUsd ?? 0) + vol24;
+    }
+    if (buys24 !== null) rec.buys24h = (rec.buys24h ?? 0) + buys24;
+    if (sells24 !== null) rec.sells24h = (rec.sells24h ?? 0) + sells24;
+    if (
+      createdMs !== null &&
+      (rec.pairCreatedAtMs === null || createdMs < rec.pairCreatedAtMs)
+    ) {
+      rec.pairCreatedAtMs = createdMs;
+    }
+    rec.marketCapUsd ??= positiveNumberOrNull(attr.market_cap_usd);
+    rec.fdvUsd ??= positiveNumberOrNull(attr.fdv_usd);
+    parsed += 1;
+  }
+  return parsed;
+}
+
+function parseRaydiumPoolsPayload(
+  payload: unknown,
+  byMint: Map<string, VenueDiscoveryRecord>,
+  venuesByMint: Map<string, Set<string>>,
+): number {
+  if (!isRecord(payload) || !isRecord(payload.data) || !Array.isArray(payload.data.data)) {
+    return 0;
+  }
+
+  let parsed = 0;
+  for (const pool of payload.data.data) {
+    if (!isRecord(pool)) continue;
+    const poolId = trimmedStringOrNull(pool.id, 64);
+    const tvl = nonNegativeNumberOrNull(pool.tvl);
+    const day = isRecord(pool.day) ? pool.day : null;
+    const vol24 = nonNegativeNumberOrNull(day?.volume);
+
+    const mints = [pool.mintA, pool.mintB];
+    for (const rawMint of mints) {
+      if (!isRecord(rawMint)) continue;
+      const addr = typeof rawMint.address === "string" ? rawMint.address.trim() : "";
+      if (!isValidSolanaMint(addr) || QUOTE_MINTS.has(addr)) continue;
+
+      const rec = ensureVenueRecord(byMint, venuesByMint, addr);
+      addVenueTag(rec, venuesByMint, "raydium");
+      rec.symbol ??= trimmedStringOrNull(rawMint.symbol, 32);
+      rec.name ??= trimmedStringOrNull(rawMint.name, 96);
+      const dec = rawMint.decimals;
+      if (
+        rec.decimals === null &&
+        typeof dec === "number" &&
+        Number.isInteger(dec) &&
+        dec >= 0 &&
+        dec <= 18
+      ) {
+        rec.decimals = dec;
+      }
+      const logo = typeof rawMint.logoURI === "string" ? rawMint.logoURI.trim() : "";
+      if (!rec.logoUrl && logo && isSafeHttpsUrl(logo)) {
+        rec.logoUrl = logo;
+      }
+      if (tvl !== null && (rec.liquidityUsd === null || tvl > rec.liquidityUsd)) {
+        rec.liquidityUsd = tvl;
+        if (poolId) rec.graduatedPool = poolId;
+      }
+      if (vol24 !== null && (rec.volume24hUsd === null || vol24 > rec.volume24hUsd)) {
+        rec.volume24hUsd = vol24;
+      }
+      parsed += 1;
+    }
+  }
+  return parsed;
+}
+
+function parseDexScreenerPairsPayload(
+  payload: unknown,
+  byMint: Map<string, VenueDiscoveryRecord>,
+  venuesByMint: Map<string, Set<string>>,
+): number {
+  const pairs = Array.isArray(payload)
+    ? payload
+    : isRecord(payload) && Array.isArray(payload.pairs)
+      ? payload.pairs
+      : [];
+
+  let parsed = 0;
+  for (const pair of pairs) {
+    if (!isRecord(pair) || pair.chainId !== "solana") continue;
+    const base = isRecord(pair.baseToken) ? pair.baseToken : null;
+    const mint = typeof base?.address === "string" ? base.address.trim() : "";
+    if (!isValidSolanaMint(mint) || QUOTE_MINTS.has(mint)) continue;
+
+    const dexRaw = typeof pair.dexId === "string" ? pair.dexId : "";
+    const venueId = normalizeDexVenueId(dexRaw);
+    const rec = ensureVenueRecord(byMint, venuesByMint, mint);
+    if (venueId) {
+      addVenueTag(rec, venuesByMint, venueId);
+    }
+
+    rec.symbol ??= trimmedStringOrNull(base?.symbol, 32);
+    rec.name ??= trimmedStringOrNull(base?.name, 96);
+
+    const info = isRecord(pair.info) ? pair.info : null;
+    if (info) {
+      const img = typeof info.imageUrl === "string" ? info.imageUrl.trim() : "";
+      if (!rec.logoUrl && img && isSafeHttpsUrl(img)) rec.logoUrl = img;
+      if (Array.isArray(info.websites)) {
+        for (const w of info.websites) {
+          if (isRecord(w) && typeof w.url === "string" && isSafeHttpsUrl(w.url.trim())) {
+            rec.website ??= w.url.trim();
+            break;
+          }
+        }
+      }
+      if (Array.isArray(info.socials)) {
+        for (const s of info.socials) {
+          if (!isRecord(s) || typeof s.url !== "string") continue;
+          const u = s.url.trim();
+          if (!isSafeHttpsUrl(u)) continue;
+          const t = typeof s.type === "string" ? s.type.toLowerCase() : "";
+          if (t === "twitter" && !rec.twitter) rec.twitter = u;
+          if (t === "telegram" && !rec.telegram) rec.telegram = u;
+        }
+      }
+    }
+
+    const liqObj = isRecord(pair.liquidity) ? pair.liquidity : null;
+    const liq = nonNegativeNumberOrNull(liqObj?.usd);
+    const volObj = isRecord(pair.volume) ? pair.volume : null;
+    const vol24 = nonNegativeNumberOrNull(volObj?.h24);
+    const chgObj = isRecord(pair.priceChange) ? pair.priceChange : null;
+    const chg1h = finiteNumberOrNull(chgObj?.h1);
+    const chg24 = finiteNumberOrNull(chgObj?.h24);
+    const txObj = isRecord(pair.txns) ? pair.txns : null;
+    const tx24 = txObj && isRecord(txObj.h24) ? txObj.h24 : null;
+    const buys24 = nonNegativeIntOrNull(tx24?.buys);
+    const sells24 = nonNegativeIntOrNull(tx24?.sells);
+    const price = positiveNumberOrNull(pair.priceUsd);
+    const createdMs = parseTimestampMs(pair.pairCreatedAt);
+    const pairAddr = trimmedStringOrNull(pair.pairAddress, 64);
+
+    if (liq !== null && (rec.liquidityUsd === null || liq > rec.liquidityUsd)) {
+      rec.liquidityUsd = liq;
+      if (pairAddr) rec.graduatedPool = pairAddr;
+      if (price !== null) rec.priceUsd = price;
+      if (chg1h !== null) rec.change1hPct = chg1h;
+      if (chg24 !== null) rec.change24hPct = chg24;
+    } else if (!rec.graduatedPool && pairAddr) {
+      rec.graduatedPool = pairAddr;
+    }
+
+    if (vol24 !== null && (rec.volume24hUsd === null || vol24 > rec.volume24hUsd)) {
+      rec.volume24hUsd = vol24;
+    }
+    if (buys24 !== null && (rec.buys24h === null || buys24 > rec.buys24h)) {
+      rec.buys24h = buys24;
+    }
+    if (sells24 !== null && (rec.sells24h === null || sells24 > rec.sells24h)) {
+      rec.sells24h = sells24;
+    }
+    if (
+      createdMs !== null &&
+      (rec.pairCreatedAtMs === null || createdMs < rec.pairCreatedAtMs)
+    ) {
+      rec.pairCreatedAtMs = createdMs;
+    }
+    rec.marketCapUsd ??= positiveNumberOrNull(pair.marketCap);
+    rec.fdvUsd ??= positiveNumberOrNull(pair.fdv);
+    rec.launchpad ??= inferLaunchpadFromMintAndVenues(mint, rec.venues);
+    parsed += 1;
+  }
+  return parsed;
+}
+
+/**
+ * Enriches up to 60 Solana mints via DexScreener's batched `/tokens/v1/solana/{mints}`
+ * endpoint (30 mints/request) to obtain real multi-venue DEX pair telemetry
+ * (`dexId`, `liquidity.usd`, `volume.h24`, `txns.h24.buys/sells`, `pairCreatedAt`)
+ * even for tokens not yet indexed by Jupiter or CoinGecko.
+ */
+export async function enrichMintsViaDexScreener(
+  mints: readonly string[],
+  byMint: Map<string, VenueDiscoveryRecord>,
+  venuesByMint: Map<string, Set<string>>,
+  options: {
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+  } = {},
+): Promise<void> {
+  const timeoutMs = Math.min(options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS, 4_500);
+  const cleanMints: string[] = [];
+  const seen = new Set<string>();
+  for (const m of mints) {
+    if (!seen.has(m) && isValidSolanaMint(m) && !QUOTE_MINTS.has(m)) {
+      seen.add(m);
+      cleanMints.push(m);
+    }
+    if (cleanMints.length >= 60) break;
+  }
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < cleanMints.length; i += 30) {
+    chunks.push(cleanMints.slice(i, i + 30));
+  }
+
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const payload = await fetchJsonWithTimeout(
+        `${DEXSCREENER_TOKENS_BASE_URL}/${chunk.join(",")}`,
+        {
+          headers: {
+            accept: "application/json",
+            "user-agent": "PennysiaTokens/1.0 (+https://pennysia.com)",
+          },
+          timeoutMs,
+          fetchImpl: options.fetchImpl,
+        },
+      );
+      parseDexScreenerPairsPayload(payload, byMint, venuesByMint);
+    }),
+  );
+}
+
+/**
+ * Discovers active & graduated Solana tokens across PumpSwap, Raydium LaunchLab,
+ * Raydium pools, Meteora DAMM v2, and DexScreener in parallel.
+ * Uses a 5-minute in-memory cache so public DEX APIs are never burst-limited.
+ */
+export async function fetchMultiVenueDiscovery(options: {
+  fetchImpl?: typeof fetch;
+  nowMs?: number;
+  timeoutMs?: number;
+  bypassCache?: boolean;
+} = {}): Promise<MultiVenueDiscoveryResult> {
+  const now = options.nowMs ?? Date.now();
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  if (useCache && cachedDiscovery && now - cachedDiscovery.fetchedAt < VENUE_CACHE_TTL_MS) {
+    return cachedDiscovery.result;
+  }
+
+  const timeoutMs = Math.min(options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS, 4_500);
+  const headers = {
+    accept: "application/json",
+    "user-agent": "PennysiaTokens/1.0 (+https://pennysia.com)",
+  };
+
+  const [gtResults, raydiumPools, dsBoosts, dsProfiles] = await Promise.all([
+    Promise.all(
+      GECKOTERMINAL_VENUE_FEEDS.map(async (feed) => ({
+        feed,
+        payload: await fetchJsonWithTimeout(feed.url, {
+          headers,
+          timeoutMs,
+          fetchImpl: options.fetchImpl,
+        }),
+      })),
+    ),
+    fetchJsonWithTimeout(RAYDIUM_TOP_POOLS_URL, {
+      headers,
+      timeoutMs,
+      fetchImpl: options.fetchImpl,
+    }),
+    fetchJsonWithTimeout(DEXSCREENER_BOOSTS_URL, {
+      headers,
+      timeoutMs,
+      fetchImpl: options.fetchImpl,
+    }),
+    fetchJsonWithTimeout(DEXSCREENER_PROFILES_URL, {
+      headers,
+      timeoutMs,
+      fetchImpl: options.fetchImpl,
+    }),
+  ]);
+
+  const byMint = new Map<string, VenueDiscoveryRecord>();
+  const venuesByMint = new Map<string, Set<string>>();
+  const activeVenuesSet = new Set<string>();
+
+  for (const { feed, payload } of gtResults) {
+    const count = parseGeckoTerminalVenuePayload(
+      payload,
+      feed.venueId,
+      feed.inferredLaunchpad,
+      byMint,
+      venuesByMint,
+    );
+    if (count > 0) activeVenuesSet.add(feed.venueId);
+  }
+
+  if (parseRaydiumPoolsPayload(raydiumPools, byMint, venuesByMint) > 0) {
+    activeVenuesSet.add("raydium");
+  }
+
+  // Collect DexScreener trending/profiled Solana mints + enrich all discovered mints via DexScreener
+  const dsMintsToEnrich: string[] = [];
+  const dsSeen = new Set<string>();
+  const collectDsList = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!isRecord(item) || item.chainId !== "solana") continue;
+      const addr =
+        typeof item.tokenAddress === "string" ? item.tokenAddress.trim() : "";
+      if (addr && isValidSolanaMint(addr) && !QUOTE_MINTS.has(addr) && !dsSeen.has(addr)) {
+        dsSeen.add(addr);
+        dsMintsToEnrich.push(addr);
+      }
+    }
+  };
+  collectDsList(dsBoosts);
+  collectDsList(dsProfiles);
+  // Also include PumpSwap / LaunchLab / Meteora discovered mints so we get cross-venue pairs & 24h buys/sells
+  for (const mint of byMint.keys()) {
+    if (!dsSeen.has(mint)) {
+      dsSeen.add(mint);
+      dsMintsToEnrich.push(mint);
+    }
+  }
+
+  if (dsMintsToEnrich.length > 0) {
+    await enrichMintsViaDexScreener(dsMintsToEnrich, byMint, venuesByMint, {
+      fetchImpl: options.fetchImpl,
+      timeoutMs,
+    });
+    activeVenuesSet.add("dexscreener");
+  }
+
+  // Finalize launchpad inference for every discovered mint
+  for (const rec of byMint.values()) {
+    rec.launchpad ??= inferLaunchpadFromMintAndVenues(rec.mint, rec.venues);
+  }
+
+  const result: MultiVenueDiscoveryResult = {
+    byMint,
+    venuesByMint,
+    activeVenues: Array.from(activeVenuesSet),
+  };
+
+  if (useCache && byMint.size > 0) {
+    cachedDiscovery = { fetchedAt: now, result };
+  }
+
+  return result;
+}

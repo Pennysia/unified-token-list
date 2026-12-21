@@ -149,6 +149,8 @@ export interface RiskFlagEvaluationInput {
   rpcVerified: boolean | null;
   metadataMutable: boolean | null;
   graduatedPool: string | null;
+  rugcheckScore?: number | null;
+  lpLockedPct?: number | null;
   admissionSourceCount: number;
   isCoreCurated: boolean;
 }
@@ -274,6 +276,36 @@ export function computeTokenRiskFlags(
       severity: "warn",
     });
   }
+  if (
+    typeof input.rugcheckScore === "number" &&
+    Number.isFinite(input.rugcheckScore)
+  ) {
+    const rounded = Math.round(input.rugcheckScore);
+    if (rounded <= 45) {
+      flags.push({
+        code: "rugcheck_pass",
+        label: `RugCheck Pass (${rounded}/100 risk)`,
+        severity: "pass",
+      });
+    } else {
+      flags.push({
+        code: "rugcheck_warn",
+        label: `RugCheck Risk (${rounded}/100)`,
+        severity: rounded >= 70 ? "critical" : "warn",
+      });
+    }
+  }
+  if (
+    typeof input.lpLockedPct === "number" &&
+    Number.isFinite(input.lpLockedPct) &&
+    input.lpLockedPct >= 80
+  ) {
+    flags.push({
+      code: "lp_locked",
+      label: `LP Locked ${Math.round(input.lpLockedPct)}%`,
+      severity: "pass",
+    });
+  }
 
   return flags;
 }
@@ -309,5 +341,10 @@ export function createEmptyPipelineStats(): PipelineStats {
       launchpads: 0,
       coingecko: 0,
     },
+    rugcheckEvaluated: 0,
+    rugcheckRejected: 0,
+    singleVenuePromoted: 0,
+    d1AutoVerified: 0,
+    venuesActive: [],
   };
 }

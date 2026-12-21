@@ -15,6 +15,7 @@ import {
   getPrivateRegistry,
   getStaticBlockedMints,
   REGISTRY_CACHE_TTL_MS,
+  toPrivateApiSnapshot,
 } from "./registry.js";
 import {
   clearCoinGeckoCache,
@@ -39,7 +40,10 @@ import {
 import { fetchOrcaWhitelistedSource } from "./sources/orca.js";
 import { fetchRaydiumMintListSource } from "./sources/raydium.js";
 import { fetchSanctumLstSource } from "./sources/sanctum.js";
-import { parseOnChainMintAccount } from "./sources/solana-rpc.js";
+import {
+  type OnChainMintInspection,
+  parseOnChainMintAccount,
+} from "./sources/solana-rpc.js";
 import { formatPriceUsd, sliceSparkline24h } from "./ui-shared.js";
 import {
   fetchTokensXyzSource,
@@ -2294,5 +2298,260 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(html).toContain("Pump.fun");
     expect(html).toContain("Raydium LaunchLab");
     expect(html).toContain("Meteora DBC");
+    expect(html).toContain("RugCheck On-Chain Safety Engine");
+    expect(html).toContain("Cloudflare Cron + D1");
+  });
+
+  it("verifies single-venue PumpSwap tokens via Solana RPC + RugCheck, blocks bundled sniper rings, and strips UI-only fields in private API", async () => {
+    const { parseRugCheckSummary, evaluateRugCheckSafety } = await import(
+      "./sources/rugcheck.js"
+    );
+    const { fetchMultiVenueDiscovery } = await import("./sources/venues.js");
+
+    const nowMs = Date.UTC(2026, 11, 21, 12, 0, 0);
+    const pumpMint = "9pxxZhzPLxn8ANm5oYd5zeMMBnW6K6uLWqHTTwGCpump";
+
+    // 1. RugCheck risk direction: lower = safer (BONK = 7 passes; bundled sniper ring = 54 fails)
+    const cleanRc = parseRugCheckSummary(pumpMint, {
+      tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      score: 101,
+      score_normalised: 7,
+      lpLockedPct: 99.4,
+      risks: [{ name: "Mutable metadata", level: "warn", score: 100 }],
+    });
+    expect(cleanRc).not.toBeNull();
+    expect(evaluateRugCheckSafety(cleanRc!).safe).toBe(true);
+
+    const sniperRingRc = parseRugCheckSummary(pumpMint, {
+      tokenProgram: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      score: 12801,
+      score_normalised: 54,
+      lpLockedPct: 77.5,
+      risks: [
+        { name: "High holder correlation", level: "warn", value: "(18)", score: 2800 },
+      ],
+    });
+    expect(sniperRingRc).not.toBeNull();
+    expect(evaluateRugCheckSafety(sniperRingRc!).safe).toBe(false);
+    expect(evaluateRugCheckSafety(sniperRingRc!).reasons).toContain(
+      "rugcheck_high_risk_score",
+    );
+
+    // 2. Single-venue PumpSwap-only candidate (NO Jupiter organicScore!) passes with RPC + RugCheck + balanced DEX activity
+    const singleVenueCandidate: RawLaunchpadCandidate = {
+      mint: pumpMint,
+      symbol: "PUMPONLY",
+      name: "PumpSwap Native Token",
+      decimals: 6,
+      program: "spl-token",
+      logoUrl: "https://cdn.example.com/pumponly.png",
+      website: "https://pumponly.example.com",
+      twitter: null,
+      telegram: null,
+      launchpad: "pump.fun",
+      graduatedPool: "BPpbk1Qmjn87RJBdBNYXg2hvuR86LydBnGdcMT34ge2",
+      createdAtMs: nowMs - 48 * 60 * 60 * 1000,
+      priceUsd: 0.042,
+      change1hPct: 2.1,
+      change24hPct: 14.5,
+      marketCapUsd: 4_200_000,
+      fdvUsd: 4_200_000,
+      liquidityUsd: 120_000,
+      volume24hUsd: 450_000,
+      organicVolume24hUsd: null,
+      sellVolume24hUsd: null,
+      numBuys24h: 420,
+      numSells24h: 360,
+      volume1hUsd: null,
+      trades1h: null,
+      traders1h: null,
+      trades24h: 780,
+      traders24h: null,
+      holders: null,
+      circulatingSupply: null,
+      totalSupply: null,
+      organicScore: null,
+      mintAuthorityDisabled: null,
+      freezeAuthorityDisabled: null,
+      topHoldersPct: null,
+      devBalancePct: null,
+      listedVenues: ["pumpswap"],
+      tags: [],
+    };
+
+    const cleanSplRpc: OnChainMintInspection = {
+      mint: pumpMint,
+      exists: true,
+      program: "spl-token",
+      decimals: 6,
+      isInitialized: true,
+      mintAuthority: null,
+      freezeAuthority: null,
+      extensions: {
+        hasPermanentDelegate: false,
+        hasTransferHookProgram: false,
+        hasTransferHookAuthority: false,
+        hasNonTransferable: false,
+        hasPausable: false,
+        hasDefaultFrozenState: false,
+        hasMintCloseAuthority: false,
+        transferFeeBps: null,
+        hasTransferFeeAuthority: false,
+        metadataMutable: false,
+        extensionNames: [],
+      },
+      criticalFlags: [],
+    };
+
+    const singlePass = evaluateLaunchpadCandidate(
+      singleVenueCandidate,
+      cleanSplRpc,
+      nowMs,
+      cleanRc,
+    );
+    expect(singlePass.admitted).toBe(true);
+    expect(singlePass.verificationPath).toBe("single-venue-rpc+rugcheck");
+
+    // Fails closed when RugCheck is missing or shows bundled sniper ring or wash-volume anomaly
+    expect(
+      evaluateLaunchpadCandidate(singleVenueCandidate, cleanSplRpc, nowMs, null)
+        .reasons,
+    ).toContain("single_venue_rugcheck_required");
+    expect(
+      evaluateLaunchpadCandidate(
+        singleVenueCandidate,
+        cleanSplRpc,
+        nowMs,
+        sniperRingRc,
+      ).admitted,
+    ).toBe(false);
+    expect(
+      evaluateLaunchpadCandidate(
+        { ...singleVenueCandidate, volume24hUsd: 8_000_000 }, // >50x $120K liq
+        cleanSplRpc,
+        nowMs,
+        cleanRc,
+      ).reasons,
+    ).toContain("wash_volume_anomaly");
+
+    // 3. Multi-venue discovery + unified `listedOn` + strict stripping in `toPrivateApiSnapshot`
+    const venueFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("dexes/pumpswap/pools")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                attributes: {
+                  address: "BPpbk1Qmjn87RJBdBNYXg2hvuR86LydBnGdcMT34ge2",
+                  base_token_price_usd: "0.042",
+                  reserve_in_usd: "120000",
+                  volume_usd: { h24: "450000" },
+                  pool_created_at: new Date(nowMs - 48 * 3600_000).toISOString(),
+                  transactions: { h24: { buys: 420, sells: 360 } },
+                },
+                relationships: {
+                  base_token: { data: { id: `solana_${pumpMint}` } },
+                },
+              },
+            ],
+            included: [
+              {
+                id: `solana_${pumpMint}`,
+                attributes: {
+                  address: pumpMint,
+                  symbol: "PUMPONLY",
+                  name: "PumpSwap Native Token",
+                  decimals: 6,
+                  image_url: "https://cdn.example.com/pumponly.png",
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const venueDisc = await fetchMultiVenueDiscovery({
+      fetchImpl: venueFetch,
+      nowMs,
+      bypassCache: true,
+    });
+    expect(venueDisc.activeVenues).toContain("pumpswap");
+    expect(venueDisc.byMint.get(pumpMint)?.launchpad).toBe("pump.fun");
+
+    const snap = buildRegistrySnapshot({
+      venueDiscovery: venueDisc,
+      launchpads: {
+        admitted: new Map([
+          [
+            pumpMint,
+            {
+              ...singleVenueCandidate,
+              rpcVerified: true,
+              metadataMutable: false,
+              rugcheckScore: 7,
+              lpLockedPct: 99.4,
+              verificationPath: "single-venue-rpc+rugcheck",
+            },
+          ],
+        ]),
+        evaluatedCount: 1,
+        rejectedCount: 0,
+        rejectionReasons: {},
+        rugcheckEvaluated: 1,
+        rugcheckRejected: 0,
+        singleVenuePromoted: 1,
+      },
+      nowMs,
+    });
+
+    const uiToken = snap.tokens.find((t) => t.mint === pumpMint);
+    expect(uiToken?.status).toBe("verified");
+    expect(uiToken?.listedOn).toContain("pumpswap");
+    expect(uiToken?.listedOn).toContain("pump.fun");
+    expect(uiToken?.risk.rugcheckScore).toBe(7);
+    expect(uiToken?.risk.lpLockedPct).toBe(99.4);
+
+    // Private API snapshot must strip all UI-only fields cleanly for UPB wire compatibility
+    const privateSnap = toPrivateApiSnapshot(snap);
+    const apiToken = privateSnap.tokens.find((t) => t.mint === pumpMint);
+    expect(apiToken).toBeDefined();
+    expect("listedOn" in (apiToken ?? {})).toBe(false);
+    expect("rugcheckScore" in (apiToken?.risk ?? {})).toBe(false);
+    expect("lpLockedPct" in (apiToken?.risk ?? {})).toBe(false);
+    expect("verificationTier" in (apiToken?.risk ?? {})).toBe(false);
+
+    // 4. POST /private/v1/sweep is opaque 404 without ADMIN_TOKEN and 200 with valid Bearer ADMIN_TOKEN
+    const envWithAdmin = makeEnv({ ADMIN_TOKEN: TEST_ADMIN_TOKEN });
+    const unauthSweep = await handleRequest(
+      new Request("https://tokens.pennysia.com/private/v1/sweep", {
+        method: "POST",
+      }),
+      envWithAdmin,
+      { fetchImpl: venueFetch, nowMs },
+    );
+    expect(unauthSweep.status).toBe(404);
+
+    const authSweep = await handleRequest(
+      new Request("https://tokens.pennysia.com/private/v1/sweep", {
+        method: "POST",
+        headers: { authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+      }),
+      envWithAdmin,
+      { fetchImpl: venueFetch, nowMs },
+    );
+    expect(authSweep.status).toBe(200);
+    const sweepBody = (await authSweep.json()) as {
+      ok: boolean;
+      sweep: { discoveredCount: number };
+    };
+    expect(sweepBody.ok).toBe(true);
+    expect(sweepBody.sweep.discoveredCount).toBeGreaterThanOrEqual(1);
   });
 });

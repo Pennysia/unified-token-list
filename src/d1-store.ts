@@ -1,0 +1,536 @@
+import {
+  evaluateLaunchpadCandidate,
+  fetchVerifiedLaunchpadSource,
+  type LaunchpadTokenRecord,
+  type RawLaunchpadCandidate,
+} from "./sources/launchpads.js";
+import { fetchRugCheckSummaries } from "./sources/rugcheck.js";
+import { inspectSolanaMintsOnChain } from "./sources/solana-rpc.js";
+import {
+  enrichMintsViaDexScreener,
+  fetchMultiVenueDiscovery,
+  type VenueDiscoveryRecord,
+} from "./sources/venues.js";
+import {
+  isSafeHttpsUrl,
+  isValidSolanaMint,
+  type TokenProgram,
+  type WorkerEnv,
+} from "./types.js";
+
+/** Auto-verified D1 entries older than 24h without re-verification are excluded (fail closed). */
+export const D1_AUTO_VERIFIED_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Re-verify oldest auto-verified entries every 2 hours during Cron sweeps for auto-revocation. */
+const D1_REVERIFY_INTERVAL_MS = 2 * 60 * 60 * 1000;
+const D1_REVERIFY_BATCH_SIZE = 20;
+
+interface DiscoveredTokenRow {
+  mint: string;
+  symbol: string;
+  name: string;
+  decimals: number | null;
+  program: string;
+  logo_url: string | null;
+  website: string | null;
+  twitter: string | null;
+  telegram: string | null;
+  launchpad: string | null;
+  graduated_pool: string | null;
+  listed_venues: string;
+  tier: string;
+  verification_path: string | null;
+  rpc_verified: number;
+  mint_authority_revoked: number | null;
+  freeze_authority_revoked: number | null;
+  metadata_mutable: number | null;
+  rugcheck_score: number | null;
+  lp_locked_pct: number | null;
+  liquidity_usd: number | null;
+  volume_24h_usd: number | null;
+  organic_volume_24h_usd: number | null;
+  sell_volume_24h_usd: number | null;
+  num_buys_24h: number | null;
+  num_sells_24h: number | null;
+  traders_24h: number | null;
+  holders: number | null;
+  organic_score: number | null;
+  top_holders_pct: number | null;
+  dev_balance_pct: number | null;
+  price_usd: number | null;
+  change_24h_pct: number | null;
+  market_cap_usd: number | null;
+  fdv_usd: number | null;
+  created_at_ms: number | null;
+  last_verified_at: number;
+}
+
+export interface SweepRunResult {
+  enabled: boolean;
+  discoveredCount: number;
+  evaluatedCount: number;
+  promotedCount: number;
+  revokedCount: number;
+  rugcheckRejected: number;
+  durationMs: number;
+}
+
+function parseJsonStringArray(raw: unknown): string[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((v): v is string => typeof v === "string" && v.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function boolFromInt(v: number | null | undefined): boolean | null {
+  if (v === 1) return true;
+  if (v === 0) return false;
+  return null;
+}
+
+function intFromBool(v: boolean | null | undefined): number | null {
+  if (v === true) return 1;
+  if (v === false) return 0;
+  return null;
+}
+
+function rowToLaunchpadRecord(row: DiscoveredTokenRow): LaunchpadTokenRecord | null {
+  if (!isValidSolanaMint(row.mint) || !row.symbol || !row.name) return null;
+  const program: TokenProgram =
+    row.program === "token-2022" ? "token-2022" : "spl-token";
+  const logoUrl = row.logo_url && isSafeHttpsUrl(row.logo_url) ? row.logo_url : null;
+  const website = row.website && isSafeHttpsUrl(row.website) ? row.website : null;
+  const twitter = row.twitter && isSafeHttpsUrl(row.twitter) ? row.twitter : null;
+  const telegram = row.telegram && isSafeHttpsUrl(row.telegram) ? row.telegram : null;
+
+  return {
+    mint: row.mint,
+    symbol: row.symbol,
+    name: row.name,
+    decimals: typeof row.decimals === "number" ? row.decimals : null,
+    program,
+    logoUrl,
+    website,
+    twitter,
+    telegram,
+    launchpad: row.launchpad ?? "pump.fun",
+    graduatedPool: row.graduated_pool,
+    createdAtMs: row.created_at_ms,
+    priceUsd: row.price_usd,
+    change1hPct: null,
+    change24hPct: row.change_24h_pct,
+    marketCapUsd: row.market_cap_usd,
+    fdvUsd: row.fdv_usd,
+    liquidityUsd: row.liquidity_usd,
+    volume24hUsd: row.volume_24h_usd,
+    organicVolume24hUsd: row.organic_volume_24h_usd,
+    sellVolume24hUsd: row.sell_volume_24h_usd,
+    numBuys24h: row.num_buys_24h,
+    numSells24h: row.num_sells_24h,
+    volume1hUsd: null,
+    trades1h: null,
+    traders1h: null,
+    trades24h:
+      row.num_buys_24h !== null || row.num_sells_24h !== null
+        ? (row.num_buys_24h ?? 0) + (row.num_sells_24h ?? 0)
+        : null,
+    traders24h: row.traders_24h,
+    holders: row.holders,
+    circulatingSupply: null,
+    totalSupply: null,
+    organicScore: row.organic_score,
+    mintAuthorityDisabled: boolFromInt(row.mint_authority_revoked),
+    freezeAuthorityDisabled: boolFromInt(row.freeze_authority_revoked),
+    topHoldersPct: row.top_holders_pct,
+    devBalancePct: row.dev_balance_pct,
+    listedVenues: parseJsonStringArray(row.listed_venues),
+    tags: [],
+    rpcVerified: row.rpc_verified === 1,
+    metadataMutable: boolFromInt(row.metadata_mutable),
+    rugcheckScore: row.rugcheck_score,
+    lpLockedPct: row.lp_locked_pct,
+    verificationPath:
+      row.verification_path === "single-venue-rpc+rugcheck"
+        ? "single-venue-rpc+rugcheck"
+        : "jupiter+rpc",
+  };
+}
+
+/**
+ * Loads freshly auto-verified tokens (verified within the last 24h) from Cloudflare D1.
+ * Fails closed to an empty map if `REGISTRY_DB` is not bound or schema is uninitialized.
+ * Strictly zero CoinGecko data is ever persisted or read from D1.
+ */
+export async function loadAutoVerifiedFromD1(
+  db: D1Database | undefined,
+  nowMs: number = Date.now(),
+): Promise<Map<string, LaunchpadTokenRecord>> {
+  const result = new Map<string, LaunchpadTokenRecord>();
+  if (!db) return result;
+
+  const minVerifiedAt = nowMs - D1_AUTO_VERIFIED_MAX_AGE_MS;
+  try {
+    const query = await db
+      .prepare(
+        `SELECT * FROM discovered_tokens
+         WHERE tier = 'auto-verified' AND last_verified_at >= ?
+         ORDER BY COALESCE(liquidity_usd, 0) DESC
+         LIMIT 5000`,
+      )
+      .bind(minVerifiedAt)
+      .all<DiscoveredTokenRow>();
+
+    for (const row of query.results ?? []) {
+      const rec = rowToLaunchpadRecord(row);
+      if (rec) result.set(rec.mint, rec);
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 loadAutoVerifiedFromD1 skipped",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+  return result;
+}
+
+/**
+ * Persists newly admitted auto-verified launchpad / single-venue tokens into D1
+ * (non-CoinGecko on-chain RPC + RugCheck + DEX telemetry only).
+ */
+export async function upsertAutoVerifiedInD1(
+  db: D1Database | undefined,
+  admitted: ReadonlyMap<string, LaunchpadTokenRecord>,
+  nowMs: number = Date.now(),
+): Promise<number> {
+  if (!db || admitted.size === 0) return 0;
+
+  let written = 0;
+  const statements: D1PreparedStatement[] = [];
+  for (const rec of admitted.values()) {
+    const venuesJson = JSON.stringify(rec.listedVenues ?? []);
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO discovered_tokens (
+             mint, symbol, name, decimals, program, logo_url, website, twitter, telegram,
+             launchpad, graduated_pool, listed_venues, tier, verification_path,
+             rpc_verified, mint_authority_revoked, freeze_authority_revoked, metadata_mutable,
+             rugcheck_score, lp_locked_pct, liquidity_usd, volume_24h_usd, organic_volume_24h_usd,
+             sell_volume_24h_usd, num_buys_24h, num_sells_24h, traders_24h, holders,
+             organic_score, top_holders_pct, dev_balance_pct, price_usd, change_24h_pct,
+             market_cap_usd, fdv_usd, passed_gates, failed_gates,
+             created_at_ms, first_seen_at, last_verified_at, revoked_at
+           ) VALUES (
+             ?, ?, ?, ?, ?, ?, ?, ?, ?,
+             ?, ?, ?, 'auto-verified', ?,
+             ?, ?, ?, ?,
+             ?, ?, ?, ?, ?,
+             ?, ?, ?, ?, ?,
+             ?, ?, ?, ?, ?,
+             ?, ?, ?, '[]',
+             ?, ?, ?, NULL
+           )
+           ON CONFLICT(mint) DO UPDATE SET
+             symbol = excluded.symbol,
+             name = excluded.name,
+             decimals = COALESCE(excluded.decimals, discovered_tokens.decimals),
+             program = excluded.program,
+             logo_url = COALESCE(excluded.logo_url, discovered_tokens.logo_url),
+             website = COALESCE(excluded.website, discovered_tokens.website),
+             twitter = COALESCE(excluded.twitter, discovered_tokens.twitter),
+             telegram = COALESCE(excluded.telegram, discovered_tokens.telegram),
+             launchpad = COALESCE(excluded.launchpad, discovered_tokens.launchpad),
+             graduated_pool = COALESCE(excluded.graduated_pool, discovered_tokens.graduated_pool),
+             listed_venues = excluded.listed_venues,
+             tier = 'auto-verified',
+             verification_path = excluded.verification_path,
+             rpc_verified = excluded.rpc_verified,
+             mint_authority_revoked = excluded.mint_authority_revoked,
+             freeze_authority_revoked = excluded.freeze_authority_revoked,
+             metadata_mutable = excluded.metadata_mutable,
+             rugcheck_score = excluded.rugcheck_score,
+             lp_locked_pct = excluded.lp_locked_pct,
+             liquidity_usd = excluded.liquidity_usd,
+             volume_24h_usd = excluded.volume_24h_usd,
+             organic_volume_24h_usd = excluded.organic_volume_24h_usd,
+             sell_volume_24h_usd = excluded.sell_volume_24h_usd,
+             num_buys_24h = excluded.num_buys_24h,
+             num_sells_24h = excluded.num_sells_24h,
+             traders_24h = excluded.traders_24h,
+             holders = excluded.holders,
+             organic_score = excluded.organic_score,
+             top_holders_pct = excluded.top_holders_pct,
+             dev_balance_pct = excluded.dev_balance_pct,
+             price_usd = excluded.price_usd,
+             change_24h_pct = excluded.change_24h_pct,
+             market_cap_usd = excluded.market_cap_usd,
+             fdv_usd = excluded.fdv_usd,
+             passed_gates = excluded.passed_gates,
+             failed_gates = '[]',
+             last_verified_at = excluded.last_verified_at,
+             revoked_at = NULL`,
+        )
+        .bind(
+          rec.mint,
+          rec.symbol,
+          rec.name,
+          rec.decimals,
+          rec.program,
+          rec.logoUrl,
+          rec.website,
+          rec.twitter,
+          rec.telegram,
+          rec.launchpad,
+          rec.graduatedPool,
+          venuesJson,
+          rec.verificationPath,
+          rec.rpcVerified ? 1 : 0,
+          intFromBool(rec.mintAuthorityDisabled),
+          intFromBool(rec.freezeAuthorityDisabled),
+          intFromBool(rec.metadataMutable),
+          rec.rugcheckScore,
+          rec.lpLockedPct,
+          rec.liquidityUsd,
+          rec.volume24hUsd,
+          rec.organicVolume24hUsd,
+          rec.sellVolume24hUsd ?? null,
+          rec.numBuys24h ?? null,
+          rec.numSells24h ?? null,
+          rec.traders24h,
+          rec.holders,
+          rec.organicScore,
+          rec.topHoldersPct,
+          rec.devBalancePct,
+          rec.priceUsd,
+          rec.change24hPct,
+          rec.marketCapUsd,
+          rec.fdvUsd,
+          JSON.stringify([rec.verificationPath, "rpc", "rugcheck"]),
+          rec.createdAtMs,
+          nowMs,
+          nowMs,
+        ),
+    );
+    written += 1;
+  }
+
+  try {
+    await db.batch(statements);
+    return written;
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 upsertAutoVerifiedInD1 failed",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return 0;
+  }
+}
+
+/**
+ * Continuous Cron verification & auto-revocation sweep (`*\/10 * * * *`).
+ *
+ * 1. Discovers newly graduated/active tokens across PumpSwap, Raydium LaunchLab,
+ *    Raydium Pools, Meteora DAMM v2, DexScreener, and Jupiter v2.
+ * 2. Evaluates candidates through Solana RPC + RugCheck + 5-pillar automated rules
+ *    and promotes passing tokens into `discovered_tokens` (`tier = 'auto-verified'`).
+ * 3. Re-verifies the oldest `auto-verified` entries in D1 (`last_verified_at < now - 2h`)
+ *    and automatically revokes (`tier = 'revoked'`) any token whose liquidity died,
+ *    RugCheck turned `danger`, or authorities/extensions failed.
+ * 4. Logs an audit row in `pipeline_runs`.
+ */
+export async function runScheduledVerificationSweep(
+  env: WorkerEnv,
+  options: {
+    fetchImpl?: typeof fetch;
+    nowMs?: number;
+  } = {},
+): Promise<SweepRunResult> {
+  const startMs = Date.now();
+  const nowMs = options.nowMs ?? startMs;
+  const db = env.REGISTRY_DB;
+
+  const venueDiscovery = await fetchMultiVenueDiscovery({
+    fetchImpl: options.fetchImpl,
+    nowMs,
+    bypassCache: true,
+  });
+
+  const launchpads = await fetchVerifiedLaunchpadSource({
+    apiKey: env.JUPITER_API_KEY,
+    rpcUrl: env.SOLANA_RPC_URL,
+    fetchImpl: options.fetchImpl,
+    nowMs,
+    venueDiscovery,
+  });
+
+  if (!db) {
+    return {
+      enabled: false,
+      discoveredCount: venueDiscovery.byMint.size,
+      evaluatedCount: launchpads.evaluatedCount,
+      promotedCount: launchpads.admitted.size,
+      revokedCount: 0,
+      rugcheckRejected: launchpads.rugcheckRejected ?? 0,
+      durationMs: Math.max(0, Date.now() - startMs),
+    };
+  }
+
+  const promotedCount = await upsertAutoVerifiedInD1(db, launchpads.admitted, nowMs);
+
+  // Continuous auto-revocation sweep on oldest auto-verified entries not just refreshed
+  let revokedCount = 0;
+  try {
+    const staleBefore = nowMs - D1_REVERIFY_INTERVAL_MS;
+    const staleQuery = await db
+      .prepare(
+        `SELECT * FROM discovered_tokens
+         WHERE tier = 'auto-verified' AND last_verified_at < ?
+         ORDER BY last_verified_at ASC
+         LIMIT ?`,
+      )
+      .bind(staleBefore, D1_REVERIFY_BATCH_SIZE)
+      .all<DiscoveredTokenRow>();
+
+    const staleRows = (staleQuery.results ?? []).filter(
+      (r) => !launchpads.admitted.has(r.mint),
+    );
+    if (staleRows.length > 0) {
+      const staleMints = staleRows.map((r) => r.mint);
+      const dsByMint = new Map<string, VenueDiscoveryRecord>();
+      const dsVenues = new Map<string, Set<string>>();
+
+      const [rpcMap, rcMap] = await Promise.all([
+        inspectSolanaMintsOnChain(staleMints, {
+          rpcUrl: env.SOLANA_RPC_URL,
+          fetchImpl: options.fetchImpl,
+          nowMs,
+        }),
+        fetchRugCheckSummaries(staleMints, {
+          fetchImpl: options.fetchImpl,
+          nowMs,
+          maxMints: D1_REVERIFY_BATCH_SIZE,
+          bypassCache: true,
+        }),
+        enrichMintsViaDexScreener(staleMints, dsByMint, dsVenues, {
+          fetchImpl: options.fetchImpl,
+        }),
+      ]);
+
+      const revokeStmts: D1PreparedStatement[] = [];
+      for (const row of staleRows) {
+        const baseRec = rowToLaunchpadRecord(row);
+        if (!baseRec) continue;
+        const freshDex = dsByMint.get(row.mint);
+        const rpcInfo = rpcMap.get(row.mint) ?? null;
+        const rcInfo = rcMap.get(row.mint) ?? null;
+
+        const candidate: RawLaunchpadCandidate = {
+          ...baseRec,
+          program: rpcInfo && rpcInfo.exists ? rpcInfo.program : baseRec.program,
+          priceUsd: freshDex?.priceUsd ?? baseRec.priceUsd,
+          liquidityUsd: freshDex?.liquidityUsd ?? baseRec.liquidityUsd,
+          volume24hUsd: freshDex?.volume24hUsd ?? baseRec.volume24hUsd,
+          numBuys24h: freshDex?.buys24h ?? baseRec.numBuys24h,
+          numSells24h: freshDex?.sells24h ?? baseRec.numSells24h,
+          organicScore: null, // Re-verify via independent RPC + RugCheck + live DEX liquidity/sellability
+          organicVolume24hUsd: null,
+        };
+        const verdict = evaluateLaunchpadCandidate(candidate, rpcInfo, nowMs, rcInfo);
+
+        if (verdict.admitted) {
+          revokeStmts.push(
+            db
+              .prepare(
+                `UPDATE discovered_tokens
+                 SET liquidity_usd = ?, volume_24h_usd = ?, price_usd = ?,
+                     rugcheck_score = ?, lp_locked_pct = ?, last_verified_at = ?
+                 WHERE mint = ?`,
+              )
+              .bind(
+                candidate.liquidityUsd,
+                candidate.volume24hUsd,
+                candidate.priceUsd,
+                rcInfo?.riskScoreNormalized ?? baseRec.rugcheckScore,
+                rcInfo?.lpLockedPct ?? baseRec.lpLockedPct,
+                nowMs,
+                row.mint,
+              ),
+          );
+        } else {
+          revokedCount += 1;
+          revokeStmts.push(
+            db
+              .prepare(
+                `UPDATE discovered_tokens
+                 SET tier = 'revoked', failed_gates = ?, rugcheck_score = ?,
+                     last_verified_at = ?, revoked_at = ?
+                 WHERE mint = ?`,
+              )
+              .bind(
+                JSON.stringify(verdict.reasons),
+                rcInfo?.riskScoreNormalized ?? baseRec.rugcheckScore,
+                nowMs,
+                nowMs,
+                row.mint,
+              ),
+          );
+        }
+      }
+      if (revokeStmts.length > 0) {
+        await db.batch(revokeStmts);
+      }
+    }
+
+    const durationMs = Math.max(0, Date.now() - startMs);
+    await db
+      .prepare(
+        `INSERT INTO pipeline_runs (
+           run_at, discovered_count, evaluated_count, promoted_count,
+           revoked_count, rugcheck_rejected, duration_ms
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        nowMs,
+        venueDiscovery.byMint.size,
+        launchpads.evaluatedCount,
+        promotedCount,
+        revokedCount,
+        launchpads.rugcheckRejected ?? 0,
+        durationMs,
+      )
+      .run();
+
+    return {
+      enabled: true,
+      discoveredCount: venueDiscovery.byMint.size,
+      evaluatedCount: launchpads.evaluatedCount,
+      promotedCount,
+      revokedCount,
+      rugcheckRejected: launchpads.rugcheckRejected ?? 0,
+      durationMs,
+    };
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 scheduled sweep error",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return {
+      enabled: true,
+      discoveredCount: venueDiscovery.byMint.size,
+      evaluatedCount: launchpads.evaluatedCount,
+      promotedCount,
+      revokedCount,
+      rugcheckRejected: launchpads.rugcheckRejected ?? 0,
+      durationMs: Math.max(0, Date.now() - startMs),
+    };
+  }
+}

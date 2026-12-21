@@ -36,6 +36,12 @@ export interface PipelineStats {
   publishedTotal: number;
   tierCounts: Record<TokenTrustTier, number>;
   sourceCounts: Record<string, number>;
+  /** Unified multi-venue & RugCheck + D1 telemetry. */
+  rugcheckEvaluated?: number;
+  rugcheckRejected?: number;
+  singleVenuePromoted?: number;
+  d1AutoVerified?: number;
+  venuesActive?: string[];
 }
 
 export const CURATED_LIST_SPECS = [
@@ -137,6 +143,12 @@ export interface TokenRisk {
   metadataMutable?: boolean | null;
   graduatedPool?: string | null;
   createdAtMs?: number | null;
+  /** RugCheck normalized 0..100 risk score (lower = safer; UI-only). */
+  rugcheckScore?: number | null;
+  /** LP locked/burned percentage 0..100 from RugCheck (UI-only). */
+  lpLockedPct?: number | null;
+  /** Simplified 3-tier verification classification (UI-only). */
+  verificationTier?: "canonical" | "auto-verified" | "flagged";
   flags?: readonly TokenRiskFlag[];
 }
 
@@ -211,6 +223,8 @@ export interface RegistryToken {
   launchpad?: string | null;
   /** UI-only cross-source price divergence % warning when live feeds differ >15% (stripped from /private/v1/tokens). */
   priceDivergencePct?: number | null;
+  /** UI-only unified list of every platform/venue where this mint is verified or actively trading (stripped from /private/v1/tokens). */
+  listedOn?: string[];
 }
 
 export interface RegistryListInfo {
@@ -260,6 +274,7 @@ export interface WorkerEnv {
   COINGECKO_PLAN?: string;
   SOLANA_RPC_URL?: string;
   OVERRIDES_KV?: KVNamespace;
+  REGISTRY_DB?: D1Database;
 }
 
 export type ValidationResult<T> =

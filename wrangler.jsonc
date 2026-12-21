@@ -20,7 +20,20 @@
   },
   "vars": {
     "UPB_APP_URL": "https://upb.pennysia.com"
+  },
+  "triggers": {
+    "crons": ["*/10 * * * *"]
   }
+
+  // Optional Cloudflare D1 database for continuous 10,000+ daily token ingestion,
+  // auto-verification & auto-revocation (apply migrations/0001_unified_registry.sql):
+  // "d1_databases": [
+  //   {
+  //     "binding": "REGISTRY_DB",
+  //     "database_name": "pennysia-tokens-registry",
+  //     "database_id": "<REPLACE_WITH_D1_DATABASE_ID>"
+  //   }
+  // ],
 
   // Production custom domain for the public showcase & private API:
   // "routes": [

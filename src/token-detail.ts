@@ -684,9 +684,35 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const launchpadRowHtml = token.launchpad
     ? `<div class="sec-row">
         <span class="sec-row-left">${buildSecurityIcon("ok")}<span>Launchpad Origin</span></span>
-        <span class="sec-val-ink">${escapeHtml(token.launchpad)}</span>
+        <span class="sec-val-ink">${escapeHtml(formatSourceLabel(token.launchpad))}</span>
       </div>`
     : "";
+
+  const rugcheckScore = token.risk.rugcheckScore ?? null;
+  const rugcheckRowHtml =
+    rugcheckScore !== null && Number.isFinite(rugcheckScore)
+      ? `<div class="sec-row">
+          <span class="sec-row-left">${buildSecurityIcon(rugcheckScore <= 45 ? "ok" : "warn")}<span>RugCheck Risk Score</span></span>
+          <span class="${rugcheckScore <= 45 ? "sec-val-ok" : "sec-val-warn"} tnum">${escapeHtml(`${Math.round(rugcheckScore)}/100`)}</span>
+        </div>`
+      : "";
+
+  const lpLockedPct = token.risk.lpLockedPct ?? null;
+  const lpLockRowHtml =
+    lpLockedPct !== null && Number.isFinite(lpLockedPct)
+      ? `<div class="sec-row">
+          <span class="sec-row-left">${buildSecurityIcon(lpLockedPct >= 80 ? "ok" : "neutral")}<span>LP Locked / Burned</span></span>
+          <span class="${lpLockedPct >= 80 ? "sec-val-ok" : "sec-val-ink"} tnum">${escapeHtml(`${lpLockedPct.toFixed(1)}%`)}</span>
+        </div>`
+      : "";
+
+  const unifiedVenues = token.listedOn && token.listedOn.length > 0 ? token.listedOn : token.sources;
+  const unifiedVenuePillsHtml =
+    unifiedVenues.length > 0
+      ? unifiedVenues
+          .map((v) => `<span class="meta-pill">${escapeHtml(formatSourceLabel(v))}</span>`)
+          .join("")
+      : `<span class="meta-muted">&mdash;</span>`;
 
   const riskFlags = token.risk.flags ?? [];
   const riskFlagsHtml =
@@ -2262,6 +2288,8 @@ ${SHARED_THEME_CSS}
                 </div>
                 ${devRowHtml}
                 ${launchpadRowHtml}
+                ${rugcheckRowHtml}
+                ${lpLockRowHtml}
                 <div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(advisoryRow.icon)}<span>Operator Advisory</span></span>
                   <span class="${advisoryRow.cls}">${advisoryRow.value}</span>
@@ -2317,6 +2345,10 @@ ${SHARED_THEME_CSS}
             <div class="meta-row">
               <div class="meta-key">Curated Lists</div>
               <div class="meta-val"><div class="meta-pills">${listPillsHtml}</div></div>
+            </div>
+            <div class="meta-row">
+              <div class="meta-key">Unified Platforms &amp; Venues</div>
+              <div class="meta-val"><div class="meta-pills">${unifiedVenuePillsHtml}</div></div>
             </div>
             <div class="meta-row">
               <div class="meta-key">Pennysia Notes</div>

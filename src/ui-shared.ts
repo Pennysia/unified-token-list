@@ -68,6 +68,21 @@ export function formatSourceLabel(source: string): string {
       return "Orca";
     case "launchpads":
       return "Launchpads";
+    case "pump.fun":
+      return "Pump.fun";
+    case "pumpswap":
+      return "PumpSwap";
+    case "raydium-launchlab":
+      return "Raydium LaunchLab";
+    case "letsbonk.fun":
+      return "LetsBonk.fun";
+    case "meteora":
+    case "met-dbc":
+      return "Meteora";
+    case "dexscreener":
+      return "DexScreener";
+    case "rugcheck":
+      return "RugCheck";
     case "coingecko":
       return "CoinGecko";
     case "kv-override":

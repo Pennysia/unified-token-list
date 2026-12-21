@@ -9,11 +9,13 @@ import {
   PENNYSIA_LOGO_DARK_SVG,
   PENNYSIA_LOGO_LIGHT_SVG,
 } from "./brand.js";
+import { runScheduledVerificationSweep } from "./d1-store.js";
 import {
   deleteKvOverride,
   type GetPrivateRegistryOptions,
   getPrivateRegistry,
   getRegistryCacheTelemetry,
+  invalidateRegistryCache,
   listKvOverrides,
   selectShowcaseTokens,
   toPrivateApiSnapshot,
@@ -510,6 +512,21 @@ export async function handleRequest(
     return opaqueNotFound();
   }
 
+  // 5b. Private admin manual verification & revocation sweep trigger: POST /private/v1/sweep
+  if (pathname === "/private/v1/sweep" && method === "POST") {
+    const authorized = await verifyBearerSecret(request, env.ADMIN_TOKEN);
+    if (!authorized) {
+      return opaqueNotFound();
+    }
+
+    const sweep = await runScheduledVerificationSweep(env, {
+      fetchImpl: registryOptions.fetchImpl,
+      nowMs: registryOptions.nowMs,
+    });
+    invalidateRegistryCache(env.OVERRIDES_KV);
+    return jsonResponse({ ok: true, sweep }, 200);
+  }
+
   // 6. All other routes (including any public JSON paths) return opaque 404
   return opaqueNotFound();
 }
@@ -542,6 +559,21 @@ export class PennysiaTokensWorker extends WorkerEntrypoint<WorkerEnv> {
         },
       });
     }
+  }
+
+  /**
+   * Cloudflare Cron Trigger (every 10 minutes): runs incremental multi-venue
+   * ingestion, Solana RPC + RugCheck auto-verification, and auto-revocation into D1.
+   */
+  override async scheduled(_controller: ScheduledController): Promise<void> {
+    const result = await runScheduledVerificationSweep(this.env);
+    invalidateRegistryCache(this.env.OVERRIDES_KV);
+    console.log(
+      JSON.stringify({
+        message: "scheduled verification sweep complete",
+        ...result,
+      }),
+    );
   }
 
   /**

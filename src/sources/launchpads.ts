@@ -15,9 +15,15 @@ import {
   trimmedStringOrNull,
 } from "./fetch-utils.js";
 import {
+  evaluateRugCheckSafety,
+  fetchRugCheckSummaries,
+  type RugCheckSummary,
+} from "./rugcheck.js";
+import {
   inspectSolanaMintsOnChain,
   type OnChainMintInspection,
 } from "./solana-rpc.js";
+import type { MultiVenueDiscoveryResult, VenueDiscoveryRecord } from "./venues.js";
 
 export const JUPITER_LITE_ORGANIC_URL =
   "https://lite-api.jup.ag/tokens/v2/toporganicscore/24h?limit=100";
@@ -108,6 +114,16 @@ export const LAUNCHPAD_SAFETY_THRESHOLDS = {
   maxDevBalancePct: 5,
   serialDeployerMinMints: 20,
   serialDeployerMinMigrationRatio: 0.05,
+  /**
+   * Stricter thresholds for single-venue tokens (e.g. PumpSwap-only or LaunchLab-only)
+   * not yet scored by Jupiter Organic Score — independently verified via Solana RPC + RugCheck.
+   */
+  singleVenueMinLiquidityUsd: 50_000,
+  singleVenueMinVolume24hUsd: 50_000,
+  singleVenueMinSells24h: 25,
+  singleVenueMinBuys24h: 25,
+  singleVenueMaxVolToLiqRatio: 50,
+  singleVenueMinLpLockedPct: 80,
 } as const;
 
 export interface RawLaunchpadCandidate {
@@ -132,6 +148,7 @@ export interface RawLaunchpadCandidate {
   volume24hUsd: number | null;
   organicVolume24hUsd: number | null;
   sellVolume24hUsd?: number | null;
+  numBuys24h?: number | null;
   numSells24h?: number | null;
   volume1hUsd: number | null;
   trades1h: number | null;
@@ -148,17 +165,22 @@ export interface RawLaunchpadCandidate {
   devBalancePct: number | null;
   devMints?: number | null;
   devMigrations?: number | null;
+  listedVenues?: string[];
   tags: string[];
 }
 
 export interface LaunchpadTokenRecord extends RawLaunchpadCandidate {
   rpcVerified: boolean;
   metadataMutable: boolean | null;
+  rugcheckScore: number | null;
+  lpLockedPct: number | null;
+  verificationPath: "jupiter+rpc" | "single-venue-rpc+rugcheck";
 }
 
 export interface LaunchpadGateResult {
   admitted: boolean;
   reasons: string[];
+  verificationPath?: "jupiter+rpc" | "single-venue-rpc+rugcheck";
 }
 
 export interface LaunchpadSourceResult {
@@ -166,6 +188,9 @@ export interface LaunchpadSourceResult {
   evaluatedCount: number;
   rejectedCount: number;
   rejectionReasons: Record<string, number>;
+  rugcheckEvaluated?: number;
+  rugcheckRejected?: number;
+  singleVenuePromoted?: number;
 }
 
 function parseDecimals(value: unknown): number | null {
@@ -202,14 +227,23 @@ function normalizeSocialUrl(
 }
 
 /**
- * Pure, deterministic 10-point zero-trust anti-rug & anti-honeypot gate for
- * permissionless Solana launchpad tokens. Fails closed on ANY missing safety
- * field or unverified Token-2022 extension.
+ * Pure, deterministic 5-pillar / 12-point zero-trust anti-rug & anti-honeypot gate
+ * for permissionless Solana launchpad & single-venue tokens.
+ *
+ * Supports two fail-closed verification paths:
+ *  1) Jupiter + Solana RPC (+ optional RugCheck cross-check): standard path when
+ *     Jupiter v2 provides Organic Score, holder distribution, and two-sided volume.
+ *  2) Single-Venue Independent Path (Solana RPC + RugCheck + DEX sellability):
+ *     allows legitimate graduated tokens trading only on PumpSwap, Raydium LaunchLab,
+ *     or Meteora DAMM v2 (not yet scored by Jupiter) to auto-verify once they pass
+ *     Solana RPC authority/extension checks, RugCheck safety + LP-lock checks,
+ *     >= 24h survival, >= $50K liquidity & volume, and balanced two-sided trades.
  */
 export function evaluateLaunchpadCandidate(
   candidate: RawLaunchpadCandidate,
   rpcInspection: OnChainMintInspection | null,
   nowMs: number,
+  rugCheck: RugCheckSummary | null = null,
 ): LaunchpadGateResult {
   const reasons: string[] = [];
 
@@ -233,92 +267,171 @@ export function evaluateLaunchpadCandidate(
     reasons.push("too_new_under_24h");
   }
 
-  // 4. Authorities must be explicitly revoked (upstream + on-chain RPC if present)
-  if (candidate.mintAuthorityDisabled !== true) {
+  // 4. Authorities must be explicitly revoked (either upstream audit or live Solana RPC)
+  const rpcMintRevoked =
+    rpcInspection && rpcInspection.exists && rpcInspection.isInitialized
+      ? rpcInspection.mintAuthority === null
+      : null;
+  const rpcFreezeRevoked =
+    rpcInspection && rpcInspection.exists && rpcInspection.isInitialized
+      ? rpcInspection.freezeAuthority === null
+      : null;
+  const mintDisabled =
+    rpcMintRevoked !== null
+      ? rpcMintRevoked && candidate.mintAuthorityDisabled !== false
+      : candidate.mintAuthorityDisabled === true;
+  const freezeDisabled =
+    rpcFreezeRevoked !== null
+      ? rpcFreezeRevoked && candidate.freezeAuthorityDisabled !== false
+      : candidate.freezeAuthorityDisabled === true;
+
+  if (!mintDisabled) {
     reasons.push("mint_authority_not_revoked");
   }
-  if (candidate.freezeAuthorityDisabled !== true) {
+  if (!freezeDisabled) {
     reasons.push("freeze_authority_not_revoked");
   }
 
-  // 5. Real DEX liquidity floor (>= $25K)
-  if (
-    candidate.liquidityUsd === null ||
-    candidate.liquidityUsd < LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd
-  ) {
-    reasons.push("low_liquidity");
-  }
+  const hasJupiterOrganicTelemetry =
+    candidate.organicScore !== null && candidate.organicVolume24hUsd !== null;
 
-  // 6. Holder distribution floor (>= 1,000 holders)
-  if (
-    candidate.holders === null ||
-    candidate.holders < LAUNCHPAD_SAFETY_THRESHOLDS.minHolders
-  ) {
-    reasons.push("low_holders");
-  }
-
-  // 7. Organic score + real organic volume (anti-wash-trading)
-  if (
-    candidate.organicScore === null ||
-    candidate.organicScore < LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore
-  ) {
-    reasons.push("low_organic_score");
-  }
-  if (
-    candidate.organicVolume24hUsd === null ||
-    candidate.organicVolume24hUsd <
+  if (hasJupiterOrganicTelemetry) {
+    // Path A: Jupiter Organic + Holder Distribution + Two-Sided Volume
+    if (
+      candidate.liquidityUsd === null ||
+      candidate.liquidityUsd < LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd
+    ) {
+      reasons.push("low_liquidity");
+    }
+    if (
+      candidate.holders === null ||
+      candidate.holders < LAUNCHPAD_SAFETY_THRESHOLDS.minHolders
+    ) {
+      reasons.push("low_holders");
+    }
+    if (candidate.organicScore! < LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore) {
+      reasons.push("low_organic_score");
+    }
+    if (
+      candidate.organicVolume24hUsd! <
       LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd
-  ) {
-    reasons.push("low_organic_volume");
+    ) {
+      reasons.push("low_organic_volume");
+    }
+    if (
+      candidate.traders24h === null ||
+      candidate.traders24h < LAUNCHPAD_SAFETY_THRESHOLDS.minTraders24h
+    ) {
+      reasons.push("low_traders_24h");
+    }
+    if (
+      (candidate.sellVolume24hUsd !== undefined &&
+        (candidate.sellVolume24hUsd === null ||
+          candidate.sellVolume24hUsd <= 0)) ||
+      (candidate.numSells24h !== undefined &&
+        (candidate.numSells24h === null ||
+          candidate.numSells24h < LAUNCHPAD_SAFETY_THRESHOLDS.minSells24h))
+    ) {
+      reasons.push("honeypot_no_sell_activity");
+    }
+    if (
+      candidate.topHoldersPct === null ||
+      candidate.topHoldersPct > LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct
+    ) {
+      reasons.push("high_holder_concentration");
+    }
+    if (
+      candidate.devBalancePct !== null &&
+      candidate.devBalancePct > LAUNCHPAD_SAFETY_THRESHOLDS.maxDevBalancePct
+    ) {
+      reasons.push("high_dev_balance");
+    }
+    if (
+      typeof candidate.devMints === "number" &&
+      candidate.devMints >= LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMints &&
+      (candidate.devMigrations ?? 0) / candidate.devMints <
+        LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMigrationRatio
+    ) {
+      reasons.push("serial_rug_deployer");
+    }
+  } else {
+    // Path B: Single-Venue Independent Verification (PumpSwap / LaunchLab / Meteora)
+    // Requires mandatory live Solana RPC + mandatory RugCheck pass + deeper liquidity & balanced two-sided DEX trades.
+    if (!rpcInspection || !rpcInspection.exists || !rpcInspection.isInitialized) {
+      reasons.push("single_venue_rpc_required");
+    }
+    if (!rugCheck) {
+      reasons.push("single_venue_rugcheck_required");
+    } else {
+      const protocolBurnsLp =
+        lpKey === "pump.fun" ||
+        lpKey === "raydium-launchlab" ||
+        lpKey === "letsbonk.fun";
+      if (
+        !protocolBurnsLp &&
+        (rugCheck.lpLockedPct === null ||
+          rugCheck.lpLockedPct <
+            LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinLpLockedPct)
+      ) {
+        reasons.push("lp_not_locked");
+      }
+    }
+    if (
+      candidate.liquidityUsd === null ||
+      candidate.liquidityUsd <
+        LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinLiquidityUsd
+    ) {
+      reasons.push("low_liquidity");
+    }
+    if (
+      candidate.volume24hUsd === null ||
+      candidate.volume24hUsd <
+        LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinVolume24hUsd
+    ) {
+      reasons.push("low_organic_volume");
+    }
+    if (
+      candidate.liquidityUsd !== null &&
+      candidate.liquidityUsd > 0 &&
+      candidate.volume24hUsd !== null &&
+      candidate.volume24hUsd / candidate.liquidityUsd >
+        LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMaxVolToLiqRatio
+    ) {
+      reasons.push("wash_volume_anomaly");
+    }
+    const buys = candidate.numBuys24h ?? null;
+    const sells = candidate.numSells24h ?? null;
+    if (
+      sells === null ||
+      sells < LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinSells24h ||
+      buys === null ||
+      buys < LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinBuys24h
+    ) {
+      reasons.push("honeypot_no_sell_activity");
+    } else {
+      const ratio = buys / sells;
+      if (ratio < 0.15 || ratio > 6.0) {
+        reasons.push("unbalanced_trade_flow");
+      }
+    }
   }
 
-  // 8. Two-sided honeypot sellability check (active selling + trader participation)
-  if (
-    candidate.traders24h === null ||
-    candidate.traders24h < LAUNCHPAD_SAFETY_THRESHOLDS.minTraders24h
-  ) {
-    reasons.push("low_traders_24h");
-  }
-  if (
-    (candidate.sellVolume24hUsd !== undefined &&
-      (candidate.sellVolume24hUsd === null || candidate.sellVolume24hUsd <= 0)) ||
-    (candidate.numSells24h !== undefined &&
-      (candidate.numSells24h === null ||
-        candidate.numSells24h < LAUNCHPAD_SAFETY_THRESHOLDS.minSells24h))
-  ) {
-    reasons.push("honeypot_no_sell_activity");
+  // Cross-check RugCheck whenever available (catches bundled sniper rings & danger flags on BOTH paths)
+  if (rugCheck) {
+    const rcVerdict = evaluateRugCheckSafety(rugCheck);
+    if (!rcVerdict.safe) {
+      for (const r of rcVerdict.reasons) {
+        if (!reasons.includes(r)) reasons.push(r);
+      }
+    }
   }
 
-  // 9. Top-10 holder & dev wallet concentration caps (anti-rug dump)
-  if (
-    candidate.topHoldersPct === null ||
-    candidate.topHoldersPct > LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct
-  ) {
-    reasons.push("high_holder_concentration");
-  }
-  if (
-    candidate.devBalancePct !== null &&
-    candidate.devBalancePct > LAUNCHPAD_SAFETY_THRESHOLDS.maxDevBalancePct
-  ) {
-    reasons.push("high_dev_balance");
-  }
-
-  // 10. Serial rugger / spam deployer check
-  if (
-    typeof candidate.devMints === "number" &&
-    candidate.devMints >= LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMints &&
-    (candidate.devMigrations ?? 0) / candidate.devMints <
-      LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMigrationRatio
-  ) {
-    reasons.push("serial_rug_deployer");
-  }
-
-  // 11. Clean identity & price
+  // Clean identity & price
   if (candidate.priceUsd === null || candidate.logoUrl === null) {
     reasons.push("incomplete_market_or_logo");
   }
 
-  // 12. Mandatory on-chain Solana RPC inspection for Token-2022 (and whenever RPC ran)
+  // Mandatory on-chain Solana RPC inspection for Token-2022 (and whenever RPC ran)
   if (candidate.program === "token-2022") {
     if (!rpcInspection || !rpcInspection.exists || !rpcInspection.isInitialized) {
       reasons.push("token2022_rpc_unverified");
@@ -341,6 +454,9 @@ export function evaluateLaunchpadCandidate(
   return {
     admitted: reasons.length === 0,
     reasons,
+    verificationPath: hasJupiterOrganicTelemetry
+      ? "jupiter+rpc"
+      : "single-venue-rpc+rugcheck",
   };
 }
 
@@ -444,6 +560,7 @@ function parseRawLaunchpadCandidate(
     volume24hUsd,
     organicVolume24hUsd,
     sellVolume24hUsd: sellVol,
+    numBuys24h: numBuys24h,
     numSells24h: numSells24h,
     volume1hUsd,
     trades1h,
@@ -470,11 +587,64 @@ function parseRawLaunchpadCandidate(
   };
 }
 
+function venueRecordToLaunchpadCandidate(
+  rec: VenueDiscoveryRecord,
+): RawLaunchpadCandidate | null {
+  if (!rec.launchpad || !TRUSTED_LAUNCHPAD_SET.has(rec.launchpad)) return null;
+  if (!rec.symbol || !rec.name || !rec.graduatedPool) return null;
+  return {
+    mint: rec.mint,
+    symbol: rec.symbol,
+    name: rec.name,
+    decimals: rec.decimals,
+    program: "spl-token",
+    logoUrl: rec.logoUrl,
+    website: rec.website,
+    twitter: rec.twitter,
+    telegram: rec.telegram,
+    launchpad: rec.launchpad,
+    graduatedPool: rec.graduatedPool,
+    createdAtMs: rec.pairCreatedAtMs,
+    priceUsd: rec.priceUsd,
+    change1hPct: rec.change1hPct,
+    change24hPct: rec.change24hPct,
+    marketCapUsd: rec.marketCapUsd,
+    fdvUsd: rec.fdvUsd,
+    liquidityUsd: rec.liquidityUsd,
+    volume24hUsd: rec.volume24hUsd,
+    organicVolume24hUsd: null,
+    sellVolume24hUsd: null,
+    numBuys24h: rec.buys24h,
+    numSells24h: rec.sells24h,
+    volume1hUsd: null,
+    trades1h: null,
+    traders1h: null,
+    trades24h:
+      rec.buys24h !== null || rec.sells24h !== null
+        ? (rec.buys24h ?? 0) + (rec.sells24h ?? 0)
+        : null,
+    traders24h: null,
+    holders: null,
+    circulatingSupply: null,
+    totalSupply: null,
+    organicScore: null,
+    mintAuthorityDisabled: null,
+    freezeAuthorityDisabled: null,
+    topHoldersPct: null,
+    devBalancePct: null,
+    devMints: null,
+    devMigrations: null,
+    listedVenues: [...rec.venues],
+    tags: [],
+  };
+}
+
 /**
  * Fetches graduated high-organic-score Solana launchpad candidates across
- * multiple Jupiter v2 discovery feeds + GeckoTerminal Solana trending/top pools,
- * runs a batched Solana Mainnet RPC inspection (SPL-Token + Token-2022) on every
- * pre-qualified candidate, and applies the 12-point zero-trust anti-rug gate.
+ * multiple Jupiter v2 discovery feeds + direct multi-venue discovery
+ * (PumpSwap, Raydium LaunchLab, Meteora DAMM v2, DexScreener) + GeckoTerminal,
+ * runs batched Solana Mainnet RPC + RugCheck cross-verification on every
+ * pre-qualified candidate, and applies the 5-pillar zero-trust anti-rug gate.
  */
 export async function fetchVerifiedLaunchpadSource(options: {
   apiKey?: string;
@@ -482,6 +652,7 @@ export async function fetchVerifiedLaunchpadSource(options: {
   fetchImpl?: typeof fetch;
   nowMs?: number;
   timeoutMs?: number;
+  venueDiscovery?: MultiVenueDiscoveryResult;
 } = {}): Promise<LaunchpadSourceResult> {
   const admitted = new Map<string, LaunchpadTokenRecord>();
   const rejectionReasons: Record<string, number> = {};
@@ -526,14 +697,37 @@ export async function fetchVerifiedLaunchpadSource(options: {
       }
       const c = parseRawLaunchpadCandidate(item);
       if (c && !byMint.has(c.mint)) {
+        const venueSet = options.venueDiscovery?.venuesByMint.get(c.mint);
+        if (venueSet && venueSet.size > 0) {
+          c.listedVenues = Array.from(venueSet);
+        }
         byMint.set(c.mint, c);
       }
     }
   }
 
-  // Enrich GeckoTerminal trending/top-volume pool mints not already returned by Jupiter discovery
-  const gtExtraMints: string[] = [];
-  const gtSeen = new Set<string>();
+  // Enrich GeckoTerminal + multi-venue (PumpSwap, LaunchLab, Meteora, DexScreener) mints via Jupiter v2
+  const extraMints: string[] = [];
+  const extraSeen = new Set<string>();
+  const queueExtra = (addr: string) => {
+    if (
+      addr &&
+      isValidSolanaMint(addr) &&
+      !seenAnyJupMint.has(addr) &&
+      !extraSeen.has(addr)
+    ) {
+      extraSeen.add(addr);
+      extraMints.push(addr);
+    }
+  };
+
+  if (options.venueDiscovery) {
+    for (const rec of options.venueDiscovery.byMint.values()) {
+      if (rec.launchpad && rec.graduatedPool) {
+        queueExtra(rec.mint);
+      }
+    }
+  }
   for (const gtPayload of gtFeeds) {
     if (!isRecord(gtPayload) || !Array.isArray(gtPayload.included)) continue;
     for (const inc of gtPayload.included) {
@@ -542,21 +736,13 @@ export async function fetchVerifiedLaunchpadSource(options: {
         typeof inc.attributes.address === "string"
           ? inc.attributes.address.trim()
           : "";
-      if (
-        addr &&
-        isValidSolanaMint(addr) &&
-        !seenAnyJupMint.has(addr) &&
-        !gtSeen.has(addr)
-      ) {
-        gtSeen.add(addr);
-        gtExtraMints.push(addr);
-      }
+      queueExtra(addr);
     }
   }
 
-  if (gtExtraMints.length > 0) {
+  if (extraMints.length > 0) {
     const searchBase = apiKey ? JUPITER_PRO_SEARCH_URL : JUPITER_LITE_SEARCH_URL;
-    const chunk = gtExtraMints.slice(0, 80);
+    const chunk = extraMints.slice(0, 80);
     const enriched = await fetchJsonWithTimeout(
       `${searchBase}?query=${encodeURIComponent(chunk.join(","))}`,
       {
@@ -569,55 +755,150 @@ export async function fetchVerifiedLaunchpadSource(options: {
       for (const item of enriched) {
         const c = parseRawLaunchpadCandidate(item);
         if (c && !byMint.has(c.mint)) {
+          const venueRec = options.venueDiscovery?.byMint.get(c.mint);
+          if (venueRec) {
+            c.listedVenues = [...venueRec.venues];
+            c.logoUrl ??= venueRec.logoUrl;
+            c.website ??= venueRec.website;
+            c.twitter ??= venueRec.twitter;
+            c.telegram ??= venueRec.telegram;
+          }
           byMint.set(c.mint, c);
         }
       }
     }
   }
 
-  const candidates = Array.from(byMint.values());
-  if (candidates.length === 0) {
-    return { admitted, evaluatedCount: 0, rejectedCount: 0, rejectionReasons };
+  // Direct single-venue fallback: include graduated PumpSwap / Raydium LaunchLab / Meteora
+  // tokens that Jupiter v2 has not indexed or tagged with `launchpad` yet!
+  if (options.venueDiscovery) {
+    for (const rec of options.venueDiscovery.byMint.values()) {
+      if (byMint.has(rec.mint)) continue;
+      const direct = venueRecordToLaunchpadCandidate(rec);
+      if (direct) {
+        byMint.set(direct.mint, direct);
+      }
+    }
   }
 
-  // Spend RPC quota on EVERY candidate (both SPL-Token and Token-2022) that passes
-  // the off-chain pre-checks so Solana consensus independently verifies authorities & extensions.
-  const rpcCheckMints = candidates
-    .filter(
-      (c) =>
-        TRUSTED_LAUNCHPAD_SET.has(c.launchpad) &&
-        c.graduatedPool !== null &&
-        c.mintAuthorityDisabled === true &&
-        c.freezeAuthorityDisabled === true &&
-        (c.liquidityUsd ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd &&
-        (c.holders ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minHolders &&
-        (c.organicScore ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore &&
-        (c.organicVolume24hUsd ?? 0) >=
-          LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd,
-    )
+  const candidates = Array.from(byMint.values());
+  if (candidates.length === 0) {
+    return {
+      admitted,
+      evaluatedCount: 0,
+      rejectedCount: 0,
+      rejectionReasons,
+      rugcheckEvaluated: 0,
+      rugcheckRejected: 0,
+      singleVenuePromoted: 0,
+    };
+  }
+
+  // Spend RPC + RugCheck quota on EVERY candidate that passes cheap off-chain pre-checks
+  // (both Jupiter-backed Path A and Single-Venue Path B).
+  const auditMints = candidates
+    .filter((c) => {
+      if (!TRUSTED_LAUNCHPAD_SET.has(c.launchpad) || !c.graduatedPool) {
+        return false;
+      }
+      const ageHours =
+        c.createdAtMs !== null
+          ? (now - c.createdAtMs) / (60 * 60 * 1000)
+          : null;
+      if (ageHours === null || ageHours < LAUNCHPAD_SAFETY_THRESHOLDS.minAgeHours) {
+        return false;
+      }
+      if (c.priceUsd === null || c.logoUrl === null) return false;
+      const hasJupOrganic =
+        c.organicScore !== null && c.organicVolume24hUsd !== null;
+      if (hasJupOrganic) {
+        return (
+          c.mintAuthorityDisabled === true &&
+          c.freezeAuthorityDisabled === true &&
+          (c.liquidityUsd ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd &&
+          (c.holders ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minHolders &&
+          (c.organicScore ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore &&
+          (c.organicVolume24hUsd ?? 0) >=
+            LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd
+        );
+      }
+      // Single-venue pre-check
+      return (
+        (c.liquidityUsd ?? 0) >=
+          LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinLiquidityUsd &&
+        (c.volume24hUsd ?? 0) >=
+          LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinVolume24hUsd &&
+        (c.numSells24h ?? 0) >=
+          LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinSells24h &&
+        (c.numBuys24h ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinBuys24h
+      );
+    })
     .map((c) => c.mint);
 
-  const rpcMap =
-    rpcCheckMints.length > 0
-      ? await inspectSolanaMintsOnChain(rpcCheckMints, {
-          rpcUrl: options.rpcUrl,
-          fetchImpl: options.fetchImpl,
-          nowMs: now,
-        })
-      : new Map<string, OnChainMintInspection>();
+  const [rpcMap, rugCheckMap] =
+    auditMints.length > 0
+      ? await Promise.all([
+          inspectSolanaMintsOnChain(auditMints, {
+            rpcUrl: options.rpcUrl,
+            fetchImpl: options.fetchImpl,
+            nowMs: now,
+          }),
+          fetchRugCheckSummaries(auditMints, {
+            fetchImpl: options.fetchImpl,
+            nowMs: now,
+            maxMints: 32,
+          }),
+        ])
+      : [
+          new Map<string, OnChainMintInspection>(),
+          new Map<string, RugCheckSummary>(),
+        ];
 
   let rejectedCount = 0;
+  let rugcheckRejected = 0;
+  let singleVenuePromoted = 0;
   for (const c of candidates) {
     const rpcInfo = rpcMap.get(c.mint) ?? null;
-    const verdict = evaluateLaunchpadCandidate(c, rpcInfo, now);
+    const rcInfo = rugCheckMap.get(c.mint) ?? null;
+    // Update exact Token Program from live Solana RPC when available
+    const candidateWithProgram: RawLaunchpadCandidate =
+      rpcInfo && rpcInfo.exists
+        ? {
+            ...c,
+            program: rpcInfo.program,
+            decimals: c.decimals ?? rpcInfo.decimals,
+          }
+        : c;
+    const verdict = evaluateLaunchpadCandidate(
+      candidateWithProgram,
+      rpcInfo,
+      now,
+      rcInfo,
+    );
     if (verdict.admitted) {
+      const path = verdict.verificationPath ?? "jupiter+rpc";
+      if (path === "single-venue-rpc+rugcheck") singleVenuePromoted += 1;
       admitted.set(c.mint, {
-        ...c,
+        ...candidateWithProgram,
+        mintAuthorityDisabled:
+          rpcInfo && rpcInfo.exists
+            ? rpcInfo.mintAuthority === null
+            : candidateWithProgram.mintAuthorityDisabled,
+        freezeAuthorityDisabled:
+          rpcInfo && rpcInfo.exists
+            ? rpcInfo.freezeAuthority === null
+            : candidateWithProgram.freezeAuthorityDisabled,
         rpcVerified: rpcInfo !== null && rpcInfo.exists && rpcInfo.isInitialized,
         metadataMutable: rpcInfo ? rpcInfo.extensions.metadataMutable : null,
+        rugcheckScore: rcInfo?.riskScoreNormalized ?? null,
+        lpLockedPct: rcInfo?.lpLockedPct ?? null,
+        verificationPath: path,
       });
     } else {
       rejectedCount += 1;
+      if (verdict.reasons.some((r) => r.startsWith("rugcheck_"))) {
+        rugcheckRejected += 1;
+      }
       const primaryReason = verdict.reasons[0] ?? "failed_gate";
       rejectionReasons[primaryReason] =
         (rejectionReasons[primaryReason] ?? 0) + 1;
@@ -629,5 +910,8 @@ export async function fetchVerifiedLaunchpadSource(options: {
     evaluatedCount: candidates.length,
     rejectedCount,
     rejectionReasons,
+    rugcheckEvaluated: rugCheckMap.size,
+    rugcheckRejected,
+    singleVenuePromoted,
   };
 }
