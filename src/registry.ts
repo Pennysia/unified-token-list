@@ -103,6 +103,94 @@ import {
 
 const OVERRIDE_KEY_PREFIX = "override:";
 
+const LOGO_JSON_EXT_RE = /\.json(?:[?#]|$)/i;
+
+const RELIABLE_LOGO_HOSTS = new Set([
+  "static.datapi.jup.ag",
+  "coin-images.coingecko.com",
+  "assets.coingecko.com",
+  "imagedelivery.net",
+  "raw.githubusercontent.com",
+  "cdn.jsdelivr.net",
+  "wsrv.nl",
+  "images.weserv.nl",
+]);
+
+const FRAGILE_LOGO_EXACT_HOSTS = new Set([
+  "arweave.net",
+  "ipfs.io",
+  "gateway.pinata.cloud",
+  "cloudflare-ipfs.com",
+  "shdw-drive.genesysgo.net",
+  "v2.shdwdrive.com",
+  "mango.markets",
+  "superfast.org",
+  "srv.edgevana.com",
+  "step-public.s3.eu-north-1.amazonaws.com",
+]);
+
+const FRAGILE_LOGO_SUFFIXES = [
+  ".arweave.net",
+  ".ipfs.w3s.link",
+  ".mypinata.cloud",
+];
+
+function scoreLogoCandidate(rawUrl: string): number {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || !trimmed.startsWith("https://")) return 0;
+  if (LOGO_JSON_EXT_RE.test(trimmed)) return 0;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return 0;
+  }
+  if (parsed.protocol !== "https:") return 0;
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname.toLowerCase();
+
+  if (host === "storage.googleapis.com") {
+    if (path.startsWith("/tokens-xyz") || path.startsWith("/token-list")) {
+      return 3;
+    }
+    if (path.startsWith("/static-marginfi")) {
+      return 1;
+    }
+    return 2;
+  }
+  if (RELIABLE_LOGO_HOSTS.has(host)) return 3;
+  if (
+    FRAGILE_LOGO_EXACT_HOSTS.has(host) ||
+    FRAGILE_LOGO_SUFFIXES.some((suffix) => host.endsWith(suffix))
+  ) {
+    return 1;
+  }
+  return 2;
+}
+
+/**
+ * Picks the highest-reliability HTTPS image URL from ordered candidates,
+ * rejecting non-image `.json` metadata URLs and preferring reliable image CDNs
+ * over fragile Arweave/IPFS/ShadowDrive hosts. Preserves candidate order on ties.
+ * Never persists any URL to disk (Rule 13 compliant).
+ */
+export function pickBestLogoUrl(
+  candidates: ReadonlyArray<string | null | undefined>,
+): string | null {
+  let bestUrl: string | null = null;
+  let bestScore = 0;
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") continue;
+    const score = scoreLogoCandidate(candidate);
+    if (score > bestScore) {
+      bestScore = score;
+      bestUrl = candidate.trim();
+      if (bestScore === 3) break;
+    }
+  }
+  return bestUrl;
+}
+
 /**
  * In-memory fresh TTL (3 min) and stale-while-revalidate ceiling (15 min) for
  * the aggregated multi-source registry snapshot.
@@ -854,15 +942,16 @@ export function buildRegistrySnapshot(
     const logoUrl =
       override?.logoUrl !== undefined
         ? override.logoUrl
-        : (seedItem?.logoUrl ??
-          txyz?.logoUrl ??
-          sanc?.logoUrl ??
-          cg?.logoUrl ??
-          jup?.logoUrl ??
-          ray?.logoUrl ??
-          orc?.logoUrl ??
-          lp?.logoUrl ??
-          null);
+        : pickBestLogoUrl([
+            seedItem?.logoUrl,
+            txyz?.logoUrl,
+            jup?.logoUrl,
+            cg?.logoUrl,
+            sanc?.logoUrl,
+            ray?.logoUrl,
+            orc?.logoUrl,
+            lp?.logoUrl,
+          ]);
 
     const coingeckoId =
       override?.coingeckoId !== undefined

@@ -955,17 +955,26 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
     );
   }
 
-  const statGroups: Array<{ title: string; cells: string[] }> = [
-    { title: "Price & Performance", cells: priceGroupCells },
-    { title: "Valuation & Supply", cells: valuationGroupCells },
-    { title: "Liquidity & Activity", cells: activityGroupCells },
+  const statGroups: Array<{ title: string; toneClass: string; cells: string[] }> = [
+    { title: "Price & Performance", toneClass: "stats-tone-violet", cells: priceGroupCells },
+    { title: "Valuation & Supply", toneClass: "stats-tone-blue", cells: valuationGroupCells },
+    { title: "Liquidity & Activity", toneClass: "stats-tone-green", cells: activityGroupCells },
   ].filter((g) => g.cells.length > 0);
+
+  const resolveStatsColsClass = (count: number): string => {
+    if (count === 1) return "cols-1";
+    if (count === 2) return "cols-2";
+    if (count === 3 || count === 6) return "cols-3";
+    if (count === 5) return "cols-5";
+    if (count === 7) return "cols-7";
+    return "cols-4";
+  };
 
   const statsGridHtml = statGroups
     .map(
       (g) => `<div class="stats-group">
-            <div class="stats-group-title">${escapeHtml(g.title)}</div>
-            <div class="stats-row-grid">
+            <div class="stats-group-title ${g.toneClass}">${escapeHtml(g.title)}</div>
+            <div class="stats-row-grid ${resolveStatsColsClass(g.cells.length)}">
               ${g.cells.join("\n              ")}
             </div>
           </div>`,
@@ -1090,7 +1099,6 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         <div class="meta-key">Token Origin</div>
         <div class="meta-val">
           <span class="meta-pill">${escapeHtml(token.origin.label)}</span>
-          <span class="meta-muted"> ${escapeHtml(token.origin.detail)}</span>
         </div>
       </div>`
     : "";
@@ -1237,10 +1245,6 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
           })
           .join("")
       : `<span class="meta-muted">&mdash;</span>`;
-
-  const notesHtml = token.notes
-    ? `<span class="meta-notes">${escapeHtml(token.notes)}</span>`
-    : `<span class="meta-muted">No special curation notes recorded for this mint.</span>`;
 
   const overrideTag = token.sources.includes("kv-override")
     ? `<span class="override-tag">Operator override active</span>`
@@ -1844,13 +1848,73 @@ ${SHARED_THEME_CSS}
     }
 
     .stats-group-title {
-      padding: 10px 14px 8px;
+      padding: 10px 14px;
       font-size: 11px;
       font-weight: 600;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
-      color: var(--text-low);
+      color: var(--text-high);
       border-bottom: 1px solid var(--border-light);
+    }
+
+    .stats-group-title.stats-tone-violet {
+      background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--promo-violet) 24%, var(--card)) 0%,
+        color-mix(in srgb, var(--promo-violet-end) 8%, transparent) 68%,
+        transparent 100%
+      );
+      color: color-mix(in srgb, var(--promo-violet) 40%, var(--text-extra-high));
+    }
+
+    .stats-group-title.stats-tone-blue {
+      background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--promo-blue) 24%, var(--card)) 0%,
+        color-mix(in srgb, var(--promo-blue-end) 8%, transparent) 68%,
+        transparent 100%
+      );
+      color: color-mix(in srgb, var(--promo-blue) 40%, var(--text-extra-high));
+    }
+
+    .stats-group-title.stats-tone-green {
+      background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--promo-green) 24%, var(--card)) 0%,
+        color-mix(in srgb, var(--promo-green-end) 8%, transparent) 68%,
+        transparent 100%
+      );
+      color: color-mix(in srgb, var(--promo-green) 40%, var(--text-extra-high));
+    }
+
+    html[data-theme="light"] .stats-group-title.stats-tone-violet {
+      background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--promo-violet) 18%, var(--card)) 0%,
+        color-mix(in srgb, var(--promo-violet-end) 6%, transparent) 68%,
+        transparent 100%
+      );
+      color: color-mix(in srgb, var(--promo-violet) 34%, var(--text-extra-high));
+    }
+
+    html[data-theme="light"] .stats-group-title.stats-tone-blue {
+      background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--promo-blue) 18%, var(--card)) 0%,
+        color-mix(in srgb, var(--promo-blue-end) 6%, transparent) 68%,
+        transparent 100%
+      );
+      color: color-mix(in srgb, var(--promo-blue) 34%, var(--text-extra-high));
+    }
+
+    html[data-theme="light"] .stats-group-title.stats-tone-green {
+      background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--promo-green) 18%, var(--card)) 0%,
+        color-mix(in srgb, var(--promo-green-end) 6%, transparent) 68%,
+        transparent 100%
+      );
+      color: color-mix(in srgb, var(--promo-green) 34%, var(--text-extra-high));
     }
 
     .stats-row-grid {
@@ -1858,6 +1922,15 @@ ${SHARED_THEME_CSS}
       grid-template-columns: repeat(4, minmax(0, 1fr));
       overflow: hidden;
     }
+
+    .stats-row-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
+    .stats-row-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stats-row-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .stats-row-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .stats-row-grid.cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .stats-row-grid.cols-7 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+    .stats-row-grid.cols-7 > .stat-cell { grid-column: span 3; }
+    .stats-row-grid.cols-7 > .stat-cell:nth-child(n + 5) { grid-column: span 4; }
 
     .stat-cell {
       padding: 14px 14px;
@@ -2063,6 +2136,21 @@ ${SHARED_THEME_CSS}
     }
 
     /* Related Variants Cards Grid */
+    #variants-section {
+      scroll-margin-top: 84px;
+    }
+
+    @keyframes variantsTargetPulse {
+      0% {
+        border-color: color-mix(in srgb, var(--promo-blue) 68%, var(--border-medium));
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--promo-blue) 18%, transparent);
+      }
+      100% {
+        border-color: var(--border-light);
+        box-shadow: none;
+      }
+    }
+
     .variants-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2085,6 +2173,16 @@ ${SHARED_THEME_CSS}
     .variant-card:hover {
       border-color: var(--border-medium);
       box-shadow: var(--shadow-2);
+    }
+
+    #variants-section.is-scroll-target .variant-card {
+      animation: variantsTargetPulse 900ms ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #variants-section.is-scroll-target .variant-card {
+        animation: none;
+      }
     }
 
     .variant-top {
@@ -2707,7 +2805,13 @@ ${SHARED_THEME_CSS}
       }
       .id-title-row h1 { font-size: 24px; }
       .id-name-muted { font-size: 16px; }
-      .stats-row-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stats-row-grid,
+      .stats-row-grid.cols-3,
+      .stats-row-grid.cols-4,
+      .stats-row-grid.cols-5,
+      .stats-row-grid.cols-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stats-row-grid.cols-7 > .stat-cell { grid-column: auto; }
+      .stats-row-grid > .stat-cell:last-child:nth-child(odd) { grid-column: 1 / -1; }
       .markets-table .col-trades { display: none; }
       .markets-table thead th,
       .markets-table td {
@@ -3000,10 +3104,10 @@ ${SHARED_THEME_CSS}
               : ""
           }
           ${
-            token.notes || overrideTag
+            overrideTag
               ? `<div class="meta-row">
-            <div class="meta-key">Notes</div>
-            <div class="meta-val">${notesHtml}${overrideTag ? `<div>${overrideTag}</div>` : ""}</div>
+            <div class="meta-key">Override</div>
+            <div class="meta-val">${overrideTag}</div>
           </div>`
               : ""
           }
@@ -3054,6 +3158,34 @@ ${SHARED_THEME_CSS}
           if (fallback) fallback.hidden = false;
         }
       }
+
+      // Smooth-scroll Variants jump pill with target highlight pulse
+      let variantsPulseTimer = null;
+      document.addEventListener("click", (event) => {
+        const jumpLink = event.target instanceof Element ? event.target.closest(".variants-jump-pill") : null;
+        if (!jumpLink) return;
+        const target = document.getElementById("variants-section");
+        if (!target) return;
+        event.preventDefault();
+        const reducedMotion =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        target.scrollIntoView({
+          behavior: reducedMotion ? "auto" : "smooth",
+          block: "start",
+        });
+        if (window.history && typeof window.history.replaceState === "function") {
+          window.history.replaceState(null, "", "#variants-section");
+        }
+        target.classList.remove("is-scroll-target");
+        void target.offsetWidth;
+        target.classList.add("is-scroll-target");
+        if (variantsPulseTimer !== null) window.clearTimeout(variantsPulseTimer);
+        variantsPulseTimer = window.setTimeout(() => {
+          target.classList.remove("is-scroll-target");
+          variantsPulseTimer = null;
+        }, 1000);
+      });
 
       // About Read more / Show less toggle
       const aboutBody = document.getElementById("about-body-text");

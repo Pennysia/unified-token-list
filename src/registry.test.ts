@@ -14,6 +14,7 @@ import {
   getCuratedSeed,
   getPrivateRegistry,
   getStaticBlockedMints,
+  pickBestLogoUrl,
   REGISTRY_CACHE_TTL_MS,
   toPrivateApiSnapshot,
 } from "./registry.js";
@@ -4548,13 +4549,21 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     );
     expect(sitemapXml).toContain("<loc>https://tokens.example.com/</loc>");
 
-    // Directory table scroll, non-sticky header, sr-only h1, and aria-sort
+    // Directory table sticky header with overflow-x: clip + .is-hscroll fallback, sr-only h1, and aria-sort
     const theadMatch = /thead th\s*\{[^}]*\}/.exec(homeHtml);
     expect(theadMatch).not.toBeNull();
-    expect(theadMatch![0]).not.toContain("position: sticky");
+    expect(theadMatch![0]).toContain("position: sticky;");
+    expect(theadMatch![0]).toContain("top: 64px;");
     const tableScrollMatch = /\.table-scroll\s*\{[^}]*\}/.exec(homeHtml);
     expect(tableScrollMatch).not.toBeNull();
-    expect(tableScrollMatch![0]).toContain("overflow-x: auto;");
+    expect(tableScrollMatch![0]).toContain("overflow-x: clip;");
+    const tableHScrollMatch = /\.table-scroll\.is-hscroll\s*\{[^}]*\}/.exec(homeHtml);
+    expect(tableHScrollMatch).not.toBeNull();
+    expect(tableHScrollMatch![0]).toContain("overflow-x: auto;");
+    const theadHScrollMatch = /\.table-scroll\.is-hscroll thead th\s*\{[^}]*\}/.exec(homeHtml);
+    expect(theadHScrollMatch).not.toBeNull();
+    expect(theadHScrollMatch![0]).toContain("position: static;");
+    expect(homeHtml).toContain("thead th { top: 58px; }");
     expect(homeHtml).toContain('<h1 class="sr-only">');
     expect(homeHtml).toContain("aria-sort=");
 
@@ -4767,5 +4776,121 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(verdict.admitted).toBe(false);
     expect(verdict.reasons).toContain("token2022_permanent_delegate");
     expect(verdict.reasons).toContain("lp_not_locked");
+  });
+
+  it("pickBestLogoUrl rejects .json metadata URLs and prefers reliable CDNs over fragile hosts", () => {
+    expect(
+      pickBestLogoUrl([
+        "https://metadata.solayer.org/lrt/LP-SOLAYER.json",
+        "https://metadata.solayer.org/lrt/LP-SOLAYER.json?v=1",
+        "http://insecure.example.com/logo.png",
+        "",
+        null,
+      ]),
+    ).toBeNull();
+
+    // Fragile arweave.net yields to CoinGecko / Jupiter CDN in memory
+    expect(
+      pickBestLogoUrl([
+        "https://arweave.net/iY7Aj5iwHKDIDL0m7QxeQN2URRrphWRpdKPJjE8fcaQ",
+        "https://coin-images.coingecko.com/coins/images/33669/large/sUSDe-Symbol-Color.png?1716307680",
+      ]),
+    ).toBe(
+      "https://coin-images.coingecko.com/coins/images/33669/large/sUSDe-Symbol-Color.png?1716307680",
+    );
+
+    expect(
+      pickBestLogoUrl([
+        "https://ipfs.io/ipfs/QmFoo",
+        "https://shdw-drive.genesysgo.net/abc/logo.png",
+        "https://static.datapi.jup.ag/token-icons/d16437.webp",
+      ]),
+    ).toBe("https://static.datapi.jup.ag/token-icons/d16437.webp");
+
+    expect(
+      pickBestLogoUrl([
+        "https://storage.googleapis.com/static-marginfi/lst.png",
+        "https://storage.googleapis.com/tokens-xyz/lst.png",
+      ]),
+    ).toBe("https://storage.googleapis.com/tokens-xyz/lst.png");
+
+    // First reliable CDN wins on ties
+    expect(
+      pickBestLogoUrl([
+        "https://static.datapi.jup.ag/token-icons/first.webp",
+        "https://coin-images.coingecko.com/coins/images/1/large/second.png",
+      ]),
+    ).toBe("https://static.datapi.jup.ag/token-icons/first.webp");
+  });
+
+  it("renders clean token-detail sidebar (no origin detail or Notes row), gradient Stats headers, balanced grid, and smooth Variants jump", async () => {
+    const { renderTokenDetailHtml } = await import("./token-detail.js");
+    const html = renderTokenDetailHtml({
+      token: {
+        mint: SOL_MINT,
+        symbol: "SOL",
+        name: "Solana",
+        decimals: 9,
+        program: "spl-token",
+        status: "verified",
+        lists: ["majors"],
+        sources: ["pennysia"],
+        logoUrl: "https://cdn.example.com/sol.png",
+        coingeckoId: "solana",
+        website: "https://solana.com",
+        notes: "Internal curation note that should stay hidden",
+        advisory: "none",
+        origin: {
+          category: "native",
+          label: "Native Solana",
+          detail: "Native Layer 1 gas and staking token of the Solana network",
+        },
+        risk: { mintAuthorityRevoked: true, freezeAuthorityRevoked: true, organicScore: 98 },
+        market: {
+          priceUsd: 150,
+          change1hPct: 0.1,
+          change24hPct: 1.2,
+          change7dPct: 3.4,
+          marketCapUsd: 70_000_000_000,
+          fdvUsd: 80_000_000_000,
+          marketCapRank: 5,
+          volume24hUsd: 2_000_000_000,
+          volume1hUsd: 80_000_000,
+          circulatingSupply: 460_000_000,
+          totalSupply: 580_000_000,
+          maxSupply: null,
+          liquidityUsd: 500_000_000,
+          holders: 3_000_000,
+          trades24h: 25_000_000,
+          traders24h: 600_000,
+          trades1h: 1_000_000,
+          sparkline7d: Array.from({ length: 24 }, (_, i) => 145 + i * 0.2),
+        },
+      },
+      updatedAt: 1_800_000_000_000,
+      nonce: "polish-detail-nonce",
+    });
+
+    // Origin shows only the label pill, never the description text
+    expect(html).toContain('<span class="meta-pill">Native Solana</span>');
+    expect(html).not.toContain("Native Layer 1 gas and staking token of the Solana network");
+
+    // Notes row is completely removed when no override is active
+    expect(html).not.toContain('<div class="meta-key">Notes</div>');
+    expect(html).not.toContain("Internal curation note that should stay hidden");
+
+    // Gradient Stats group headers & balanced column classes (4, 5, 7)
+    expect(html).toContain("stats-group-title stats-tone-violet");
+    expect(html).toContain("stats-group-title stats-tone-blue");
+    expect(html).toContain("stats-group-title stats-tone-green");
+    expect(html).toContain("stats-row-grid cols-4");
+    expect(html).toContain("stats-row-grid cols-5");
+    expect(html).toContain("stats-row-grid cols-7");
+
+    // Smooth scrolling for #variants-section
+    expect(html).toContain("scroll-behavior: smooth;");
+    expect(html).toContain("scroll-margin-top: 84px;");
+    expect(html).toContain(".variants-jump-pill");
+    expect(html).toContain("is-scroll-target");
   });
 });

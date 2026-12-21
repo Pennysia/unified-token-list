@@ -2104,6 +2104,10 @@ ${SHARED_THEME_CSS}
 
     .table-scroll {
       width: 100%;
+      overflow-x: clip;
+    }
+
+    .table-scroll.is-hscroll {
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-x: contain;
@@ -2120,6 +2124,10 @@ ${SHARED_THEME_CSS}
     }
 
     thead th {
+      position: sticky;
+      top: 64px;
+      z-index: 15;
+      background-clip: padding-box;
       font-size: 13px;
       font-weight: 500;
       letter-spacing: 0.01em;
@@ -2128,6 +2136,10 @@ ${SHARED_THEME_CSS}
       border-bottom: 1px solid var(--border-light);
       background: var(--surface);
       white-space: nowrap;
+    }
+
+    .table-scroll.is-hscroll thead th {
+      position: static;
     }
 
     thead th:first-child,
@@ -2148,7 +2160,7 @@ ${SHARED_THEME_CSS}
 
     thead th.col-rank,
     td.col-rank {
-      width: 40px;
+      width: 36px;
       padding-right: 6px;
       text-align: left;
       white-space: nowrap;
@@ -2162,40 +2174,40 @@ ${SHARED_THEME_CSS}
 
     thead th.col-name,
     td.col-name {
-      width: 31%;
-      min-width: 260px;
+      width: 30%;
+      min-width: 220px;
       padding-right: 4px;
     }
 
     thead th.col-price,
     td.col-price {
-      min-width: 96px;
+      min-width: 88px;
       padding-left: 8px;
     }
 
     thead th.col-change,
     td.col-change {
-      min-width: 88px;
+      min-width: 82px;
     }
 
     thead th.col-mcap,
     td.col-mcap {
-      min-width: 108px;
+      min-width: 96px;
     }
 
     thead th.col-vol,
     td.col-vol {
-      min-width: 96px;
+      min-width: 88px;
     }
 
     thead th.col-liq,
     td.col-liq {
-      min-width: 102px;
+      min-width: 92px;
     }
 
     thead th.col-holders,
     td.col-holders {
-      min-width: 88px;
+      min-width: 80px;
     }
 
     .sort-btn {
@@ -2592,19 +2604,7 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 680px) {
-      .sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      padding: 0;
-      margin: -1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
-      border: 0;
-    }
-
-    .hero-stage { margin: 0 auto 32px; padding-top: 2px; }
+      .hero-stage { margin: 0 auto 32px; padding-top: 2px; }
       .highlights {
         display: flex;
         flex-wrap: nowrap;
@@ -2691,6 +2691,7 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 600px) {
+      thead th { top: 58px; }
       .hero-globe-wrap { inset: 0 -14px -16px; }
       .highlights {
         margin: 0 -14px;
@@ -2941,6 +2942,13 @@ ${rowsHtml}
       const drawerApplyBtn = document.getElementById("filter-drawer-apply");
       const drawerBackdrop = document.getElementById("filter-drawer-backdrop");
       const directoryLayoutEl = document.getElementById("directory-layout");
+      const tableScrollEl = document.querySelector(".table-scroll");
+      const dirTableEl = tableScrollEl ? tableScrollEl.querySelector("table") : null;
+      const syncTableOverflow = () => {
+        if (!tableScrollEl || !dirTableEl) return;
+        const overflows = dirTableEl.scrollWidth > tableScrollEl.clientWidth + 1;
+        tableScrollEl.classList.toggle("is-hscroll", overflows);
+      };
       const sidebarEl = document.getElementById("filter-sidebar");
       const hoursSeg = document.querySelector('.side-seg[data-seg="hours"]');
       const settlementSeg = document.querySelector('.side-seg[data-seg="settlement"]');
@@ -3343,6 +3351,7 @@ ${rowsHtml}
           const batch = Math.min(pageSize, remaining);
           showMoreBtn.textContent = "Show " + batch + " more";
         }
+        syncTableOverflow();
       }
 
       function syncSortIndicators() {
@@ -3922,22 +3931,30 @@ ${rowsHtml}
         });
         catRo.observe(catTabsWrap);
       }
+      if (tableScrollEl && typeof ResizeObserver !== "undefined") {
+        const tableRo = new ResizeObserver(syncTableOverflow);
+        tableRo.observe(tableScrollEl);
+        if (dirTableEl) tableRo.observe(dirTableEl);
+      }
       if (directoryLayoutEl) {
         directoryLayoutEl.addEventListener("transitionend", (event) => {
           if (event.target === directoryLayoutEl && (event.propertyName === "grid-template-columns" || event.propertyName === "gap")) {
             const cur = tabs.find((t) => t.classList.contains("is-active"));
             if (cur) updateCatPill(cur, false);
             syncCatScrollControls();
+            syncTableOverflow();
           }
         });
       }
 
       syncCatScrollControls();
+      syncTableOverflow();
       window.addEventListener("resize", () => {
         syncDesktopSidebarVisibility();
         const cur = tabs.find((t) => t.classList.contains("is-active"));
         if (cur) updateCatPill(cur, false);
         syncCatScrollControls();
+        syncTableOverflow();
       });
       if (document.fonts && document.fonts.ready) {
         document.fonts.ready.then(() => {

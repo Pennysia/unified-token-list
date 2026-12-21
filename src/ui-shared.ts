@@ -2044,7 +2044,10 @@ export const SHARED_THEME_CSS = `
       width: 0;
       height: 0;
     }
-    html { overflow-x: clip; }
+    html { overflow-x: clip; scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
     html, body { margin: 0; padding: 0; }
     body {
       background: var(--bg);
