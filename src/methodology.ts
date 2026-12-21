@@ -375,7 +375,8 @@ ${renderHtmlTagOpen(options.initialTheme)}
   <meta name="color-scheme" content="light dark" />
   ${renderSeoHeadMeta({
     title: "How It Works | Pennysia Tokens",
-    description: `Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across ${snapshot.sourcesActive.length} sources, Solana Mainnet RPC, and RugCheck.`,
+    description:
+      "Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across curated registries, live DEX venues, Solana Mainnet RPC, and RugCheck.",
     canonicalPath: "/methodology",
     siteOrigin: options.siteOrigin,
     ogType: "article",
@@ -385,7 +386,8 @@ ${renderHtmlTagOpen(options.initialTheme)}
       "@context": "https://schema.org",
       "@type": "TechArticle",
       headline: "How Pennysia verifies Solana tokens",
-      description: `Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across ${snapshot.sourcesActive.length} sources, Solana Mainnet RPC, and RugCheck.`,
+      description:
+        "Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across curated registries, live DEX venues, Solana Mainnet RPC, and RugCheck.",
       url: `${(options.siteOrigin || "https://tokens.pennysia.com").replace(/\/+$/, "")}/methodology`,
       publisher: {
         "@type": "Organization",

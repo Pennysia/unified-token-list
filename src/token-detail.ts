@@ -1684,7 +1684,7 @@ ${renderHtmlTagOpen(input.theme)}
   ${PENNYSIA_BRAND_HEAD_LINKS}
   ${renderSeoHeadMeta({
     title: `${token.symbol} (${token.name}) | Pennysia Tokens`,
-    description: `Spot price ${formatPriceUsd(token.market.priceUsd)}, on-chain security signals, live Solana DEX pools, and ${token.sources.length}-source attestations for ${token.name} ($${token.symbol}).`,
+    description: `Live price, volume charts, on-chain security signals, Solana DEX pools, and multi-source attestations for ${token.name} ($${token.symbol}) on Pennysia Tokens.`,
     canonicalPath: `/token/${encodeURIComponent(token.mint)}`,
     siteOrigin: input.siteOrigin,
     ogType: "website",

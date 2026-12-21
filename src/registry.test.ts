@@ -5858,4 +5858,76 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(noVolDetail).toContain('vector-effect="non-scaling-stroke" hidden/>');
     expect(noVolDetail).not.toContain('data-vol-idx="0"');
   });
+
+  it("keeps SEO meta descriptions and JSON-LD descriptions evergreen without dynamic counts or prices", async () => {
+    const { renderMethodologyHtml } = await import("./methodology.js");
+    const snap = buildRegistrySnapshot({
+      seed: getCuratedSeed(),
+      nowMs: 1_797_800_000_000,
+    });
+    const solTok = snap.tokens.find((t) => t.mint === SOL_MINT)!;
+
+    const pages = [
+      {
+        route: "/",
+        html: renderShowcaseHtml({
+          tokens: snap.tokens,
+          sourcesActive: snap.sourcesActive,
+          updatedAt: 1_797_800_000_000,
+          nonce: "seo-nonce-home",
+        }),
+      },
+      {
+        route: "/methodology",
+        html: renderMethodologyHtml({
+          snapshot: {
+            ...snap,
+            updatedAt: 1_797_800_000_000,
+          },
+          publicTokens: snap.tokens as unknown as Parameters<
+            typeof renderMethodologyHtml
+          >[0]["publicTokens"],
+          nonce: "seo-nonce-meth",
+        }),
+      },
+      {
+        route: `/token/${SOL_MINT}`,
+        html: renderTokenDetailHtml({
+          token: {
+            ...solTok,
+            market: {
+              ...solTok.market,
+              priceUsd: 145.25,
+            },
+          },
+          updatedAt: 1_797_800_000_000,
+          nonce: "seo-nonce-sol",
+        }),
+      },
+    ];
+
+    for (const { route, html } of pages) {
+      const metaDesc = html.match(/<meta name="description" content="([^"]*)"/i)?.[1] ?? "";
+      const ogDesc = html.match(/<meta property="og:description" content="([^"]*)"/i)?.[1] ?? "";
+      const twDesc = html.match(/<meta name="twitter:description" content="([^"]*)"/i)?.[1] ?? "";
+      const ldMatch = html.match(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/i)?.[1] ?? "";
+      const ldParsed = JSON.parse(ldMatch) as { description?: string };
+      const descriptions = [metaDesc, ogDesc, twDesc];
+      if (ldParsed.description) {
+        descriptions.push(ldParsed.description);
+      }
+
+      expect(metaDesc.length, `${route} meta description`).toBeGreaterThan(20);
+      expect(ogDesc, `${route} og:description`).toBe(metaDesc);
+      expect(twDesc, `${route} twitter:description`).toBe(metaDesc);
+
+      for (const desc of descriptions) {
+        expect(desc, `${route} no asset count`).not.toMatch(/\d+\+?\s*assets/i);
+        expect(desc, `${route} no source count`).not.toMatch(/across\s+\d+/i);
+        expect(desc, `${route} no N-source`).not.toMatch(/\d+-source/i);
+        expect(desc, `${route} no spot price`).not.toMatch(/Spot price \$/i);
+        expect(desc, `${route} no dollar figure`).not.toMatch(/\$\d/);
+      }
+    }
+  });
 });

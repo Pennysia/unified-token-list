@@ -818,7 +818,8 @@ ${renderHtmlTagOpen(input.theme)}
   ${PENNYSIA_BRAND_HEAD_LINKS}
   ${renderSeoHeadMeta({
     title: "Pennysia Tokens | Verified Solana Token Directory",
-    description: `Verified Solana token directory tracking ${verifiedCount.toLocaleString("en-US")}+ assets across ${sourceCount} trusted sources with on-chain RPC audits, RugCheck safety verification, and live market data.`,
+    description:
+      "Verified Solana token directory unifying trusted registries, regulated issuers, and live DEX venues with on-chain RPC audits, RugCheck safety verification, and real-time market data.",
     canonicalPath: "/",
     siteOrigin: input.siteOrigin,
     ogType: "website",
@@ -829,7 +830,8 @@ ${renderHtmlTagOpen(input.theme)}
       "@type": "WebSite",
       name: "Pennysia Tokens",
       url: `${(input.siteOrigin || "https://tokens.pennysia.com").replace(/\/+$/, "")}/`,
-      description: `Verified Solana token directory tracking ${verifiedCount.toLocaleString("en-US")}+ assets across ${sourceCount} trusted sources with on-chain RPC audits, RugCheck safety verification, and live market data.`,
+      description:
+        "Verified Solana token directory unifying trusted registries, regulated issuers, and live DEX venues with on-chain RPC audits, RugCheck safety verification, and real-time market data.",
       publisher: {
         "@type": "Organization",
         name: "Pennysia",
