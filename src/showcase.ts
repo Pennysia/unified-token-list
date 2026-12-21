@@ -1180,41 +1180,28 @@ ${SHARED_THEME_CSS}
 
     .hl-strip {
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       justify-content: flex-start;
       text-align: left;
       gap: 8px;
       flex: none;
-      min-height: 24px;
-      padding: 0 2px 8px;
+      padding: 0;
       background: transparent;
     }
 
     .hl-strip-title {
       position: relative;
-      isolation: isolate;
       display: inline-flex;
       align-items: center;
-      color: var(--text-medium);
+      padding: 6px 13px;
+      border-radius: 10px 10px 0 0;
+      background: var(--promo-tone);
+      color: #ffffff;
       font-size: 12.5px;
       font-weight: 500;
       letter-spacing: -0.005em;
       line-height: 1.2;
       white-space: nowrap;
-      overflow: visible;
-    }
-
-    .hl-strip-title::before {
-      content: "";
-      position: absolute;
-      inset: -6px -14px;
-      z-index: -1;
-      pointer-events: none;
-      background: transparent;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.6) 62%, transparent 100%);
-      mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.6) 62%, transparent 100%);
     }
 
     /* Inner TokenCard surface matching token list border */
@@ -1224,7 +1211,7 @@ ${SHARED_THEME_CSS}
       flex-direction: column;
       min-width: 0;
       border: 1px solid var(--border-light);
-      border-radius: 14px;
+      border-radius: 0 14px 14px 14px;
       background: var(--bg);
       color: var(--text-extra-high);
       text-decoration: none;
@@ -1236,6 +1223,16 @@ ${SHARED_THEME_CSS}
 
     .tc-card:hover {
       box-shadow: var(--shadow-2);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .hl-strip-title {
+        background: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
+      }
+    }
+
+    :root[data-theme="dark"] .hl-strip-title {
+      background: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
     }
 
     .tc-card-empty {
