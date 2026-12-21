@@ -3477,4 +3477,280 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(detailNoScript).not.toMatch(/\sstyle\s*=/i);
     expect(detailNoScript).not.toMatch(/\son[a-z]+\s*=/i);
   });
+
+  it("renders updated /methodology, hides null Stats/Security rows, enriches missing detail metrics on-demand, and shows only true asset variants", async () => {
+    const { renderMethodologyHtml } = await import("./methodology.js");
+    const { renderTokenDetailHtml } = await import("./token-detail.js");
+
+    const nowMs = Date.UTC(2026, 11, 21, 12, 0, 0);
+    const makeTok = (overrides: Record<string, unknown>) => ({
+      mint: "11111111111111111111111111111112",
+      symbol: "TKN",
+      name: "Token",
+      decimals: 6,
+      program: "spl-token" as const,
+      status: "verified" as const,
+      lists: [] as string[],
+      sources: ["jupiter"],
+      logoUrl: null,
+      coingeckoId: null,
+      website: null,
+      notes: null,
+      advisory: "none" as const,
+      risk: {
+        mintAuthorityRevoked: true,
+        freezeAuthorityRevoked: true,
+        organicScore: 80,
+        topHoldersPct: null,
+        devBalancePct: null,
+        roundtripSellable: null,
+        roundtripLossBps: null,
+      },
+      market: {
+        priceUsd: 1.0,
+        change1hPct: null,
+        change24hPct: null,
+        change7dPct: null,
+        marketCapUsd: null,
+        fdvUsd: null,
+        marketCapRank: null,
+        volume24hUsd: null,
+        circulatingSupply: null,
+        totalSupply: null,
+        maxSupply: null,
+        liquidityUsd: null,
+        holders: null,
+        sparkline7d: null,
+      },
+      ...overrides,
+    });
+
+    // 1. /methodology reflects dynamic source count, Backpack/Sunrise, 3-source consensus, Issuer callout, Mint/Redeem, split CG vs Datapi
+    const snap = buildRegistrySnapshot({ seed: [], nowMs });
+    const methSnapshot = {
+      ...snap,
+      sourcesActive: ["pennysia", "tokens.xyz", "jupiter", "backpack", "sunrise", "coingecko"],
+    };
+    const methHtml = renderMethodologyHtml({
+      snapshot: methSnapshot,
+      publicTokens: methSnapshot.tokens,
+      nonce: "meth-nonce-1",
+    });
+    const methNoScript = methHtml.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(methHtml).toContain("6 Solana Sources");
+    expect(methHtml).toContain("3-source price consensus");
+    expect(methHtml).toContain("Structured asset issuer vs. data source categorization");
+    expect(methHtml).toContain("Mint/Redeem");
+    expect(methHtml).toContain("Jupiter Datapi (On-Chain Charts)");
+    expect(methHtml).toContain("onchain_sparklines");
+    expect(methNoScript).not.toMatch(/\sstyle\s*=/i);
+    expect(methNoScript).not.toMatch(/\son[a-z]+\s*=/i);
+
+    // 2. True variants only (EURC -> EURCV only; USDC -> USDT only, excluding BUIDL/USYC; NVDA.US -> NVDAx only; SPCX/MON/CATE -> hidden)
+    const eurc = makeTok({
+      mint: "HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr",
+      symbol: "EURC",
+      name: "Euro Coin",
+      lists: ["stablecoins"],
+    });
+    const eurcv = makeTok({
+      mint: "DghpMkatB2v5M7aQ4uR8p9V3x2K1n6L5m4C3b2A1z9Y8",
+      symbol: "EURCV",
+      name: "EUR CoinVertible",
+      lists: ["stablecoins"],
+      sources: ["tokens.xyz", "backpack", "sunrise"],
+    });
+    const usdc = makeTok({
+      mint: USDC_MINT,
+      symbol: "USDC",
+      name: "USD Coin",
+      lists: ["stablecoins"],
+    });
+    const usdt = makeTok({
+      mint: USDT_MINT,
+      symbol: "USDT",
+      name: "Tether USD",
+      lists: ["stablecoins"],
+    });
+    const usyc = makeTok({
+      mint: "USYC111111111111111111111111111111111111111",
+      symbol: "USYC",
+      name: "US Yield Coin",
+      lists: ["stablecoins", "rwas"],
+      settlementMode: "mint-redeem" as const,
+    });
+    const buidl = makeTok({
+      mint: "BU1DL11111111111111111111111111111111111111",
+      symbol: "BUIDL",
+      name: "BlackRock USD Institutional Digital Liquidity Fund",
+      lists: ["stablecoins", "rwas"],
+      settlementMode: "mint-redeem" as const,
+    });
+    const nvdaBp = makeTok({
+      mint: "NVDAB11111111111111111111111111111111111111",
+      symbol: "NVDA.US",
+      name: "NVIDIA",
+      lists: ["stocks", "rwas"],
+      sources: ["backpack"],
+    });
+    const nvdax = makeTok({
+      mint: "NVDAx11111111111111111111111111111111111111",
+      symbol: "NVDAx",
+      name: "NVIDIA xStock",
+      lists: ["stocks", "rwas"],
+    });
+    const aaplx = makeTok({
+      mint: "AAPLx11111111111111111111111111111111111111",
+      symbol: "AAPLx",
+      name: "Apple xStock",
+      lists: ["stocks", "rwas"],
+    });
+    const spcx = makeTok({
+      mint: "SPCX111111111111111111111111111111111111111",
+      symbol: "SPCX",
+      name: "SpaceX Pre-IPO",
+      lists: ["stocks", "rwas"],
+    });
+    const mon = makeTok({
+      mint: "CrAr4RRJMBVwRsZtT62pEhfA9H5utymC2mVx8e7FreP2",
+      symbol: "MON",
+      name: "Monad",
+      lists: ["majors"],
+    });
+    const cate = makeTok({
+      mint: "CATE111111111111111111111111111111111111111",
+      symbol: "CATE",
+      name: "Catecoin",
+      lists: ["memes"],
+    });
+
+    const catalog = [eurc, eurcv, usdc, usdt, usyc, buidl, nvdaBp, nvdax, aaplx, spcx, mon, cate] as unknown as Parameters<typeof renderTokenDetailHtml>[0]["searchTokens"];
+
+    const eurcHtml = renderTokenDetailHtml({
+      token: eurc as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: catalog,
+      updatedAt: nowMs,
+      nonce: "n1",
+    });
+    expect(eurcHtml).toContain("Euro (EUR) Variants");
+    expect(eurcHtml).toContain('<span class="variant-name">EURCV</span>');
+    expect(eurcHtml).not.toContain('<span class="variant-name">USDC</span>');
+    expect(eurcHtml).not.toContain('<span class="variant-name">USDT</span>');
+
+    const usdcHtml = renderTokenDetailHtml({
+      token: usdc as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: catalog,
+      updatedAt: nowMs,
+      nonce: "n2",
+    });
+    expect(usdcHtml).toContain("US Dollar (USD) Variants");
+    expect(usdcHtml).toContain('<span class="variant-name">USDT</span>');
+    expect(usdcHtml).not.toContain('<span class="variant-name">USYC</span>');
+    expect(usdcHtml).not.toContain('<span class="variant-name">BUIDL</span>');
+    expect(usdcHtml).not.toContain('<span class="variant-name">EURC</span>');
+
+    const nvdaHtml = renderTokenDetailHtml({
+      token: nvdaBp as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: catalog,
+      updatedAt: nowMs,
+      nonce: "n3",
+    });
+    expect(nvdaHtml).toContain("NVDA Tokenized Variants");
+    expect(nvdaHtml).toContain('<span class="variant-name">NVDAx</span>');
+    expect(nvdaHtml).not.toContain('<span class="variant-name">AAPLx</span>');
+
+    for (const solo of [spcx, mon, cate]) {
+      const soloHtml = renderTokenDetailHtml({
+        token: solo as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+        searchTokens: catalog,
+        updatedAt: nowMs,
+        nonce: "n4",
+      });
+      expect(soloHtml).not.toContain('id="variants-section"');
+    }
+
+    // 3. Null Stats cells & null Security rows omitted; observed 7D change derived from sparkline; Backpack/Sunrise attestations shown
+    const spark30 = Array.from({ length: 30 }, (_, i) => (i === 29 ? 1.1 : 1.0));
+    const eurcvHtml = renderTokenDetailHtml({
+      token: {
+        ...eurcv,
+        market: { ...eurcv.market, priceUsd: 1.1, sparkline7d: spark30 },
+      } as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: catalog,
+      updatedAt: nowMs,
+      nonce: "n5",
+    });
+    expect(eurcvHtml).toContain("7D Change");
+    expect(eurcvHtml).toContain("10.00%");
+    expect(eurcvHtml).not.toContain(">24H Volume ");
+    expect(eurcvHtml).not.toContain(">Circulating Supply<");
+    expect(eurcvHtml).not.toContain(">Distribution<");
+    expect(eurcvHtml).not.toContain(">Liquidity<");
+    expect(eurcvHtml).not.toContain(">Holders<");
+    expect(eurcvHtml).toContain("Backpack Exchange");
+    expect(eurcvHtml).toContain("Sunrise (Wormhole)");
+
+    // 4. Worker GET /token/:mint enriches missing detail stats & RPC authorities on-demand
+    const detailEnv = makeEnv();
+    const onDemandMint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    const onDemandFetch: typeof fetch = async (input) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (u.includes("tokens/v2/search?query=")) {
+        return Response.json([
+          {
+            id: onDemandMint,
+            symbol: "USDC",
+            name: "USD Coin",
+            decimals: 6,
+            tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            usdPrice: 1.0,
+            circSupply: 50_000_000_000,
+            totalSupply: 50_000_000_000,
+            organicScore: 99,
+            audit: {
+              mintAuthorityDisabled: false,
+              freezeAuthorityDisabled: false,
+              topHoldersPercentage: 18.5,
+            },
+          },
+        ]);
+      }
+      if (u.includes("mainnet-beta") || u.includes("publicnode")) {
+        return Response.json({
+          jsonrpc: "2.0",
+          result: {
+            value: [
+              {
+                owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                data: {
+                  parsed: {
+                    info: {
+                      isInitialized: true,
+                      decimals: 6,
+                      mintAuthority: "BJE5MMbqXjVwjAF7oxwPYXnTXDyspzZyt4vwenNw5ruG",
+                      freezeAuthority: "7dGbd2QZcCKcTndnHcTL8q7SMVXAkp688NTQYWrRCrar",
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        });
+      }
+      return Response.json({ data: [] });
+    };
+    const res = await handleRequest(
+      new Request(`https://tokens.pennysia.com/token/${onDemandMint}`),
+      detailEnv,
+      { fetchImpl: onDemandFetch, bypassCache: true },
+    );
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("50.00B");
+    expect(body).toContain("18.5% top 10");
+    expect(body).toContain("Active");
+    const bodyNoScript = body.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(bodyNoScript).not.toMatch(/\sstyle\s*=/i);
+    expect(bodyNoScript).not.toMatch(/\son[a-z]+\s*=/i);
+  });
 });

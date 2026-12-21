@@ -23,7 +23,11 @@ import {
 } from "./registry.js";
 import { fetchCoinGeckoTokenProfile } from "./sources/coingecko.js";
 import { fetchSolanaTokenPools } from "./sources/geckoterminal.js";
-import { fetchJupiterSparkline } from "./sources/jupiter.js";
+import {
+  fetchJupiterSparkline,
+  fetchJupiterTokensByMints,
+} from "./sources/jupiter.js";
+import { inspectSolanaMintsOnChain } from "./sources/solana-rpc.js";
 import { buildMethodologyCsp, renderMethodologyHtml } from "./methodology.js";
 import { buildShowcaseCsp, renderShowcaseHtml } from "./showcase.js";
 import {
@@ -336,36 +340,175 @@ export async function handleRequest(
 
     const needsSparkline =
       !token.market.sparkline7d || token.market.sparkline7d.length < 2;
-    const [pools, profile, onDemandSpark] = await Promise.all([
-      fetchSolanaTokenPools(token.mint, {
-        fetchImpl: registryOptions.fetchImpl,
-        nowMs: registryOptions.nowMs,
-        bypassCache: registryOptions.bypassCache,
-      }),
-      fetchCoinGeckoTokenProfile(token.coingeckoId, {
-        apiKey: env.COINGECKO_API_KEY,
-        plan: env.COINGECKO_PLAN,
-        fetchImpl: registryOptions.fetchImpl,
-        nowMs: registryOptions.nowMs,
-        bypassCache: registryOptions.bypassCache,
-      }),
-      needsSparkline
-        ? fetchJupiterSparkline(token.mint, {
-            fetchImpl: registryOptions.fetchImpl,
-            nowMs: registryOptions.nowMs,
-            bypassCache: registryOptions.bypassCache,
-          })
-        : Promise.resolve(null),
-    ]);
+    const needsJupDetail =
+      token.market.circulatingSupply === null ||
+      token.market.totalSupply === null ||
+      token.market.change1hPct === null ||
+      token.risk.topHoldersPct === null ||
+      token.risk.organicScore === null ||
+      token.risk.mintAuthorityRevoked === null ||
+      token.risk.freezeAuthorityRevoked === null;
+    const needsRpcAuth =
+      token.risk.mintAuthorityRevoked === null ||
+      token.risk.freezeAuthorityRevoked === null;
 
-    const enrichedToken =
+    const [pools, profile, onDemandSpark, onDemandJupMap, onDemandRpcMap] =
+      await Promise.all([
+        fetchSolanaTokenPools(token.mint, {
+          fetchImpl: registryOptions.fetchImpl,
+          nowMs: registryOptions.nowMs,
+          bypassCache: registryOptions.bypassCache,
+        }),
+        fetchCoinGeckoTokenProfile(token.coingeckoId, {
+          apiKey: env.COINGECKO_API_KEY,
+          plan: env.COINGECKO_PLAN,
+          fetchImpl: registryOptions.fetchImpl,
+          nowMs: registryOptions.nowMs,
+          bypassCache: registryOptions.bypassCache,
+        }),
+        needsSparkline
+          ? fetchJupiterSparkline(token.mint, {
+              fetchImpl: registryOptions.fetchImpl,
+              nowMs: registryOptions.nowMs,
+              bypassCache: registryOptions.bypassCache,
+            })
+          : Promise.resolve(null),
+        needsJupDetail
+          ? fetchJupiterTokensByMints([token.mint], {
+              apiKey: env.JUPITER_API_KEY,
+              fetchImpl: registryOptions.fetchImpl,
+            })
+          : Promise.resolve(new Map()),
+        needsRpcAuth
+          ? inspectSolanaMintsOnChain([token.mint], {
+              rpcUrl: env.SOLANA_RPC_URL,
+              fetchImpl: registryOptions.fetchImpl,
+              nowMs: registryOptions.nowMs,
+            })
+          : Promise.resolve(new Map()),
+      ]);
+
+    const onDemandJup = onDemandJupMap.get(token.mint) ?? null;
+    const onDemandRpc = onDemandRpcMap.get(token.mint) ?? null;
+    const rpcValid = Boolean(onDemandRpc && onDemandRpc.exists && onDemandRpc.isInitialized);
+    const mergedSpark =
       needsSparkline && onDemandSpark && onDemandSpark.length >= 2
+        ? onDemandSpark
+        : token.market.sparkline7d;
+
+    const derived7d =
+      token.market.change7dPct === null &&
+      mergedSpark &&
+      mergedSpark.length >= 24 &&
+      typeof mergedSpark[0] === "number" &&
+      typeof mergedSpark[mergedSpark.length - 1] === "number" &&
+      mergedSpark[0] > 0 &&
+      mergedSpark[mergedSpark.length - 1]! > 0
+        ? ((mergedSpark[mergedSpark.length - 1]! - mergedSpark[0]) /
+            mergedSpark[0]) *
+          100
+        : token.market.change7dPct;
+
+    const prevProv = token.market.provenance ?? {};
+    const mergedMarket = {
+      ...token.market,
+      change1hPct: token.market.change1hPct ?? onDemandJup?.change1hPct ?? null,
+      change24hPct: token.market.change24hPct ?? onDemandJup?.change24hPct ?? null,
+      change7dPct: derived7d,
+      marketCapUsd: token.market.marketCapUsd ?? onDemandJup?.marketCapUsd ?? null,
+      fdvUsd: token.market.fdvUsd ?? onDemandJup?.fdvUsd ?? null,
+      volume24hUsd: token.market.volume24hUsd ?? onDemandJup?.volume24hUsd ?? null,
+      volume1hUsd: token.market.volume1hUsd ?? onDemandJup?.volume1hUsd ?? null,
+      liquidityUsd: token.market.liquidityUsd ?? onDemandJup?.liquidityUsd ?? null,
+      holders: token.market.holders ?? onDemandJup?.holders ?? null,
+      circulatingSupply:
+        token.market.circulatingSupply ?? onDemandJup?.circulatingSupply ?? null,
+      totalSupply: token.market.totalSupply ?? onDemandJup?.totalSupply ?? null,
+      trades1h: token.market.trades1h ?? onDemandJup?.trades1h ?? null,
+      traders1h: token.market.traders1h ?? onDemandJup?.traders1h ?? null,
+      trades24h: token.market.trades24h ?? onDemandJup?.trades24h ?? null,
+      traders24h: token.market.traders24h ?? onDemandJup?.traders24h ?? null,
+      sparkline7d: mergedSpark,
+      provenance: {
+        ...prevProv,
+        change24h:
+          prevProv.change24h ??
+          (token.market.change24hPct === null &&
+          onDemandJup?.change24hPct !== null &&
+          onDemandJup?.change24hPct !== undefined
+            ? "jupiter"
+            : null),
+        marketCap:
+          prevProv.marketCap ??
+          (token.market.marketCapUsd === null &&
+          onDemandJup?.marketCapUsd !== null &&
+          onDemandJup?.marketCapUsd !== undefined
+            ? "jupiter"
+            : null),
+        volume24h:
+          prevProv.volume24h ??
+          (token.market.volume24hUsd === null &&
+          onDemandJup?.volume24hUsd !== null &&
+          onDemandJup?.volume24hUsd !== undefined
+            ? "jupiter"
+            : null),
+        liquidity:
+          prevProv.liquidity ??
+          (token.market.liquidityUsd === null &&
+          onDemandJup?.liquidityUsd !== null &&
+          onDemandJup?.liquidityUsd !== undefined
+            ? "jupiter"
+            : null),
+        holders:
+          prevProv.holders ??
+          (token.market.holders === null &&
+          onDemandJup?.holders !== null &&
+          onDemandJup?.holders !== undefined
+            ? "jupiter"
+            : null),
+      },
+    };
+
+    const mergedRisk = {
+      ...token.risk,
+      mintAuthorityRevoked:
+        token.risk.mintAuthorityRevoked ??
+        (rpcValid ? onDemandRpc!.mintAuthority === null : null) ??
+        onDemandJup?.mintAuthorityRevoked ??
+        null,
+      freezeAuthorityRevoked:
+        token.risk.freezeAuthorityRevoked ??
+        (rpcValid ? onDemandRpc!.freezeAuthority === null : null) ??
+        onDemandJup?.freezeAuthorityRevoked ??
+        null,
+      topHoldersPct: token.risk.topHoldersPct ?? onDemandJup?.topHoldersPct ?? null,
+      devBalancePct: token.risk.devBalancePct ?? onDemandJup?.devBalancePct ?? null,
+      organicScore: token.risk.organicScore ?? onDemandJup?.organicScore ?? null,
+      rpcVerified: token.risk.rpcVerified ?? (rpcValid ? true : null),
+      metadataMutable:
+        token.risk.metadataMutable ??
+        (rpcValid ? onDemandRpc!.extensions.metadataMutable : null),
+    };
+
+    const mergedTwitter = token.socials?.twitter ?? onDemandJup?.twitter ?? null;
+    const mergedTelegram = token.socials?.telegram ?? onDemandJup?.telegram ?? null;
+    const enrichedToken =
+      onDemandJup || rpcValid || mergedSpark !== token.market.sparkline7d || derived7d !== token.market.change7dPct
         ? {
             ...token,
-            market: {
-              ...token.market,
-              sparkline7d: onDemandSpark,
-            },
+            decimals:
+              token.decimals ?? (rpcValid ? onDemandRpc!.decimals : null) ?? onDemandJup?.decimals ?? null,
+            program: rpcValid ? onDemandRpc!.program : token.program,
+            socials:
+              mergedTwitter || mergedTelegram
+                ? {
+                    ...token.socials,
+                    twitter: mergedTwitter,
+                    telegram: mergedTelegram,
+                  }
+                : token.socials,
+            market: mergedMarket,
+            risk: mergedRisk,
           }
         : token;
 

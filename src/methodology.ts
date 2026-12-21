@@ -49,7 +49,8 @@ export interface RenderMethodologyOptions {
   initialTheme?: ThemePreference | null;
 }
 
-const PIPELINE_DIAGRAM_SVG = `<svg class="doc-diagram-svg" viewBox="0 0 820 186" width="820" height="186" fill="none" role="img" aria-label="Pennysia token verification pipeline architecture">
+function buildPipelineDiagramSvg(sourceCount: number): string {
+  return `<svg class="doc-diagram-svg" viewBox="0 0 820 186" width="820" height="186" fill="none" role="img" aria-label="Pennysia token verification pipeline architecture">
   <defs>
     <marker id="doc-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="var(--text-low)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
@@ -61,9 +62,9 @@ const PIPELINE_DIAGRAM_SVG = `<svg class="doc-diagram-svg" viewBox="0 0 820 186"
 
   <rect x="10" y="16" width="166" height="92" rx="10" class="dg-node" />
   <text x="24" y="38" class="dg-kicker">01 DISCOVERY</text>
-  <text x="24" y="57" class="dg-title">12 Solana Sources</text>
-  <text x="24" y="75" class="dg-sub">Registries, PumpSwap,</text>
-  <text x="24" y="90" class="dg-sub">LaunchLab, Meteora</text>
+  <text x="24" y="57" class="dg-title">${escapeHtml(String(sourceCount))} Solana Sources</text>
+  <text x="24" y="75" class="dg-sub">Registries, Backpack,</text>
+  <text x="24" y="90" class="dg-sub">Sunrise, 40+ DEXs</text>
 
   <line x1="176" y1="62" x2="210" y2="62" class="dg-edge" marker-end="url(#doc-arrow)" />
 
@@ -77,9 +78,9 @@ const PIPELINE_DIAGRAM_SVG = `<svg class="doc-diagram-svg" viewBox="0 0 820 186"
 
   <rect x="426" y="16" width="174" height="92" rx="10" class="dg-node" />
   <text x="440" y="38" class="dg-kicker">03 QUALITY GATES</text>
-  <text x="440" y="57" class="dg-title">Market &amp; Identity</text>
-  <text x="440" y="75" class="dg-sub">Liquidity floor, sellability,</text>
-  <text x="440" y="90" class="dg-sub">anti-spoof &amp; dedupe</text>
+  <text x="440" y="57" class="dg-title">Market &amp; Consensus</text>
+  <text x="440" y="75" class="dg-sub">3-source median, issuers,</text>
+  <text x="440" y="90" class="dg-sub">anti-spoof &amp; sellability</text>
 
   <line x1="600" y1="62" x2="634" y2="62" class="dg-edge" marker-end="url(#doc-arrow)" />
 
@@ -93,6 +94,7 @@ const PIPELINE_DIAGRAM_SVG = `<svg class="doc-diagram-svg" viewBox="0 0 820 186"
   <rect x="404" y="143" width="218" height="24" rx="12" class="dg-pill" />
   <text x="513" y="159" text-anchor="middle" class="dg-pill-text">10-min Cron D1 re-check &amp; auto-revocation</text>
 </svg>`;
+}
 
 const TOC_ITEMS = [
   { id: "overview", label: "Overview & Guarantees" },
@@ -201,11 +203,18 @@ export function renderMethodologyHtml(
       live: (pipe.rugcheckEvaluated ?? 0) > 0 || activeSet.has("dexscreener"),
     },
     {
-      name: "CoinGecko & Jupiter Datapi",
+      name: "CoinGecko",
       role: "Enrichment Only",
-      trust: "Market caps, circulating supply, and hourly price candles. Never auto-lists tokens and never persisted to disk or D1.",
+      trust: "Market caps, circulating supply, and spot price/sparkline feeds in memory only. Never auto-lists tokens and strictly never persisted to disk, KV, or D1. Cron scans Solana reference mint addresses in memory only.",
       count: pipe.sourceCounts.coingecko ?? 0,
       live: activeSet.has("coingecko"),
+    },
+    {
+      name: "Jupiter Datapi (On-Chain Charts)",
+      role: "On-Chain Charts",
+      trust: "Real 7-day hourly DEX price candles cached in D1 (onchain_sparklines, 24h TTL) to eliminate missing charts with zero CoinGecko persistence.",
+      count: 0,
+      live: activeSet.has("jupiter"),
     },
   ];
 
@@ -267,7 +276,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>How It Works | Pennysia Tokens</title>
-  <meta name="description" content="Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across 12 sources, Solana Mainnet RPC, and RugCheck." />
+  <meta name="description" content="Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across ${escapeHtml(String(snapshot.sourcesActive.length))} sources, Solana Mainnet RPC, and RugCheck." />
   <meta property="og:title" content="How It Works | Pennysia Tokens" />
   <meta property="og:description" content="How Pennysia verifies Solana tokens: multi-venue discovery, on-chain RPC inspection, RugCheck safety audits, and continuous auto-revocation." />
   <meta property="og:type" content="website" />
@@ -1213,7 +1222,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
         </div>
 
         <div class="doc-diagram-frame">
-          ${PIPELINE_DIAGRAM_SVG}
+          ${buildPipelineDiagramSvg(snapshot.sourcesActive.length)}
         </div>
         <div class="doc-diagram-hint" aria-hidden="true">Swipe diagram horizontally &rarr;</div>
       </section>
@@ -1245,8 +1254,10 @@ ${renderHtmlTagOpen(options.initialTheme)}
               Legitimate tokens often launch and build deep liquidity on a single venue before
               traditional aggregators list them. We pull candidates in parallel from established
               registries (Pennysia seed, <code>tokens.xyz</code>, Jupiter Verified, Sanctum, Raydium,
-              Orca) and direct DEX venues (PumpSwap, Raydium LaunchLab, Meteora DAMM v2, DexScreener,
-              and GeckoTerminal), recording every platform where each mint is active.
+              Orca, Backpack Exchange spot crypto and <code>.US</code> tokenized equities, and Sunrise
+              Wormhole gateway assets) and direct DEX venues (PumpSwap, Raydium LaunchLab, Meteora
+              DLMM and DAMM v2, Orca v2, DexScreener, and 40-DEX GeckoTerminal crawling), recording
+              every platform where each mint is active.
             </p>
             <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.rawCandidates))} distinct Solana mints across ${escapeHtml(String(snapshot.sourcesActive.length))} active sources</div>
           </li>
@@ -1261,6 +1272,9 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <code>PermanentDelegate</code>, active <code>TransferHook</code>, mutable or non-zero
               <code>TransferFeeConfig</code>, <code>Pausable</code>, <code>NonTransferable</code>,
               <code>DefaultAccountState=Frozen</code>, or <code>MintCloseAuthority</code> is rejected.
+              For small permissioned RWAs lacking upstream holder counts, we run fail-closed exact
+              holder checks via <code>getTokenLargestAccounts</code>, recording the count only when
+              fewer than 20 non-zero token accounts exist.
             </p>
             <div class="doc-step-stat">Fail closed: unverified Token-2022 launchpad mints are rejected if RPC is unreachable; ${escapeHtml(formatInteger(pipe.d1AuditedTotal ?? 0))} published tokens carry persisted universal D1 RPC/RugCheck audits</div>
           </li>
@@ -1289,7 +1303,10 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <code>WBTC</code>, <code>JUP</code>, and <code>BONK</code>) cannot be spoofed by
               uncorroborated mints. Non-core tokens must pass real Solana DEX liquidity
               (at least $1,000), live trading activity, and holder floors (at least 50 holders,
-              except deep institutional LSTs). When multiple tokens share a ticker, dormant clones
+              except deep institutional LSTs and permissioned Mint/Redeem RWAs such as
+              <code>BUIDL</code>, <code>USYC</code>, <code>USTB</code>, and <code>JAAA</code> that
+              settle directly with regulated issuers rather than AMM pools and display explicit
+              <code>Mint/Redeem</code> labels). When multiple tokens share a ticker, dormant clones
               and migrated v1 shells are automatically pruned in favor of the active market.
             </p>
             <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.symbolImpersonationsBlocked))} impersonators blocked, ${escapeHtml(formatInteger(pipe.dustOrUnpricedPruned + pipe.deprecatedExcluded))} dust/clone/deprecated mints pruned</div>
@@ -1297,12 +1314,16 @@ ${renderHtmlTagOpen(options.initialTheme)}
 
           <li class="doc-step">
             <span class="doc-step-num">06</span>
-            <h3 class="doc-step-title">Cross-source price consensus</h3>
+            <h3 class="doc-step-title">3-source price consensus and per-metric provenance</h3>
             <p class="doc-step-body">
-              We compare off-chain CoinGecko prices against live liquid Solana DEX prices. When an
-              off-chain feed has no active sparkline and diverges by more than 20% from liquid
-              on-chain pools, we fail over to the live on-chain price and hourly chart. Divergence
-              above 15% is surfaced as an explicit risk flag on the token's detail page.
+              When CoinGecko, <code>tokens.xyz</code>, and Jupiter on-chain feeds all report positive
+              prices with at least $10,000 in on-chain liquidity, we compute the 3-way median and
+              override CoinGecko outliers that diverge by more than 20%, tagging the price
+              <code>via Consensus</code>. If CoinGecko lacks an active sparkline and diverges over
+              20% from liquid on-chain pools, we fail over to the live DEX price and hourly chart.
+              Every asset detail page surfaces per-metric provenance labels (<code>via CoinGecko</code>,
+              <code>via Jupiter</code>, <code>via Solana RPC</code>, or <code>via Consensus</code>)
+              directly under each stat card, and divergence above 15% raises an explicit risk flag.
             </p>
             <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.stalePricesOverridden))} stale feeds overridden, ${escapeHtml(formatInteger(pipe.priceDivergenceWarnings))} divergence alerts (&gt;15%)</div>
           </li>
@@ -1361,6 +1382,16 @@ ${renderHtmlTagOpen(options.initialTheme)}
               </tr>
             </tbody>
           </table>
+        </div>
+        <div class="doc-callout">
+          <strong>Structured asset issuer vs. data source categorization:</strong> Pennysia
+          separates <em>who issued the asset</em> (such as BlackRock, Circle, Ondo, Backed /
+          xStocks, Backpack Securities, Superstate, Centrifuge, Hastra, Sunrise, Jito, or Pump.fun)
+          from <em>which data source observed it</em> (such as <code>tokens.xyz</code>, Jupiter,
+          Backpack, Sunrise, Sanctum, Raydium, Orca, or Launchpads). Users can filter by Issuer
+          sub-pills on RWAs, ETFs &amp; Stocks, Currencies, LSTs, and Launchpads, filter by Data
+          Source across the full directory, and click any issuer or venue pill on a token detail
+          page to jump straight to that filtered view.
         </div>
       </section>
 
@@ -1494,7 +1525,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <tr>
                 <td class="tnum"><strong>Every 10 minutes</strong></td>
                 <td><span class="doc-tag">Cloudflare Cron + D1</span></td>
-                <td>Paginates PumpSwap, Raydium LaunchLab, Meteora DLMM/DAMM v2, Orca, DexScreener, and Jupiter; runs round-trip sellability probes, promotes passing mints, auto-revokes stale or rugged tokens, and universally audits up to 30 published tokens per tick (prioritizing Token-2022 mints, zero CoinGecko data stored).</td>
+                <td>Paginates PumpSwap, Raydium LaunchLab, Meteora DLMM/DAMM v2, Orca, DexScreener, and 40-DEX GeckoTerminal pools; enriches Backpack, Sunrise, Orca, Raydium, and Sanctum mints; scans CoinGecko Solana reference mint addresses in memory only (zero CoinGecko data saved); caches up to 60 missing Jupiter Datapi sparklines in D1 (24h TTL); runs exact RPC small-holder checks for permissioned RWAs; runs round-trip sellability probes, promotes passing mints, auto-revokes stale or rugged tokens, and universally audits up to 30 published tokens per tick.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Every 15 minutes</strong></td>
@@ -1509,7 +1540,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <tr>
                 <td class="tnum"><strong>On-demand</strong></td>
                 <td><span class="doc-tag">Token Detail Page</span></td>
-                <td>Loads live pool liquidity breakdown, project profile metadata, and full interactive 24H/7D dot charts for any inspected mint.</td>
+                <td>Loads live pool liquidity breakdown, project profile metadata, full interactive 24H/7D dot charts, and live Jupiter telemetry plus Solana Mainnet RPC mint authority fallbacks whenever a stat or security signal is missing from the directory cache.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Daily (06:00 UTC)</strong></td>

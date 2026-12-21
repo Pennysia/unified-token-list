@@ -86,8 +86,53 @@ const ETH_SYMBOLS = new Set([
   "WEETH",
 ]);
 
+const GOLD_SYMBOLS = new Set(["PAXG", "XAUT", "KAU", "GLDX", "GLDON"]);
+const SILVER_SYMBOLS = new Set(["SLVX", "KAG", "SLVON"]);
+
+const INSTITUTIONAL_YIELD_RE =
+  /\b(buidl|usyc|ustb|jaaa|acred|vbill|prime|onyc|wylds|usdy|ousg)\b/i;
+
+const FIAT_CODES: ReadonlyArray<{ code: string; name: string; re: RegExp }> = [
+  { code: "EUR", name: "Euro", re: /\b(eurc|eurcv|veur|eura|euroe|eurs|eurt|eur)\b|euro/i },
+  { code: "GBP", name: "British Pound", re: /\b(gbpt|vgbp|gbpc|gbp)\b|british pound|pound sterling/i },
+  { code: "JPY", name: "Japanese Yen", re: /\b(jpyc|gyen|jpy)\b|japanese yen|\byen\b/i },
+  { code: "CHF", name: "Swiss Franc", re: /\b(vchf|zchf|chfa|chf)\b|swiss franc/i },
+  { code: "AUD", name: "Australian Dollar", re: /\b(audd|vaud|aud)\b|australian dollar/i },
+  { code: "BRL", name: "Brazilian Real", re: /\b(brz|brl)\b|brazilian real/i },
+  { code: "MXN", name: "Mexican Peso", re: /\b(mxnb|mxnt|mxne|mxn)\b|mexican peso/i },
+  { code: "TRY", name: "Turkish Lira", re: /\b(tryb|try)\b|turkish lira/i },
+  { code: "SGD", name: "Singapore Dollar", re: /\b(xsgd|sgd)\b|singapore dollar/i },
+  { code: "IDR", name: "Indonesian Rupiah", re: /\b(idrx|idrt|idr)\b|indonesian rupiah/i },
+  { code: "NGN", name: "Nigerian Naira", re: /\b(ngnc|cngn|ngn)\b|nigerian naira/i },
+  { code: "CAD", name: "Canadian Dollar", re: /\b(cadc|qcad|cad)\b|canadian dollar/i },
+  { code: "USD", name: "US Dollar", re: /\b(usdc|usdt|usds|usdg|pyusd|usd1|usde|fdusd|ausd|usd\*|usdp|tusd|dai|usd)\b|us dollar|u\.s\. dollar/i },
+];
+
+function isYieldOrInstitutionalFund(token: RegistryToken): boolean {
+  if (token.settlementMode === "mint-redeem") return true;
+  return (
+    INSTITUTIONAL_YIELD_RE.test(token.symbol) ||
+    INSTITUTIONAL_YIELD_RE.test(token.name)
+  );
+}
+
+function detectFiatCurrency(
+  token: RegistryToken,
+): { code: string; name: string } | null {
+  if (!token.lists.includes("stablecoins")) return null;
+  if (isYieldOrInstitutionalFund(token)) return null;
+  const combined = `${token.symbol} ${token.name}`;
+  for (const f of FIAT_CODES) {
+    if (f.re.test(combined)) {
+      return { code: f.code, name: f.name };
+    }
+  }
+  return null;
+}
+
 function normalizeStockBaseTicker(symbol: string): string {
-  const s = symbol.trim();
+  let s = symbol.trim();
+  if (/\.US$/i.test(s) && s.length > 3) s = s.slice(0, -3);
   if (s.endsWith("x") && s.length > 2) return s.slice(0, -1).toUpperCase();
   if (s.endsWith("on") && s.length > 3) return s.slice(0, -2).toUpperCase();
   if (s.endsWith("X") && s.length > 2) return s.slice(0, -1).toUpperCase();
@@ -102,36 +147,60 @@ function selectRelatedVariants(
     return { title: "Related Variants", items: [] };
   }
 
-  const others = catalog.filter((t) => t.mint !== token.mint);
+  const others = catalog.filter(
+    (t) => t.mint !== token.mint && t.status === "verified",
+  );
   const upperSym = token.symbol.toUpperCase();
 
   // 1. SOL + Liquid Staked SOL family
   if (token.mint === SOL_NATIVE_MINT || token.lists.includes("lsts")) {
     const solFamily = others
       .filter(
-        (t) =>
-          t.mint === SOL_NATIVE_MINT ||
-          t.lists.includes("lsts") ||
-          t.symbol.toUpperCase().endsWith("SOL"),
+        (t) => t.mint === SOL_NATIVE_MINT || t.lists.includes("lsts"),
       )
-      .filter((t) => t.status === "verified")
       .slice(0, 6);
     if (solFamily.length > 0) {
       return { title: "Solana Variants & LSTs", items: solFamily };
     }
   }
 
-  // 2. Stablecoins / Currencies family
-  if (token.lists.includes("stablecoins")) {
-    const stables = others
-      .filter((t) => t.lists.includes("stablecoins"))
+  // 2. Same-Fiat Payment Currency Variants (excludes institutional/yield RWA funds and cross-currency tokens)
+  const fiat = detectFiatCurrency(token);
+  if (fiat) {
+    const sameFiat = others
+      .filter((t) => {
+        const otherFiat = detectFiatCurrency(t);
+        return otherFiat !== null && otherFiat.code === fiat.code;
+      })
       .slice(0, 6);
-    if (stables.length > 0) {
-      return { title: "Currency Variants", items: stables };
+    if (sameFiat.length > 0) {
+      return {
+        title: `${fiat.name} (${fiat.code}) Variants`,
+        items: sameFiat,
+      };
+    }
+    return { title: `${fiat.name} (${fiat.code}) Variants`, items: [] };
+  }
+
+  // 3. Same-Commodity Variants (Gold / Silver)
+  if (GOLD_SYMBOLS.has(upperSym)) {
+    const golds = others
+      .filter((t) => GOLD_SYMBOLS.has(t.symbol.toUpperCase()))
+      .slice(0, 6);
+    if (golds.length > 0) {
+      return { title: "Gold Variants on Solana", items: golds };
+    }
+  }
+  if (SILVER_SYMBOLS.has(upperSym)) {
+    const silvers = others
+      .filter((t) => SILVER_SYMBOLS.has(t.symbol.toUpperCase()))
+      .slice(0, 6);
+    if (silvers.length > 0) {
+      return { title: "Silver Variants on Solana", items: silvers };
     }
   }
 
-  // 3. Bitcoin family
+  // 4. Bitcoin family
   if (BTC_SYMBOLS.has(upperSym)) {
     const btcs = others
       .filter((t) => BTC_SYMBOLS.has(t.symbol.toUpperCase()))
@@ -141,7 +210,7 @@ function selectRelatedVariants(
     }
   }
 
-  // 4. Ethereum family
+  // 5. Ethereum family
   if (ETH_SYMBOLS.has(upperSym)) {
     const eths = others
       .filter((t) => ETH_SYMBOLS.has(t.symbol.toUpperCase()))
@@ -151,7 +220,7 @@ function selectRelatedVariants(
     }
   }
 
-  // 5. Same-ticker tokenized stocks/ETFs (e.g., NVDAx / NVDAon / NVDA)
+  // 6. Same-ticker tokenized stocks/ETFs ONLY (e.g., NVDA / NVDAx / NVDAon / NVDA.US)
   if (token.lists.includes("stocks")) {
     const base = normalizeStockBaseTicker(token.symbol);
     const sameStock = others
@@ -164,37 +233,15 @@ function selectRelatedVariants(
     if (sameStock.length > 0) {
       return { title: `${base} Tokenized Variants`, items: sameStock };
     }
-    const peerStocks = others
-      .filter(
-        (t) =>
-          t.lists.includes("stocks") &&
-          t.status === "verified" &&
-          (t.market.volume24hUsd ?? 0) > 0,
-      )
-      .slice(0, 6);
-    if (peerStocks.length > 0) {
-      return { title: "Related Tokenized Equities", items: peerStocks };
-    }
+    return { title: `${base} Tokenized Variants`, items: [] };
   }
 
-  // 6. Same primary curated category peers
-  const primaryList = token.lists[0];
-  if (primaryList) {
-    const spec = CURATED_LIST_SPECS.find((s) => s.id === primaryList);
-    const peers = others
-      .filter(
-        (t) =>
-          t.lists.includes(primaryList) &&
-          t.status === "verified" &&
-          t.market.priceUsd !== null,
-      )
-      .slice(0, 6);
-    if (peers.length > 0) {
-      return {
-        title: `Related ${spec ? spec.label : "Assets"}`,
-        items: peers,
-      };
-    }
+  // 7. Exact same-symbol bridge/wrapper variants only (never force-fill with unrelated peers)
+  const sameSymbol = others
+    .filter((t) => t.symbol.toUpperCase() === upperSym)
+    .slice(0, 6);
+  if (sameSymbol.length > 0) {
+    return { title: `${token.symbol} Variants on Solana`, items: sameSymbol };
   }
 
   return { title: "Related Variants", items: [] };
@@ -503,16 +550,25 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       : "";
 
   // Price & Real Sparkline Chart (7D + 24H)
-  const change1h = formatChangePct(token.market.change1hPct);
-  const change24h = formatChangePct(token.market.change24hPct);
-  const change7d = formatChangePct(token.market.change7dPct);
-  const updatedDate = escapeHtml(formatUpdatedDate(updatedAt));
-
   const spark7d =
     token.market.sparkline7d && token.market.sparkline7d.length >= 2
       ? token.market.sparkline7d
       : null;
   const spark24h = sliceSparkline24h(spark7d);
+  const effectiveChange7dPct =
+    token.market.change7dPct !== null
+      ? token.market.change7dPct
+      : spark7d &&
+          spark7d.length >= 24 &&
+          spark7d[0]! > 0 &&
+          spark7d[spark7d.length - 1]! > 0
+        ? ((spark7d[spark7d.length - 1]! - spark7d[0]!) / spark7d[0]!) * 100
+        : null;
+
+  const change1h = formatChangePct(token.market.change1hPct);
+  const change24h = formatChangePct(token.market.change24hPct);
+  const change7d = formatChangePct(effectiveChange7dPct);
+  const updatedDate = escapeHtml(formatUpdatedDate(updatedAt));
 
   let chartSectionHtml: string;
   if (spark7d) {
@@ -584,19 +640,6 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
     </div>`;
   }
 
-  // Stats Row 3 & Row 4 visibility checks
-  const hasRow3Stats =
-    token.market.change1hPct !== null ||
-    token.market.change7dPct !== null ||
-    token.market.holders !== null ||
-    token.market.marketCapRank !== null;
-
-  const hasRow4Stats =
-    (token.market.volume1hUsd ?? null) !== null ||
-    (token.market.trades1h ?? null) !== null ||
-    (token.market.trades24h ?? null) !== null ||
-    (token.market.traders24h ?? null) !== null;
-
   const rankText =
     token.market.marketCapRank !== null
       ? `#${token.market.marketCapRank.toLocaleString("en-US")}`
@@ -656,6 +699,99 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const liqProvHtml = isMintRedeemRwa
     ? `<div class="stat-src">Mint/Redeem</div>`
     : formatProvTag(prov?.liquidity);
+  const change7dProvHtml =
+    token.market.change7dPct !== null
+      ? formatProvTag(prov?.change24h === "coingecko" ? "coingecko" : null)
+      : effectiveChange7dPct !== null
+        ? formatProvTag(
+            token.sources.includes("coingecko") &&
+              (prov?.change24h === "coingecko" || prov?.price === "coingecko")
+              ? "coingecko"
+              : "jupiter",
+          )
+        : "";
+
+  const statCells: string[] = [];
+  const pushStat = (
+    labelHtml: string,
+    valueHtml: string,
+    extraClass = "",
+    srcHtml = "",
+  ) => {
+    statCells.push(
+      `<div class="stat-cell">
+              <div class="stat-label">${labelHtml}</div>
+              <div class="stat-val tnum${extraClass ? ` ${extraClass}` : ""}">${valueHtml}</div>
+              ${srcHtml}
+            </div>`,
+    );
+  };
+  // Always render Price so Stats is never empty; omit all other null metrics instead of showing "—"
+  pushStat("Price", escapeHtml(formatPriceUsd(token.market.priceUsd)), "", formatProvTag(prov?.price));
+  if (token.market.change24hPct !== null) {
+    pushStat("24H Change", escapeHtml(change24h.text), `tone-${change24h.tone}`, formatProvTag(prov?.change24h));
+  }
+  if (token.market.marketCapUsd !== null) {
+    pushStat(
+      `Market Cap <span class="stat-info" title="Circulating supply multiplied by current spot price">i</span>`,
+      escapeHtml(formatCompactUsd(token.market.marketCapUsd)),
+      "",
+      formatProvTag(prov?.marketCap),
+    );
+  }
+  if (isMintRedeemRwa || token.market.liquidityUsd !== null) {
+    pushStat(
+      `Liquidity <span class="stat-info" title="Total available Solana DEX pool liquidity">i</span>`,
+      isMintRedeemRwa ? "Mint/Redeem" : escapeHtml(formatCompactUsd(token.market.liquidityUsd)),
+      "",
+      liqProvHtml,
+    );
+  }
+  if (token.market.volume24hUsd !== null) {
+    pushStat(
+      `24H Volume <span class="stat-info" title="Observed 24-hour trading volume">i</span>`,
+      escapeHtml(formatCompactUsd(token.market.volume24hUsd)),
+      "",
+      formatProvTag(prov?.volume24h),
+    );
+  }
+  if (token.market.fdvUsd !== null) {
+    pushStat(
+      `FDV <span class="stat-info" title="Fully diluted valuation based on total token supply">i</span>`,
+      escapeHtml(formatCompactUsd(token.market.fdvUsd)),
+    );
+  }
+  if (token.market.circulatingSupply !== null) {
+    pushStat("Circulating Supply", escapeHtml(formatCompactNumber(token.market.circulatingSupply)));
+  }
+  if (token.market.totalSupply !== null) {
+    pushStat("Total Supply", escapeHtml(formatCompactNumber(token.market.totalSupply)));
+  }
+  if (token.market.change1hPct !== null) {
+    pushStat("1H Change", escapeHtml(change1h.text), `tone-${change1h.tone}`);
+  }
+  if (effectiveChange7dPct !== null) {
+    pushStat("7D Change", escapeHtml(change7d.text), `tone-${change7d.tone}`, change7dProvHtml);
+  }
+  if (token.market.holders !== null) {
+    pushStat("Holders", escapeHtml(formatInteger(token.market.holders)), "", formatProvTag(prov?.holders));
+  }
+  if (token.market.marketCapRank !== null) {
+    pushStat("Market Cap Rank", escapeHtml(rankText));
+  }
+  if ((token.market.volume1hUsd ?? null) !== null) {
+    pushStat("1H Volume", escapeHtml(formatCompactUsd(token.market.volume1hUsd ?? null)));
+  }
+  if ((token.market.trades1h ?? null) !== null) {
+    pushStat("1H Trades", escapeHtml(formatInteger(token.market.trades1h ?? null)));
+  }
+  if ((token.market.trades24h ?? null) !== null) {
+    pushStat("24H Trades", escapeHtml(formatInteger(token.market.trades24h ?? null)));
+  }
+  if ((token.market.traders24h ?? null) !== null) {
+    pushStat("24H Traders", escapeHtml(formatInteger(token.market.traders24h ?? null)));
+  }
+  const statsGridHtml = statCells.join("\n            ");
 
   const liqRow =
     token.market.liquidityUsd !== null
@@ -832,6 +968,12 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       : []),
     ...(token.sources.includes("orca")
       ? [{ label: "Orca Whitelisted", attested: true }]
+      : []),
+    ...(token.sources.includes("backpack")
+      ? [{ label: "Backpack Exchange", attested: true }]
+      : []),
+    ...(token.sources.includes("sunrise")
+      ? [{ label: "Sunrise (Wormhole)", attested: true }]
       : []),
     ...(token.sources.includes("launchpads")
       ? [
@@ -1354,22 +1496,22 @@ ${SHARED_THEME_CSS}
       color: var(--text-extra-high);
     }
 
-    /* Stats 4-Column Hairline Grid */
+    /* Stats 4-Column Hairline Grid (clipped rounded frame avoids orphan borders for any cell count) */
     .stats-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      border-top: 1px solid var(--border-light);
-      border-bottom: 1px solid var(--border-light);
+      border: 1px solid var(--border-light);
+      border-radius: 14px;
+      background: var(--card);
+      overflow: hidden;
     }
 
     .stat-cell {
-      padding: 16px 14px;
+      padding: 15px 14px;
+      margin: 0 -1px -1px 0;
       border-bottom: 1px solid var(--border-light);
       border-right: 1px solid var(--border-light);
     }
-
-    .stat-cell:nth-child(4n) { border-right: none; }
-    .stat-cell-last-row { border-bottom: none; }
 
     .stat-label {
       font-size: 12px;
@@ -2173,7 +2315,6 @@ ${SHARED_THEME_CSS}
       .id-title-row h1 { font-size: 24px; }
       .id-name-muted { font-size: 16px; }
       .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .stat-cell:nth-child(2n) { border-right: none; }
       .markets-table .col-trades { display: none; }
       .markets-table thead th,
       .markets-table td {
@@ -2288,84 +2429,7 @@ ${SHARED_THEME_CSS}
         <section class="detail-section" aria-label="Token statistics">
           <h2 class="section-heading">Stats</h2>
           <div class="stats-grid">
-            <div class="stat-cell">
-              <div class="stat-label">Market Cap <span class="stat-info" title="Circulating supply multiplied by current spot price">i</span></div>
-              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.marketCapUsd))}</div>
-              ${formatProvTag(prov?.marketCap)}
-            </div>
-            <div class="stat-cell">
-              <div class="stat-label">Liquidity <span class="stat-info" title="Total available Solana DEX pool liquidity">i</span></div>
-              <div class="stat-val tnum">${isMintRedeemRwa ? "Mint/Redeem" : escapeHtml(formatCompactUsd(token.market.liquidityUsd))}</div>
-              ${liqProvHtml}
-            </div>
-            <div class="stat-cell">
-              <div class="stat-label">24H Volume <span class="stat-info" title="Observed 24-hour trading volume">i</span></div>
-              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.volume24hUsd))}</div>
-              ${formatProvTag(prov?.volume24h)}
-            </div>
-            <div class="stat-cell">
-              <div class="stat-label">Circulating Supply</div>
-              <div class="stat-val tnum">${escapeHtml(formatCompactNumber(token.market.circulatingSupply))}</div>
-            </div>
-            <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
-              <div class="stat-label">Price</div>
-              <div class="stat-val tnum">${escapeHtml(formatPriceUsd(token.market.priceUsd))}</div>
-              ${formatProvTag(prov?.price)}
-            </div>
-            <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
-              <div class="stat-label">24H Change</div>
-              <div class="stat-val tnum tone-${change24h.tone}">${escapeHtml(change24h.text)}</div>
-              ${formatProvTag(prov?.change24h)}
-            </div>
-            <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
-              <div class="stat-label">FDV <span class="stat-info" title="Fully diluted valuation based on total token supply">i</span></div>
-              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.fdvUsd))}</div>
-            </div>
-            <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
-              <div class="stat-label">Total Supply</div>
-              <div class="stat-val tnum">${escapeHtml(formatCompactNumber(token.market.totalSupply))}</div>
-            </div>
-            ${
-              hasRow3Stats
-                ? `<div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
-              <div class="stat-label">1H Change</div>
-              <div class="stat-val tnum tone-${change1h.tone}">${escapeHtml(change1h.text)}</div>
-            </div>
-            <div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
-              <div class="stat-label">7D Change</div>
-              <div class="stat-val tnum tone-${change7d.tone}">${escapeHtml(change7d.text)}</div>
-            </div>
-            <div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
-              <div class="stat-label">Holders</div>
-              <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.holders))}</div>
-              ${formatProvTag(prov?.holders)}
-            </div>
-            <div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
-              <div class="stat-label">Market Cap Rank</div>
-              <div class="stat-val tnum">${escapeHtml(rankText)}</div>
-            </div>`
-                : ""
-            }
-            ${
-              hasRow4Stats
-                ? `<div class="stat-cell stat-cell-last-row">
-              <div class="stat-label">1H Volume</div>
-              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.volume1hUsd ?? null))}</div>
-            </div>
-            <div class="stat-cell stat-cell-last-row">
-              <div class="stat-label">1H Trades</div>
-              <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.trades1h ?? null))}</div>
-            </div>
-            <div class="stat-cell stat-cell-last-row">
-              <div class="stat-label">24H Trades</div>
-              <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.trades24h ?? null))}</div>
-            </div>
-            <div class="stat-cell stat-cell-last-row">
-              <div class="stat-label">24H Traders</div>
-              <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.traders24h ?? null))}</div>
-            </div>`
-                : ""
-            }
+            ${statsGridHtml}
           </div>
         </section>
 
@@ -2389,10 +2453,14 @@ ${SHARED_THEME_CSS}
                   <span class="sec-row-left">${buildSecurityIcon(freezeAuthRow.icon)}<span>Freeze Authority</span></span>
                   <span class="${freezeAuthRow.cls}">${freezeAuthRow.value}</span>
                 </div>
-                <div class="sec-row">
+                ${
+                  topHoldersPct !== null && Number.isFinite(topHoldersPct)
+                    ? `<div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(distRow.icon)}<span>Distribution</span></span>
                   <span class="${distRow.cls} tnum">${escapeHtml(distRow.value)}</span>
-                </div>
+                </div>`
+                    : ""
+                }
                 ${devRowHtml}
                 ${launchpadRowHtml}
                 ${rugcheckRowHtml}
@@ -2403,14 +2471,22 @@ ${SHARED_THEME_CSS}
                   <span class="sec-row-left">${buildSecurityIcon(advisoryRow.icon)}<span>Operator Advisory</span></span>
                   <span class="${advisoryRow.cls}">${advisoryRow.value}</span>
                 </div>
-                <div class="sec-row">
+                ${
+                  isMintRedeemRwa || token.market.liquidityUsd !== null
+                    ? `<div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(liqRow.icon)}<span>Liquidity</span></span>
                   <span class="${liqRow.cls} tnum">${escapeHtml(liqRow.value)}</span>
-                </div>
-                <div class="sec-row">
+                </div>`
+                    : ""
+                }
+                ${
+                  token.market.holders !== null
+                    ? `<div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(holdersRow.icon)}<span>Holders</span></span>
                   <span class="${holdersRow.cls} tnum">${escapeHtml(holdersRow.value)}</span>
-                </div>
+                </div>`
+                    : ""
+                }
               </div>
             </div>
 
