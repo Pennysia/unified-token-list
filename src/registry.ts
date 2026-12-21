@@ -118,6 +118,7 @@ const RELIABLE_LOGO_HOSTS = new Set([
 
 const FRAGILE_LOGO_EXACT_HOSTS = new Set([
   "arweave.net",
+  "cache.modd.io",
   "ipfs.io",
   "gateway.pinata.cloud",
   "cloudflare-ipfs.com",

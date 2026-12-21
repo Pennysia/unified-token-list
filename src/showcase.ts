@@ -2974,12 +2974,23 @@ ${rowsHtml}
 
       function createFilterLogoNode(id, label) {
         const wrap = el("span", "brand-ico-wrap filter-ico-wrap");
+        if (id === "pennysia") {
+          const fav = el("img", "brand-ico-img filter-logo");
+          fav.src = "/favicon.svg";
+          fav.alt = "";
+          fav.width = 18;
+          fav.height = 18;
+          fav.decoding = "async";
+          fav.setAttribute("aria-hidden", "true");
+          wrap.appendChild(fav);
+          return wrap;
+        }
         if (Object.prototype.hasOwnProperty.call(ISSUER_BRAND_SVGS, id)) {
           const svgMarkup = ISSUER_BRAND_SVGS[id];
           if (svgMarkup && typeof DOMParser !== "undefined") {
             const doc = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
             const svgNode = doc.documentElement;
-            if (svgNode && svgNode.nodeName.toLowerCase() === "svg") {
+            if (svgNode && svgNode.nodeName.toLowerCase() === "svg" && svgNode.namespaceURI === SVG_NS) {
               wrap.appendChild(document.importNode(svgNode, true));
               return wrap;
             }
@@ -2994,11 +3005,14 @@ ${rowsHtml}
           img.alt = "";
           img.width = 18;
           img.height = 18;
-          img.loading = "lazy";
           img.decoding = "async";
           img.referrerPolicy = "no-referrer";
           img.setAttribute("aria-hidden", "true");
           mono.hidden = true;
+          img.addEventListener("load", () => {
+            img.hidden = false;
+            mono.hidden = true;
+          });
           img.addEventListener("error", () => {
             img.hidden = true;
             mono.hidden = false;
@@ -3014,11 +3028,15 @@ ${rowsHtml}
         const img = box.querySelector(".filter-logo");
         const mono = box.querySelector(".filter-mono");
         if (img && mono) {
+          img.addEventListener("load", () => {
+            img.hidden = false;
+            mono.hidden = true;
+          });
           img.addEventListener("error", () => {
             img.hidden = true;
             mono.hidden = false;
           });
-          if (img.complete && img.naturalWidth === 0) {
+          if (img.loading !== "lazy" && img.complete && img.naturalWidth === 0 && img.currentSrc) {
             img.hidden = true;
             mono.hidden = false;
           }
@@ -4319,12 +4337,17 @@ ${rowsHtml}
 
       const initialAvatars = document.querySelectorAll("[data-avatar] img");
       for (const img of initialAvatars) {
+        img.addEventListener("load", () => {
+          img.hidden = false;
+          const fallback = img.nextElementSibling;
+          if (fallback) fallback.hidden = true;
+        });
         img.addEventListener("error", () => {
           img.hidden = true;
           const fallback = img.nextElementSibling;
           if (fallback) fallback.hidden = false;
         });
-        if (img.complete && img.naturalWidth === 0) {
+        if (img.loading !== "lazy" && img.complete && img.naturalWidth === 0 && img.currentSrc) {
           img.hidden = true;
           const fallback = img.nextElementSibling;
           if (fallback) fallback.hidden = false;

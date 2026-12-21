@@ -46,7 +46,13 @@ import {
   type OnChainMintInspection,
   parseOnChainMintAccount,
 } from "./sources/solana-rpc.js";
-import { formatPriceUsd, sliceSparkline24h } from "./ui-shared.js";
+import {
+  BRAND_ICON_SVGS,
+  buildBrandLogoIndex,
+  formatPriceUsd,
+  renderBrandLogoHtml,
+  sliceSparkline24h,
+} from "./ui-shared.js";
 import {
   fetchTokensXyzSource,
   mapTokensXyzListSlug,
@@ -4892,5 +4898,119 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(html).toContain("scroll-margin-top: 84px;");
     expect(html).toContain(".variants-jump-pill");
     expect(html).toContain("is-scroll-target");
+  });
+
+  it("ensures every BRAND_ICON_SVGS has xmlns, brand icons load eagerly, venues deduplicate & resolve logos, and lazy images are guarded", async () => {
+    for (const [id, svg] of Object.entries(BRAND_ICON_SVGS)) {
+      expect(svg, `BRAND_ICON_SVGS[${id}]`).toContain(
+        'xmlns="http://www.w3.org/2000/svg"',
+      );
+    }
+
+    const rendered = renderBrandLogoHtml(
+      "jupiter",
+      "Jupiter",
+      "https://cdn.example.com/jup.png",
+      18,
+    );
+    expect(rendered).not.toContain('loading="lazy"');
+    expect(rendered).toContain('src="https://cdn.example.com/jup.png"');
+
+    const baseTok = (
+      mint: string,
+      symbol: string,
+      logoUrl: string | null,
+      issuer?: { id: string; name: string },
+    ): RegistryToken => ({
+      mint,
+      symbol,
+      name: symbol,
+      decimals: 6,
+      program: "spl-token",
+      status: "verified",
+      lists: ["defi"],
+      sources: ["pennysia"],
+      logoUrl,
+      coingeckoId: null,
+      website: null,
+      notes: null,
+      advisory: "none",
+      ...(issuer
+        ? { issuer: { id: issuer.id, name: issuer.name, kind: "protocol" as const } }
+        : {}),
+      risk: { mintAuthorityRevoked: true, freezeAuthorityRevoked: true, organicScore: 80 },
+      market: {
+        priceUsd: 1,
+        change1hPct: 0,
+        change24hPct: 0,
+        change7dPct: 0,
+        marketCapUsd: 1_000_000,
+        fdvUsd: 1_000_000,
+        marketCapRank: 1,
+        volume24hUsd: 100_000,
+        circulatingSupply: 1_000_000,
+        totalSupply: 1_000_000,
+        maxSupply: null,
+        liquidityUsd: 500_000,
+        holders: 1_000,
+        sparkline7d: null,
+      },
+    });
+
+    const catalog: RegistryToken[] = [
+      baseTok("JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", "JUP", "https://cdn.example.com/jup.png"),
+      baseTok("5oVNBeEEQvYi1cX3ir8Dx5n1P7pdxydbGF2X4TxVusJm", "INF", "https://cdn.example.com/inf.png"),
+      baseTok("4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", "RAY", "https://cdn.example.com/ray.png"),
+      baseTok("orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE", "ORCA", "https://cdn.example.com/orca.png"),
+      baseTok("METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL", "MET", "https://cdn.example.com/met.png", { id: "met-dbc", name: "Meteora DBC" }),
+      baseTok("pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn", "PUMP", "https://cdn.example.com/pump.png", { id: "pump-fun", name: "Pump.fun" }),
+      baseTok("9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump", "DAOTOK", "https://cdn.example.com/daos.png", { id: "daos-fun", name: "daos.fun" }),
+      baseTok("DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "INDIE", "https://cache.modd.io/tokens/broken.png", { id: "indie-fun", name: "indie.fun" }),
+    ];
+
+    const idx = buildBrandLogoIndex(catalog);
+    expect(idx.resolveLogo("meteora")).toBe("https://cdn.example.com/met.png");
+    expect(idx.resolveLogo("pumpswap")).toBe("https://cdn.example.com/pump.png");
+    expect(idx.resolveLogo("pump.fun")).toBe("https://cdn.example.com/pump.png");
+    expect(idx.resolveLogo("daos.fun")).toBe("https://cdn.example.com/daos.png");
+    expect(idx.resolveLogo("jupiter")).toBe("https://cdn.example.com/jup.png");
+    expect(idx.resolveLogo("sanctum")).toBe("https://cdn.example.com/inf.png");
+    expect(idx.resolveLogo("raydium")).toBe("https://cdn.example.com/ray.png");
+    expect(idx.resolveLogo("orca")).toBe("https://cdn.example.com/orca.png");
+    // Broken cache.modd.io URL is skipped, and indie-fun / moonshot have SVG marks
+    expect(idx.resolveLogo("indie-fun")).toBeNull();
+    expect(BRAND_ICON_SVGS["indie-fun"]).toBeDefined();
+    expect(BRAND_ICON_SVGS.moonshot).toBeDefined();
+    expect(BRAND_ICON_SVGS.bridge).toBeDefined();
+    expect(BRAND_ICON_SVGS.dexscreener).toBeDefined();
+
+    // Token detail deduplicates meteora + met-dbc and renders real logos for Pump.fun & Meteora
+    const { renderTokenDetailHtml } = await import("./token-detail.js");
+    const detailHtml = renderTokenDetailHtml({
+      token: {
+        ...catalog[4]!,
+        listedOn: ["pennysia", "jupiter", "pump.fun", "meteora", "met-dbc"],
+      },
+      searchTokens: catalog,
+      updatedAt: 1_800_000_000_000,
+      nonce: "logo-dedup-nonce",
+    });
+    const meteoraMatches = detailHtml.match(/title="Meteora"/g) ?? [];
+    expect(meteoraMatches.length).toBe(1);
+    expect(detailHtml).toContain('title="Pump.fun"');
+    expect(detailHtml).toContain('src="https://cdn.example.com/pump.png"');
+    expect(detailHtml).toContain('src="https://cdn.example.com/met.png"');
+    expect(detailHtml).toContain('img.loading !== "lazy" && img.complete && img.naturalWidth === 0 && img.currentSrc');
+
+    // Home & methodology also guard lazy images before hiding on naturalWidth === 0
+    const env = makeEnv();
+    const [homeRes, methRes] = await Promise.all([
+      handleRequest(new Request("https://tokens.pennysia.com/"), env),
+      handleRequest(new Request("https://tokens.pennysia.com/methodology"), env),
+    ]);
+    const [homeHtml, methHtml] = await Promise.all([homeRes.text(), methRes.text()]);
+    expect(homeHtml).toContain('img.loading !== "lazy" && img.complete && img.naturalWidth === 0 && img.currentSrc');
+    expect(homeHtml).toContain("svgNode.namespaceURI === SVG_NS");
+    expect(methHtml).toContain('img.loading !== "lazy" && img.complete && img.naturalWidth === 0 && img.currentSrc');
   });
 });

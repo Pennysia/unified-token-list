@@ -1087,7 +1087,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         <div class="meta-key">Asset Issuer</div>
         <div class="meta-val">
           <a class="meta-issuer-link" href="/?issuer=${encodeURIComponent(token.issuer.id)}">
-            ${renderBrandLogoHtml(token.issuer.id, token.issuer.name, brandLogos.issuerLogos[token.issuer.id] ?? null, 18)}
+            ${renderBrandLogoHtml(token.issuer.id, token.issuer.name, brandLogos.resolveLogo(token.issuer.id), 18)}
             <span>${escapeHtml(token.issuer.name)}</span>
           </a>
         </div>
@@ -1116,9 +1116,20 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   ]);
   const rawUnifiedVenues =
     token.listedOn && token.listedOn.length > 0 ? token.listedOn : token.sources;
-  const unifiedVenues = isNativeGas
+  const filteredVenues = isNativeGas
     ? rawUnifiedVenues.filter((v) => v !== "dex-native")
     : rawUnifiedVenues;
+  const venueByLabel = new Map<string, string>();
+  for (const v of filteredVenues) {
+    const key = formatSourceLabel(v).trim().toLowerCase();
+    const existing = venueByLabel.get(key);
+    if (!existing) {
+      venueByLabel.set(key, v);
+    } else if (!FILTERABLE_SOURCE_IDS.has(existing) && FILTERABLE_SOURCE_IDS.has(v)) {
+      venueByLabel.set(key, v);
+    }
+  }
+  const unifiedVenues = Array.from(venueByLabel.values());
   const unifiedVenueIconsHtml =
     unifiedVenues.length > 0
       ? unifiedVenues
@@ -1128,7 +1139,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
             const logoHtml = renderBrandLogoHtml(
               v,
               label,
-              brandLogos.sourceLogoUrls[v] ?? null,
+              brandLogos.resolveLogo(v),
               18,
             );
             return FILTERABLE_SOURCE_IDS.has(v)
@@ -3147,12 +3158,17 @@ ${SHARED_THEME_CSS}
       // Avatar & venue brand logo error fallbacks
       const avatars = document.querySelectorAll("[data-avatar] img, [data-filter-avatar] img");
       for (const img of avatars) {
+        img.addEventListener("load", () => {
+          img.hidden = false;
+          const fallback = img.nextElementSibling;
+          if (fallback) fallback.hidden = true;
+        });
         img.addEventListener("error", () => {
           img.hidden = true;
           const fallback = img.nextElementSibling;
           if (fallback) fallback.hidden = false;
         });
-        if (img.complete && img.naturalWidth === 0) {
+        if (img.loading !== "lazy" && img.complete && img.naturalWidth === 0 && img.currentSrc) {
           img.hidden = true;
           const fallback = img.nextElementSibling;
           if (fallback) fallback.hidden = false;

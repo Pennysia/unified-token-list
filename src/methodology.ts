@@ -1893,11 +1893,15 @@ pnpm run deploy</code></pre>
         const img = box.querySelector(".brand-ico-img, .filter-logo");
         const mono = box.querySelector(".brand-mono, .filter-mono");
         if (img && mono) {
+          img.addEventListener("load", () => {
+            img.hidden = false;
+            mono.hidden = true;
+          });
           img.addEventListener("error", () => {
             img.hidden = true;
             mono.hidden = false;
           });
-          if (img.complete && img.naturalWidth === 0) {
+          if (img.loading !== "lazy" && img.complete && img.naturalWidth === 0 && img.currentSrc) {
             img.hidden = true;
             mono.hidden = false;
           }

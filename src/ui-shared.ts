@@ -449,23 +449,28 @@ export function renderStickyHeaderHtml(
 }
 
 export const BRAND_ICON_SVGS: Record<string, string> = {
-  all: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="3" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/></svg>`,
-  "tokens.xyz": `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M4.2 5.2h8.6l1.3 1.8H5.5L4.2 5.2Z" fill="#9945FF"/><path d="M5.5 8.1h8.6l-1.3 1.8H4.2l1.3-1.8Z" fill="#6366F1"/><path d="M4.2 11h8.6l1.3 1.8H5.5L4.2 11Z" fill="#14F195"/></svg>`,
-  backpack: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
-  "backpack-securities": `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
-  sunrise: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="10.2" r="3.6" fill="#F59E0B"/><path d="M2.5 11.8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M9 3.2v1.6M4.8 5.2l1.1 1.1M13.2 5.2l-1.1 1.1" stroke="#F59E0B" stroke-width="1.4" stroke-linecap="round"/></svg>`,
-  "backed-xstocks": `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#18181B"/><path d="M5.6 5.6l6.8 6.8M12.4 5.6l-6.8 6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/></svg>`,
-  prestocks: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#2563EB"/><path d="M6.4 12.8V5.2h3.1a2.3 2.3 0 0 1 0 4.6H6.4" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  shift: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#0F766E"/><path d="M5.8 11.2 9 7.8l3.2 3.4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  launchpads: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M9 2.6c2.1 1.6 3.3 4.3 3.3 7.2l-1.9 1.6H7.6L5.7 9.8c0-2.9 1.2-5.6 3.3-7.2Z" stroke="#10B981" stroke-width="1.4" stroke-linejoin="round"/><circle cx="9" cy="7.6" r="1.1" fill="#10B981"/><path d="M7.6 13.1 9 15.2l1.4-2.1" stroke="#10B981" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  rugcheck: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M9 1.8 3.2 4.2v4.3c0 3.7 2.5 6.8 5.8 7.8 3.3-1 5.8-4.1 5.8-7.8V4.2L9 1.8Z" fill="#059669"/><path d="M6.4 9.1 8.1 10.8 11.8 7.1" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  coingecko: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="7.5" fill="#8DC63F"/><path d="M5.4 10.8c0-2.6 1.8-4.8 4.4-4.8 1.5 0 2.8.8 2.8 2.2 0 1.3-.9 2.1-2.2 2.2-.8.1-1.3.5-1.5 1.1" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/><circle cx="10.4" cy="7.9" r="0.9" fill="#1F2937"/><path d="M5.6 12.2c1.4.8 3.2.9 4.9.2" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round"/></svg>`,
-  "dex-native": `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#334155"/><path d="M5.2 7.2h7.6L10.9 5.3M12.8 10.8H5.2l1.9 1.9" stroke="#38BDF8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  all: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="3" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/></svg>`,
+  "tokens.xyz": `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M4.2 5.2h8.6l1.3 1.8H5.5L4.2 5.2Z" fill="#9945FF"/><path d="M5.5 8.1h8.6l-1.3 1.8H4.2l1.3-1.8Z" fill="#6366F1"/><path d="M4.2 11h8.6l1.3 1.8H5.5L4.2 11Z" fill="#14F195"/></svg>`,
+  backpack: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
+  "backpack-securities": `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
+  sunrise: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="10.2" r="3.6" fill="#F59E0B"/><path d="M2.5 11.8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M9 3.2v1.6M4.8 5.2l1.1 1.1M13.2 5.2l-1.1 1.1" stroke="#F59E0B" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+  "backed-xstocks": `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#18181B"/><path d="M5.6 5.6l6.8 6.8M12.4 5.6l-6.8 6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+  prestocks: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#2563EB"/><path d="M6.4 12.8V5.2h3.1a2.3 2.3 0 0 1 0 4.6H6.4" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  shift: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#0F766E"/><path d="M5.8 11.2 9 7.8l3.2 3.4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  bridge: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#1E293B"/><path d="M3.5 11.2h11M5.2 11.2a3.8 3.8 0 0 1 7.6 0M5.2 11.2V8.2M12.8 11.2V8.2" stroke="#38BDF8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  moonshot: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#111827"/><path d="M11.6 5.2a4.3 4.3 0 1 0 1.2 6.8 3.4 3.4 0 0 1-4.5-4.5c0-.8.2-1.6.7-2.2a4.2 4.2 0 0 1 2.6-.1Z" fill="#FDE047"/></svg>`,
+  "indie-fun": `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#7C3AED"/><circle cx="9" cy="5.7" r="1.2" fill="#FFFFFF"/><path d="M9 8.2v4.6" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/></svg>`,
+  dexscreener: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#0F172A"/><path d="M4.2 11.8 7 8.8l2.2 2 4.6-4.8" stroke="#22D3EE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.4 6h2.4v2.4" stroke="#22D3EE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  launchpads: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M9 2.6c2.1 1.6 3.3 4.3 3.3 7.2l-1.9 1.6H7.6L5.7 9.8c0-2.9 1.2-5.6 3.3-7.2Z" stroke="#10B981" stroke-width="1.4" stroke-linejoin="round"/><circle cx="9" cy="7.6" r="1.1" fill="#10B981"/><path d="M7.6 13.1 9 15.2l1.4-2.1" stroke="#10B981" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  rugcheck: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M9 1.8 3.2 4.2v4.3c0 3.7 2.5 6.8 5.8 7.8 3.3-1 5.8-4.1 5.8-7.8V4.2L9 1.8Z" fill="#059669"/><path d="M6.4 9.1 8.1 10.8 11.8 7.1" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  coingecko: `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="7.5" fill="#8DC63F"/><path d="M5.4 10.8c0-2.6 1.8-4.8 4.4-4.8 1.5 0 2.8.8 2.8 2.2 0 1.3-.9 2.1-2.2 2.2-.8.1-1.3.5-1.5 1.1" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/><circle cx="10.4" cy="7.9" r="0.9" fill="#1F2937"/><path d="M5.6 12.2c1.4.8 3.2.9 4.9.2" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round"/></svg>`,
+  "dex-native": `<svg xmlns="http://www.w3.org/2000/svg" class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#334155"/><path d="M5.2 7.2h7.6L10.9 5.3M12.8 10.8H5.2l1.9 1.9" stroke="#38BDF8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 };
 
 const BRAND_ISSUER_SYMBOL_PREFS: Record<string, string[]> = {
   "pump-fun": ["PUMP"],
   "pump.fun": ["PUMP"],
+  pumpswap: ["PUMP"],
   ondo: ["USDY", "ONDO"],
   sanctum: ["CLOUD", "INF", "JupSOL"],
   "letsbonk-fun": ["BONK"],
@@ -473,6 +478,7 @@ const BRAND_ISSUER_SYMBOL_PREFS: Record<string, string[]> = {
   wormhole: ["W"],
   metadao: ["META"],
   "met-dbc": ["MET"],
+  meteora: ["MET"],
   "raydium-launchlab": ["RAY"],
   raydium: ["RAY"],
   jupiter: ["JUP"],
@@ -505,15 +511,35 @@ const BRAND_ISSUER_SYMBOL_PREFS: Record<string, string[]> = {
   bybit: ["bbSOL"],
   drift: ["DRIFT", "dSOL"],
   solana: ["SOL"],
+  "solana-rpc": ["SOL"],
   believe: ["BELIEVE"],
 };
 
 const BRAND_ID_ALIASES: Record<string, string> = {
   "pump.fun": "pump-fun",
+  pumpswap: "pump-fun",
   "letsbonk.fun": "letsbonk-fun",
   "bags.fun": "bags-fun",
   bags: "bags-fun",
+  "daos.fun": "daos-fun",
+  moonshot: "moonit",
+  meteora: "met-dbc",
+  "boop.fun": "boop",
 };
+
+const BROKEN_BRAND_LOGO_HOSTS = new Set(["cache.modd.io"]);
+const BRAND_LOGO_JSON_RE = /\.json(?:[?#]|$)/i;
+
+function isUsableBrandLogoUrl(raw: string | null | undefined): raw is string {
+  if (!raw || !isSafeHttpsUrl(raw)) return false;
+  if (BRAND_LOGO_JSON_RE.test(raw)) return false;
+  try {
+    const host = new URL(raw).hostname.toLowerCase();
+    return !BROKEN_BRAND_LOGO_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+}
 
 export interface BrandLogoIndex {
   sourceLogoUrls: Record<string, string | null>;
@@ -531,8 +557,8 @@ export function buildBrandLogoIndex(
   const logoByUpperSym = new Map<string, string>();
   const firstLogoByIssuer = new Map<string, string>();
   for (const t of tokens) {
-    const safeLg = t.logoUrl && isSafeHttpsUrl(t.logoUrl) ? t.logoUrl : null;
-    if (!safeLg) continue;
+    if (!isUsableBrandLogoUrl(t.logoUrl)) continue;
+    const safeLg = t.logoUrl;
     const symKey = t.symbol.toUpperCase();
     if (!logoByUpperSym.has(symKey)) {
       logoByUpperSym.set(symKey, safeLg);
@@ -554,6 +580,15 @@ export function buildBrandLogoIndex(
     sanctum: pickLogoBySymbols("CLOUD", "INF", "JupSOL"),
     raydium: pickLogoBySymbols("RAY"),
     orca: pickLogoBySymbols("ORCA"),
+    meteora: pickLogoBySymbols("MET"),
+    pumpswap: pickLogoBySymbols("PUMP"),
+    "pump.fun": pickLogoBySymbols("PUMP"),
+    "raydium-launchlab": pickLogoBySymbols("RAY"),
+    "met-dbc": pickLogoBySymbols("MET"),
+    "letsbonk.fun": pickLogoBySymbols("BONK"),
+    "jup-studio": pickLogoBySymbols("JUP"),
+    believe: pickLogoBySymbols("BELIEVE"),
+    metadao: pickLogoBySymbols("META"),
   };
 
   const issuerLogos: Record<string, string> = {};
@@ -607,7 +642,7 @@ export function renderBrandLogoHtml(
     label.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "?",
   );
   if (logoUrl && isSafeHttpsUrl(logoUrl)) {
-    return `<span class="brand-ico-wrap filter-ico-wrap${sizeCls}" data-filter-avatar><img class="brand-ico-img filter-logo" src="${escapeHtml(logoUrl)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" referrerpolicy="no-referrer" aria-hidden="true" /><span class="brand-mono filter-mono" hidden>${mono}</span></span>`;
+    return `<span class="brand-ico-wrap filter-ico-wrap${sizeCls}" data-filter-avatar><img class="brand-ico-img filter-logo" src="${escapeHtml(logoUrl)}" alt="" width="${size}" height="${size}" decoding="async" referrerpolicy="no-referrer" aria-hidden="true" /><span class="brand-mono filter-mono" hidden>${mono}</span></span>`;
   }
   return `<span class="brand-ico-wrap filter-ico-wrap${sizeCls}"><span class="brand-mono filter-mono">${mono}</span></span>`;
 }
