@@ -119,8 +119,8 @@ export function renderMethodologyHtml(
   const activeSet = new Set(snapshot.sourcesActive);
 
   const dupSymbols = computeDuplicateSymbolSet(publicTokens);
-  const paletteTokens = publicTokens.map((t) =>
-    toCompactPaletteToken(t, dupSymbols),
+  const paletteTokens = publicTokens.map((t, idx) =>
+    toCompactPaletteToken(t, dupSymbols, idx < 36),
   );
   const paletteJson = safeJsonForScript(paletteTokens);
 

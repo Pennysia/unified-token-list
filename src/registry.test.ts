@@ -3549,6 +3549,13 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(showcaseHtml).toContain("issuerLogos");
     expect(showcaseHtml).toContain("background: transparent;");
     expect(showcaseHtml).toContain("Mint/Redeem");
+    expect(showcaseHtml).toContain('id="header-search-input"');
+    expect(showcaseHtml).toContain('id="cmd-palette"');
+    expect(showcaseHtml).toContain("sp-browse-split");
+    expect(showcaseHtml).toContain('id="sp-cat-rail"');
+    expect(showcaseHtml).toContain("sp-mkt-head");
+    expect(showcaseHtml).toContain('id="sp-cards"');
+    expect(showcaseHtml).toContain("sp-keys");
     expect(showcaseNoScript).not.toMatch(/\sstyle\s*=/i);
     expect(showcaseNoScript).not.toMatch(/\son[a-z]+\s*=/i);
 
@@ -3563,6 +3570,13 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(detailHtml).toContain('href="/?source=jupiter"');
     expect(detailHtml).toContain("social-banner.jpg");
     expect(detailHtml).toContain('name="twitter:card" content="summary_large_image"');
+    expect(detailHtml).toContain('id="header-search-input"');
+    expect(detailHtml).toContain('id="cmd-palette"');
+    expect(detailHtml).toContain("sp-browse-split");
+    expect(detailHtml).toContain('id="sp-cat-rail"');
+    expect(detailHtml).toContain("sp-mkt-head");
+    expect(detailHtml).toContain('id="sp-cards"');
+    expect(detailHtml).toContain("sp-keys");
     expect(detailHtml).toContain('"@type":"FinancialProduct"');
     expect(detailHtml).toContain("via Solana RPC");
     expect(detailHtml).toContain("Mint/Redeem");
@@ -3663,6 +3677,13 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(methHtml).toContain("https://cdn.example.com/buidl.png");
     expect(methHtml).toContain("#059669"); // local RugCheck shield SVG
     expect(methHtml).toContain("#8DC63F"); // local CoinGecko vector SVG
+    expect(methHtml).toContain('id="header-search-input"');
+    expect(methHtml).toContain('id="cmd-palette"');
+    expect(methHtml).toContain("sp-browse-split");
+    expect(methHtml).toContain('id="sp-cat-rail"');
+    expect(methHtml).toContain("sp-mkt-head");
+    expect(methHtml).toContain('id="sp-cards"');
+    expect(methHtml).toContain("sp-keys");
     expect(methHtml).toContain("data-filter-avatar");
     expect(methHtml).toContain("social-banner.jpg");
     expect(methHtml).toContain('name="twitter:card" content="summary_large_image"');

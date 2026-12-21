@@ -388,22 +388,38 @@ export const THEME_TOGGLE_BUTTON_HTML = `<button type="button" class="theme-togg
 
 const PENNYSIA_MAIN_SITE_URL = "https://pennysia.com";
 
+const SEARCH_CLEAR_SVG = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4L4 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+
 export function renderStickyHeaderHtml(
   _tradeBaseUrl: string,
   options: { showSearch?: boolean } = {},
 ): string {
   const showSearch = options.showSearch !== false;
   const centerMarkup = showSearch
-    ? `<button type="button" class="header-search-trigger" data-open-palette aria-label="Find tokens (Command K)">
-          <span class="header-search-left">
+    ? `<div class="header-search-wrap" id="header-search-wrap">
+          <label class="header-search-pill" for="header-search-input">
             ${SEARCH_ICON_SVG}
-            <span>Find tokens...</span>
-          </span>
-          <span class="kbd-group" aria-hidden="true">
-            <kbd class="kbd-cap">&#8984;</kbd>
-            <kbd class="kbd-cap">K</kbd>
-          </span>
-        </button>`
+            <input
+              id="header-search-input"
+              class="header-search-input"
+              type="search"
+              role="combobox"
+              placeholder="Find tokens..."
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="64"
+              aria-expanded="false"
+              aria-controls="cmd-palette"
+              aria-autocomplete="list"
+              aria-label="Find tokens"
+            />
+            <button type="button" id="header-search-clear" class="header-search-clear" aria-label="Clear search" hidden>${SEARCH_CLEAR_SVG}</button>
+            <span class="kbd-group" id="header-search-kbd" aria-hidden="true">
+              <kbd class="kbd-cap">&#8984;</kbd>
+              <kbd class="kbd-cap">K</kbd>
+            </span>
+          </label>
+        </div>`
     : "";
   const mobileSearchMarkup = showSearch
     ? `<button type="button" class="mobile-search-btn" data-open-palette aria-label="Find tokens" title="Find tokens">${SEARCH_ICON_SVG}</button>`
@@ -597,27 +613,78 @@ export function renderBrandLogoHtml(
 }
 
 export function renderCommandPaletteHtml(): string {
-  return `<div class="palette-backdrop" id="cmd-palette" hidden role="dialog" aria-modal="true" aria-label="Search Solana tokens">
-    <div class="palette-dialog">
-      <div class="palette-head">
+  return `<div class="sp-pop" id="cmd-palette" hidden role="dialog" aria-label="Search Solana tokens">
+    <div class="sp-mobile-head">
+      <label class="header-search-pill sp-mobile-pill" for="palette-input">
         ${SEARCH_ICON_SVG}
         <input
           id="palette-input"
-          class="palette-input"
+          class="header-search-input"
           type="search"
-          placeholder="Search name, symbol, or Solana mint address..."
+          placeholder="Find tokens..."
           autocomplete="off"
           spellcheck="false"
-          aria-label="Search tokens in palette"
+          maxlength="64"
+          aria-label="Search tokens"
         />
-        <button type="button" class="palette-esc" data-close-palette aria-label="Close search">ESC</button>
+        <button type="button" id="palette-clear" class="header-search-clear" aria-label="Clear search" hidden>${SEARCH_CLEAR_SVG}</button>
+      </label>
+      <button type="button" class="sp-mobile-cancel" data-close-palette>Cancel</button>
+    </div>
+    <div class="sp-shell">
+      <div class="sp-browse" id="sp-browse">
+        <div class="sp-browse-split">
+          <aside class="sp-cat-rail" id="sp-cat-rail" aria-label="Token categories">
+            <div class="sp-cat-rail-title">Category</div>
+            <div class="sp-cat-list" id="sp-cat-list" role="tablist" aria-label="Market categories"></div>
+          </aside>
+          <div class="sp-browse-main" id="sp-browse-main">
+            <section class="sp-sec" id="sp-feed-sec" aria-label="Token feeds">
+              <div class="sp-sec-head">
+                <div class="sp-feed-tabs" id="sp-feed-tabs" role="tablist" aria-label="Discovery feeds"></div>
+                <div class="sp-arrows">
+                  <button type="button" class="sp-arrow" id="sp-scroll-left" aria-label="Scroll left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m15 18-6-6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                  <button type="button" class="sp-arrow" id="sp-scroll-right" aria-label="Scroll right">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 18 6-6-6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="sp-cards" id="sp-cards"></div>
+            </section>
+            <section class="sp-mkt-sec" aria-label="Markets by category">
+              <div class="sp-scope-bar">
+                <div class="sp-scope-pills" id="sp-scope-pills" role="tablist" aria-label="Market filter">
+                  <button type="button" class="sp-scope-pill is-on" data-sp-scope="all" role="tab" aria-selected="true">All</button>
+                  <button type="button" class="sp-scope-pill" data-sp-scope="watchlist" role="tab" aria-selected="false">Watchlist</button>
+                  <button type="button" class="sp-scope-pill" data-sp-scope="recent" role="tab" aria-selected="false">Recent</button>
+                </div>
+                <button type="button" class="sp-clear-link" id="sp-clear-recent" hidden>Clear</button>
+              </div>
+              <div class="sp-mkt-head">
+                <span class="sp-mkt-col-market">Market</span>
+                <button type="button" class="sp-mkt-sort-btn" data-sp-sort="price"><span>Last price</span><span class="sp-sort-arrow" aria-hidden="true"></span></button>
+                <button type="button" class="sp-mkt-sort-btn" data-sp-sort="change"><span>24h change</span><span class="sp-sort-arrow" aria-hidden="true"></span></button>
+                <button type="button" class="sp-mkt-sort-btn sp-mkt-col-vol is-on" data-sp-sort="volume"><span>24h volume</span><span class="sp-sort-arrow" aria-hidden="true">&#8595;</span></button>
+                <span class="sp-mkt-col-star" aria-hidden="true"></span>
+              </div>
+              <div class="sp-mkt-groups" id="sp-mkt-groups"></div>
+            </section>
+          </div>
+        </div>
       </div>
-      <div class="palette-caption" id="palette-caption">Popular on Solana</div>
-      <div class="palette-list" id="palette-list" role="listbox" aria-label="Token search results"></div>
-      <div class="palette-foot">
-        <span><kbd class="kbd-cap">&#8593;</kbd><kbd class="kbd-cap">&#8595;</kbd> Navigate</span>
-        <span><kbd class="kbd-cap">&#8629;</kbd> Open token</span>
-        <span><kbd class="kbd-cap">ESC</kbd> Close</span>
+      <div class="sp-results" id="sp-results" hidden>
+        <div class="sp-results-body">
+          <div id="palette-list" class="sp-list" role="listbox" aria-label="Token search results"></div>
+        </div>
+        <button type="button" class="sp-show-all" id="sp-show-all" hidden></button>
+      </div>
+      <div class="sp-keys" aria-hidden="true">
+        <span class="sp-key-hint"><kbd class="sp-key-kbd">&#8593;</kbd><kbd class="sp-key-kbd">&#8595;</kbd> to navigate</span>
+        <span class="sp-key-hint"><kbd class="sp-key-kbd">&#8629;</kbd> to open</span>
+        <span class="sp-key-hint"><kbd class="sp-key-kbd">esc</kbd> to close</span>
+        <span class="sp-keys-end"><kbd class="sp-key-kbd">/</kbd> or <kbd class="sp-key-kbd" id="sp-mod-kbd">&#8984;K</kbd> to open</span>
       </div>
     </div>
   </div>`;
@@ -652,6 +719,10 @@ export interface CompactPaletteToken {
   pr: number | null; // priceUsd
   c24: number | null; // change24hPct
   v24: number | null; // volume24hUsd
+  l?: string[]; // lists
+  mc?: number | null; // marketCapUsd
+  lp?: 1; // 1 when token originated from a verified Solana launchpad
+  sp?: number[] | null; // compact 24h sparkline points
   dup?: 1; // 1 when another active token shares this uppercase symbol
 }
 
@@ -673,8 +744,23 @@ export function computeDuplicateSymbolSet(
 export function toCompactPaletteToken(
   token: RegistryToken,
   dupSymbols?: ReadonlySet<string>,
+  includeSparkline = false,
 ): CompactPaletteToken {
   const isDup = dupSymbols?.has(token.symbol.trim().toUpperCase()) ?? false;
+  const isLaunchpad =
+    (token.launchpad !== null && token.launchpad !== "dex-native") ||
+    token.origin?.category === "launchpad-graduated";
+  let sp: number[] | null | undefined;
+  if (includeSparkline) {
+    const raw24 = sliceSparkline24h(token.market.sparkline7d);
+    sp =
+      raw24 && raw24.length >= 2
+        ? raw24
+            .slice(-24)
+            .filter((v) => typeof v === "number" && Number.isFinite(v))
+            .map((v) => Number(v.toPrecision(4)))
+        : null;
+  }
   return {
     m: token.mint,
     s: token.symbol,
@@ -684,25 +770,144 @@ export function toCompactPaletteToken(
     pr: token.market.priceUsd,
     c24: token.market.change24hPct,
     v24: token.market.volume24hUsd,
+    l: token.lists,
+    mc: token.market.marketCapUsd,
+    ...(isLaunchpad ? { lp: 1 as const } : {}),
+    ...(includeSparkline ? { sp: sp ?? null } : {}),
     ...(isDup ? { dup: 1 as const } : {}),
   };
 }
 
 /**
  * Shared client-side JS module (string embedded inside nonce-protected <script>)
- * powering the Command+K search palette on both `/` and `/token/:mint`.
+ * powering the UPB-style GlobalSearch dropdown modal across /, /token/:mint, and /methodology.
  * Uses pure DOM creation APIs (zero innerHTML, zero inline styles).
  */
 export const COMMAND_PALETTE_CLIENT_JS = `
       function initCommandPalette(paletteTokens) {
-        const backdrop = document.getElementById("cmd-palette");
-        const input = document.getElementById("palette-input");
+        const pop = document.getElementById("cmd-palette");
+        const headerWrap = document.getElementById("header-search-wrap");
+        const headerInput = document.getElementById("header-search-input");
+        const headerClear = document.getElementById("header-search-clear");
+        const headerKbd = document.getElementById("header-search-kbd");
+        const mobileInput = document.getElementById("palette-input");
+        const mobileClear = document.getElementById("palette-clear");
+        const browseEl = document.getElementById("sp-browse");
+        const catListEl = document.getElementById("sp-cat-list");
+        const browseMainEl = document.getElementById("sp-browse-main");
+        const feedSecEl = document.getElementById("sp-feed-sec");
+        const feedTabsEl = document.getElementById("sp-feed-tabs");
+        const cardsEl = document.getElementById("sp-cards");
+        const scrollLeftBtn = document.getElementById("sp-scroll-left");
+        const scrollRightBtn = document.getElementById("sp-scroll-right");
+        const scopePillsEl = document.getElementById("sp-scope-pills");
+        const clearRecentBtn = document.getElementById("sp-clear-recent");
+        const mktGroupsEl = document.getElementById("sp-mkt-groups");
+        const resultsEl = document.getElementById("sp-results");
         const list = document.getElementById("palette-list");
-        const caption = document.getElementById("palette-caption");
-        if (!backdrop || !input || !list) return;
+        const showAllBtn = document.getElementById("sp-show-all");
+        const modKbdEl = document.getElementById("sp-mod-kbd");
+        if (!pop || !list) return;
 
-        let activeIndex = 0;
-        let currentMatches = [];
+        const SVG_NS = "http://www.w3.org/2000/svg";
+        const COMPACT_MQ = "(max-width: 1080px), (hover: none) and (pointer: coarse) and (max-width: 1366px)";
+        const WATCHLIST_KEY = "pennysia_tokens_watchlist";
+        const RECENT_KEY = "pennysia_tokens_recent";
+        const CRYPTO_LISTS = new Set(["majors", "defi", "lsts", "memes", "ai", "depin"]);
+
+        const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+        if (modKbdEl) modKbdEl.textContent = isMac ? "\u2318K" : "Ctrl K";
+        if (headerKbd && !isMac) {
+          const caps = headerKbd.querySelectorAll(".kbd-cap");
+          if (caps.length >= 1) caps[0].textContent = "Ctrl";
+        }
+
+        const CATS = [
+          { id: "all", label: "All markets" },
+          { id: "crypto", label: "Crypto" },
+          { id: "currencies", label: "Currencies" },
+          { id: "lsts", label: "LSTs" },
+          { id: "rwas", label: "RWAs" },
+          { id: "stocks", label: "ETFs & Stocks" },
+          { id: "defi", label: "DeFi" },
+          { id: "perps", label: "Perps" },
+          { id: "memes", label: "Memes" },
+          { id: "launchpads", label: "Launchpads" },
+          { id: "ai-depin", label: "AI & DePIN" },
+        ];
+        const CAT_BADGE_MAP = {
+          currencies: "Currency",
+          lsts: "LST",
+          rwas: "RWA",
+          stocks: "Stock",
+          defi: "DeFi",
+          perps: "Perp",
+          memes: "Meme",
+          "ai-depin": "AI & DePIN",
+          launchpads: "Launchpad",
+          crypto: "Crypto",
+        };
+        const FEED_TABS = [
+          { id: "trending", label: "Trending" },
+          { id: "hot", label: "Hot" },
+          { id: "gainers", label: "Top Gainers" },
+          { id: "losers", label: "Top Losers" },
+          { id: "launchpads", label: "Launchpads" },
+        ];
+        const PAGES = [
+          { label: "Verified Token Directory", sub: "Browse all verified Solana assets", href: "/" },
+          { label: "How It Works", sub: "Filtration pipeline, sources, and safety gates", href: "/methodology" },
+        ];
+
+        const tokens = Array.isArray(paletteTokens) ? paletteTokens : [];
+        const byMint = new Map();
+        for (const t of tokens) byMint.set(t.m, t);
+
+        let isOpen = false;
+        let query = "";
+        let activeIndex = -1;
+        let currentItems = [];
+        let showAllLimit = 20;
+        let feed = "trending";
+        let category = "all";
+        let scope = "all";
+        let sortBy = "volume";
+        let sortDir = "desc";
+        let browseRendered = false;
+
+        function readStoredList(key) {
+          try {
+            const raw = window.localStorage.getItem(key);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+          } catch {
+            return [];
+          }
+        }
+        function writeStoredList(key, arr) {
+          try {
+            window.localStorage.setItem(key, JSON.stringify(arr.slice(0, 60)));
+          } catch {}
+        }
+
+        let watchlist = new Set(readStoredList(WATCHLIST_KEY));
+        let recent = readStoredList(RECENT_KEY);
+
+        function pushRecentMint(mint) {
+          if (!mint) return;
+          recent = [mint].concat(recent.filter((x) => x !== mint)).slice(0, 30);
+          writeStoredList(RECENT_KEY, recent);
+        }
+        function toggleWatchlist(mint) {
+          if (watchlist.has(mint)) watchlist.delete(mint);
+          else watchlist.add(mint);
+          writeStoredList(WATCHLIST_KEY, Array.from(watchlist));
+          renderMarketTable();
+        }
+
+        function isCompact() {
+          return typeof window.matchMedia === "function" && window.matchMedia(COMPACT_MQ).matches;
+        }
 
         const SUBS = ["\u2080","\u2081","\u2082","\u2083","\u2084","\u2085","\u2086","\u2087","\u2088","\u2089"];
         function fmtP(v) {
@@ -732,13 +937,18 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           return "$" + a.toFixed(a < 10 ? 2 : 0);
         }
 
-        function fmtDelta(v) {
+        function fmtDelta(v, signed) {
           if (typeof v !== "number" || !Number.isFinite(v)) return { text: "\u2014", cls: "tone-flat" };
           const a = Math.abs(v);
           if (a < 0.005) return { text: "0.00%", cls: "tone-flat" };
           const s = a >= 100 ? a.toFixed(1) : a.toFixed(2);
-          if (v > 0) return { text: "\u25b2 " + s + "%", cls: "tone-pos" };
-          if (v < 0) return { text: "\u25bc " + s + "%", cls: "tone-neg" };
+          if (signed) {
+            if (v > 0) return { text: "+" + s + "%", cls: "tone-pos" };
+            if (v < 0) return { text: "-" + s + "%", cls: "tone-neg" };
+          } else {
+            if (v > 0) return { text: "\u25b2 " + s + "%", cls: "tone-pos" };
+            if (v < 0) return { text: "\u25bc " + s + "%", cls: "tone-neg" };
+          }
           return { text: "0.00%", cls: "tone-flat" };
         }
 
@@ -749,10 +959,474 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           return el;
         }
 
+        function svgEl(tag, attrs) {
+          const el = document.createElementNS(SVG_NS, tag);
+          if (attrs) {
+            for (const k of Object.keys(attrs)) el.setAttribute(k, String(attrs[k]));
+          }
+          return el;
+        }
+
+        function makeCatIcon(id) {
+          const svg = svgEl("svg", {
+            class: "sp-cat-ico",
+            width: 15,
+            height: 15,
+            viewBox: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            "stroke-width": "1.8",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "aria-hidden": "true",
+          });
+          if (id === "all") {
+            svg.appendChild(svgEl("rect", { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }));
+            svg.appendChild(svgEl("rect", { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }));
+            svg.appendChild(svgEl("rect", { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }));
+            svg.appendChild(svgEl("rect", { x: 14, y: 14, width: 7, height: 7, rx: 1.5 }));
+          } else if (id === "perps") {
+            svg.appendChild(svgEl("path", { d: "M3 17l6-6 4 4 8-8" }));
+            svg.appendChild(svgEl("path", { d: "M16 7h5v5" }));
+          } else if (id === "currencies") {
+            svg.appendChild(svgEl("circle", { cx: 12, cy: 12, r: 9 }));
+            svg.appendChild(svgEl("path", { d: "M12 7v10" }));
+            svg.appendChild(svgEl("path", { d: "M14.8 9.5c0-1.1-1.2-2-2.8-2s-2.8.9-2.8 2c0 1.2 1.2 1.7 2.8 2 1.6.3 2.8.8 2.8 2 0 1.2-1.2 2-2.8 2s-2.8-.8-2.8-2" }));
+          } else if (id === "lsts") {
+            svg.appendChild(svgEl("path", { d: "m12 3 9 4.5-9 4.5-9-4.5Z" }));
+            svg.appendChild(svgEl("path", { d: "m3 12 9 4.5 9-4.5" }));
+            svg.appendChild(svgEl("path", { d: "m3 16.5 9 4.5 9-4.5" }));
+          } else if (id === "rwas") {
+            svg.appendChild(svgEl("path", { d: "M21 12A9 9 0 1 1 12 3v9Z" }));
+            svg.appendChild(svgEl("path", { d: "M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5Z" }));
+          } else if (id === "stocks") {
+            svg.appendChild(svgEl("path", { d: "M7 4v16" }));
+            svg.appendChild(svgEl("rect", { x: 5, y: 8, width: 4, height: 6, rx: 1 }));
+            svg.appendChild(svgEl("path", { d: "M17 4v16" }));
+            svg.appendChild(svgEl("rect", { x: 15, y: 10, width: 4, height: 6, rx: 1 }));
+          } else if (id === "memes") {
+            svg.appendChild(svgEl("path", { d: "M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z" }));
+            svg.appendChild(svgEl("path", { d: "M18.5 16.5 19.5 19l2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1Z" }));
+          } else if (id === "launchpads") {
+            svg.appendChild(svgEl("path", { d: "M12 2.5c2.8 2 4.3 5.2 4.3 9l-2.3 2h-4l-2.3-2c0-3.8 1.5-7 4.3-9Z" }));
+            svg.appendChild(svgEl("circle", { cx: 12, cy: 9, r: 1.5 }));
+            svg.appendChild(svgEl("path", { d: "M10 17l2 3 2-3" }));
+          } else if (id === "defi") {
+            svg.appendChild(svgEl("path", { d: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1.5 1.5" }));
+            svg.appendChild(svgEl("path", { d: "M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1.5-1.5" }));
+          } else if (id === "ai-depin") {
+            svg.appendChild(svgEl("rect", { x: 7, y: 7, width: 10, height: 10, rx: 2 }));
+            svg.appendChild(svgEl("path", { d: "M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4" }));
+          } else {
+            svg.appendChild(svgEl("circle", { cx: 9.5, cy: 14.5, r: 5.5 }));
+            svg.appendChild(svgEl("path", { d: "M11.6 9.3a5.5 5.5 0 1 1 3.1 9.1" }));
+          }
+          return svg;
+        }
+
+        function makeStarIcon(filled) {
+          const svg = svgEl("svg", {
+            width: 15,
+            height: 15,
+            viewBox: "0 0 24 24",
+            fill: filled ? "currentColor" : "none",
+            stroke: "currentColor",
+            "stroke-width": "1.8",
+            "stroke-linejoin": "round",
+            "aria-hidden": "true",
+          });
+          svg.appendChild(svgEl("path", { d: "m12 3.5 2.65 5.37 5.93.86-4.29 4.18 1.01 5.91L12 17.03l-5.3 2.79 1.01-5.91-4.29-4.18 5.93-.86L12 3.5Z" }));
+          return svg;
+        }
+
+        function makeDotSparkSvg(points, tone) {
+          if (!Array.isArray(points) || points.length < 2) return null;
+          const cols = 42;
+          const rows = 16;
+          const nLevels = 8;
+          const scale = 0.56;
+          const smooth = points.map((_, i) => {
+            const s = Math.max(0, i - 1);
+            const e = Math.min(points.length, i + 2);
+            let sum = 0;
+            for (let j = s; j < e; j += 1) sum += points[j];
+            return sum / (e - s);
+          });
+          let lo = smooth[0];
+          let hi = smooth[0];
+          for (const v of smooth) {
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+          }
+          const span = hi - lo || 1;
+          const pitchY = 100 / rows;
+          const levels = Array.from({ length: nLevels }, () => "");
+          let endX = 0;
+          let endY = 50;
+          for (let c = 0; c < cols; c += 1) {
+            const x = Math.round((((c + 0.5) / cols) * 240) * 10) / 10;
+            const pos = (c / (cols - 1)) * (smooth.length - 1);
+            const idx = Math.floor(pos);
+            const a = smooth[idx];
+            const b = smooth[Math.min(idx + 1, smooth.length - 1)];
+            const val = a + (b - a) * (pos - idx);
+            const lineY = 12 + (1 - (val - lo) / span) * 60;
+            const first = Math.max(0, Math.min(rows - 1, Math.ceil((lineY - pitchY / 2) / pitchY - 0.5)));
+            for (let r = first; r < rows; r += 1) {
+              const y = Math.round(((r + 0.5) * pitchY) * 10) / 10;
+              const depth = (r - first - 1) / Math.max(1, rows - 2 - first);
+              const lvl = r === first ? 0 : 1 + Math.min(nLevels - 2, Math.floor(depth * (nLevels - 1)));
+              levels[lvl] += "M" + x + " " + y + "h0";
+            }
+            if (c === cols - 1) {
+              endX = x;
+              endY = Math.round(((first + 0.5) * pitchY) * 10) / 10;
+            }
+          }
+          const color = tone === "tone-neg" ? "var(--chart-down)" : "var(--chart-up)";
+          const svg = svgEl("svg", {
+            class: "sp-card-spark",
+            viewBox: "0 0 240 100",
+            preserveAspectRatio: "none",
+            fill: "none",
+            "aria-hidden": "true",
+          });
+          for (let i = 0; i < nLevels; i += 1) {
+            if (!levels[i]) continue;
+            const op = i === 0 ? 1 : Math.round((0.34 - (0.29 * (i - 1)) / (nLevels - 2)) * 100) / 100;
+            svg.appendChild(svgEl("path", {
+              d: levels[i],
+              fill: "none",
+              stroke: color,
+              "stroke-width": String(Math.round((4.2 - (2.8 * i) / (nLevels - 1)) * scale * 100) / 100),
+              "stroke-opacity": String(op),
+              "stroke-linecap": "round",
+              "vector-effect": "non-scaling-stroke",
+            }));
+          }
+          svg.appendChild(svgEl("path", {
+            d: "M" + endX + " " + endY + "h0",
+            fill: "none",
+            stroke: color,
+            "stroke-width": String(Math.round(12 * scale * 100) / 100),
+            "stroke-opacity": "0.22",
+            "stroke-linecap": "round",
+            "vector-effect": "non-scaling-stroke",
+          }));
+          svg.appendChild(svgEl("path", {
+            d: "M" + endX + " " + endY + "h0",
+            fill: "none",
+            stroke: color,
+            "stroke-width": String(Math.round(6 * scale * 100) / 100),
+            "stroke-linecap": "round",
+            "vector-effect": "non-scaling-stroke",
+          }));
+          return svg;
+        }
+
+        function makeTokenAvatar(t, sizeCls, px) {
+          const avatar = node("span", "tok-avatar " + sizeCls);
+          const mono = node("span", "tok-mono", (t.s || "?").slice(0, 2).toUpperCase());
+          if (t.lg) {
+            const img = node("img", "tok-img");
+            img.src = t.lg;
+            img.alt = "";
+            img.width = px;
+            img.height = px;
+            img.loading = "lazy";
+            img.decoding = "async";
+            img.referrerPolicy = "no-referrer";
+            mono.hidden = true;
+            img.addEventListener("error", () => {
+              img.hidden = true;
+              mono.hidden = false;
+            });
+            avatar.appendChild(img);
+          }
+          avatar.appendChild(mono);
+          return avatar;
+        }
+
+        function tokenMatchesCat(t, catId) {
+          if (catId === "all") return true;
+          const lists = Array.isArray(t.l) ? t.l : [];
+          if (catId === "crypto") return lists.some((id) => CRYPTO_LISTS.has(id));
+          if (catId === "currencies") return lists.includes("stablecoins");
+          if (catId === "launchpads") return t.lp === 1;
+          if (catId === "ai-depin") return lists.includes("ai") || lists.includes("depin");
+          return lists.includes(catId);
+        }
+
+        function tokenPrimaryCatId(t) {
+          const lists = Array.isArray(t.l) ? t.l : [];
+          if (lists.includes("perps")) return "perps";
+          if (lists.includes("stablecoins")) return "currencies";
+          if (lists.includes("lsts")) return "lsts";
+          if (lists.includes("stocks")) return "stocks";
+          if (lists.includes("rwas")) return "rwas";
+          if (lists.includes("defi")) return "defi";
+          if (lists.includes("memes")) return "memes";
+          if (lists.includes("ai") || lists.includes("depin")) return "ai-depin";
+          if (t.lp === 1) return "launchpads";
+          if (lists.some((id) => CRYPTO_LISTS.has(id))) return "crypto";
+          return "crypto";
+        }
+
+        function cmpNull(a, b, dir) {
+          const aOk = typeof a === "number" && Number.isFinite(a);
+          const bOk = typeof b === "number" && Number.isFinite(b);
+          if (aOk && bOk) return dir === "asc" ? a - b : b - a;
+          if (aOk) return -1;
+          if (bOk) return 1;
+          return 0;
+        }
+
+        function sortTokenList(listIn, key, dir) {
+          return listIn.slice().sort((a, b) => {
+            const va = key === "price" ? a.pr : key === "change" ? a.c24 : a.v24;
+            const vb = key === "price" ? b.pr : key === "change" ? b.c24 : b.v24;
+            return cmpNull(va, vb, dir) || cmpNull(a.mc, b.mc, "desc") || (a.s || "").localeCompare(b.s || "");
+          });
+        }
+
+        function renderCategoryRail() {
+          if (!catListEl) return;
+          const frag = document.createDocumentFragment();
+          for (const cat of CATS) {
+            if (cat.id !== "all" && !tokens.some((t) => tokenMatchesCat(t, cat.id))) continue;
+            const btn = node("button", cat.id === category ? "sp-cat-item is-on" : "sp-cat-item");
+            btn.type = "button";
+            btn.setAttribute("role", "tab");
+            btn.setAttribute("aria-selected", cat.id === category ? "true" : "false");
+            btn.appendChild(makeCatIcon(cat.id));
+            btn.appendChild(node("span", "sp-cat-label", cat.label));
+            btn.addEventListener("click", () => {
+              category = cat.id;
+              renderCategoryRail();
+              renderMarketTable();
+              if (browseMainEl) browseMainEl.scrollTop = 0;
+            });
+            frag.appendChild(btn);
+          }
+          catListEl.replaceChildren(frag);
+        }
+
+        function renderFeedTabs() {
+          if (!feedTabsEl) return;
+          const frag = document.createDocumentFragment();
+          for (const tab of FEED_TABS) {
+            const btn = node("button", tab.id === feed ? "sp-feed-tab is-on" : "sp-feed-tab", tab.label);
+            btn.type = "button";
+            btn.setAttribute("role", "tab");
+            btn.setAttribute("aria-selected", tab.id === feed ? "true" : "false");
+            btn.addEventListener("click", () => {
+              feed = tab.id;
+              renderFeedTabs();
+              renderFeedCards();
+              if (cardsEl) cardsEl.scrollLeft = 0;
+            });
+            frag.appendChild(btn);
+          }
+          feedTabsEl.replaceChildren(frag);
+        }
+
+        function renderFeedCards() {
+          if (!cardsEl || !feedSecEl) return;
+          if (tokens.length === 0) {
+            feedSecEl.hidden = true;
+            return;
+          }
+          feedSecEl.hidden = false;
+          let pool = tokens.slice();
+          if (feed === "gainers" || feed === "losers") {
+            pool = pool.filter((t) => !tokenMatchesCat(t, "currencies") && typeof t.c24 === "number" && Number.isFinite(t.c24));
+          } else if (feed === "launchpads") {
+            pool = pool.filter((t) => t.lp === 1);
+          }
+          if (feed === "trending" || feed === "launchpads") {
+            pool.sort((a, b) => cmpNull(a.v24, b.v24, "desc") || cmpNull(a.mc, b.mc, "desc"));
+          } else if (feed === "hot") {
+            pool.sort((a, b) => cmpNull(a.mc, b.mc, "desc") || cmpNull(a.v24, b.v24, "desc"));
+          } else if (feed === "gainers") {
+            pool.sort((a, b) => cmpNull(a.c24, b.c24, "desc") || cmpNull(a.v24, b.v24, "desc"));
+          } else {
+            pool.sort((a, b) => cmpNull(a.c24, b.c24, "asc") || cmpNull(a.v24, b.v24, "desc"));
+          }
+          const picked = pool.slice(0, 8);
+          const frag = document.createDocumentFragment();
+          for (const t of picked) {
+            const slot = node("div", "sp-card-slot");
+            const card = node("a", "sp-card");
+            card.href = "/token/" + encodeURIComponent(t.m);
+            card.addEventListener("click", () => {
+              pushRecentMint(t.m);
+              closePalette();
+            });
+            const head = node("span", "sp-card-head");
+            head.appendChild(makeTokenAvatar(t, "sp-tok-36", 36));
+            const idCol = node("span", "sp-card-id");
+            idCol.appendChild(node("span", "sp-card-sym", t.s));
+            idCol.appendChild(node("span", "sp-card-name", t.n));
+            head.appendChild(idCol);
+            card.appendChild(head);
+
+            const priceRow = node("span", "sp-card-price-row");
+            priceRow.appendChild(node("span", "sp-card-price tnum", fmtP(t.pr)));
+            const d = fmtDelta(t.c24, false);
+            priceRow.appendChild(node("span", "sp-card-change tnum " + d.cls, d.text));
+            card.appendChild(priceRow);
+
+            const sparkSlot = node("span", "sp-card-spark-slot");
+            const sparkSvg = makeDotSparkSvg(t.sp, d.cls);
+            if (sparkSvg) {
+              sparkSlot.appendChild(sparkSvg);
+            } else {
+              sparkSlot.appendChild(node("span", "sp-card-spark-empty"));
+            }
+            card.appendChild(sparkSlot);
+            slot.appendChild(card);
+            frag.appendChild(slot);
+          }
+          if (picked.length === 0) {
+            frag.appendChild(node("div", "sp-empty", "No tokens available in this feed yet."));
+          }
+          cardsEl.replaceChildren(frag);
+        }
+
+        function syncScopeAndSortUi() {
+          if (scopePillsEl) {
+            for (const btn of scopePillsEl.querySelectorAll("[data-sp-scope]")) {
+              const on = btn.getAttribute("data-sp-scope") === scope;
+              btn.classList.toggle("is-on", on);
+              btn.setAttribute("aria-selected", on ? "true" : "false");
+            }
+          }
+          if (clearRecentBtn) {
+            clearRecentBtn.hidden = !(scope === "recent" && recent.length > 0);
+          }
+          for (const btn of pop.querySelectorAll("[data-sp-sort]")) {
+            const on = btn.getAttribute("data-sp-sort") === sortBy;
+            btn.classList.toggle("is-on", on);
+            const arrow = btn.querySelector(".sp-sort-arrow");
+            if (arrow) arrow.textContent = on ? (sortDir === "desc" ? "\u2193" : "\u2191") : "";
+          }
+        }
+
+        function buildMarketRow(t) {
+          const li = node("li", "sp-mkt-row");
+          const link = node("a", "sp-mkt-row-link");
+          link.href = "/token/" + encodeURIComponent(t.m);
+          link.addEventListener("click", () => {
+            pushRecentMint(t.m);
+            closePalette();
+          });
+
+          const idWrap = node("span", "sp-mkt-identity");
+          idWrap.appendChild(makeTokenAvatar(t, "sp-tok-32", 32));
+          const nameCol = node("span", "sp-mkt-name-col");
+          const symLine = node("span", "sp-mkt-sym-line");
+          symLine.appendChild(node("span", "sp-mkt-sym", t.s));
+          const badgeLbl = CAT_BADGE_MAP[tokenPrimaryCatId(t)];
+          if (badgeLbl) symLine.appendChild(node("span", "sp-cat-badge", badgeLbl));
+          if (t.dup === 1) {
+            const shortM = t.m.length > 10 ? t.m.slice(0, 4) + "\u2026" + t.m.slice(-4) : t.m;
+            symLine.appendChild(node("span", "dup-mint-tag", shortM));
+          }
+          nameCol.appendChild(symLine);
+          nameCol.appendChild(node("span", "sp-mkt-name", t.n));
+          idWrap.appendChild(nameCol);
+          link.appendChild(idWrap);
+
+          link.appendChild(node("span", "sp-mkt-price tnum", fmtP(t.pr)));
+          const d = fmtDelta(t.c24, true);
+          link.appendChild(node("span", "sp-mkt-change tnum " + d.cls, d.text));
+          link.appendChild(node("span", "sp-mkt-vol tnum", fmtV(t.v24)));
+          li.appendChild(link);
+
+          const starCell = node("span", "sp-mkt-star-cell");
+          const saved = watchlist.has(t.m);
+          const starBtn = node("button", saved ? "sp-star-btn is-saved" : "sp-star-btn");
+          starBtn.type = "button";
+          starBtn.setAttribute("aria-label", saved ? "Remove " + t.s + " from watchlist" : "Add " + t.s + " to watchlist");
+          starBtn.setAttribute("aria-pressed", saved ? "true" : "false");
+          starBtn.appendChild(makeStarIcon(saved));
+          starBtn.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleWatchlist(t.m);
+          });
+          starCell.appendChild(starBtn);
+          li.appendChild(starCell);
+          return li;
+        }
+
+        function renderMarketTable() {
+          if (!mktGroupsEl) return;
+          syncScopeAndSortUi();
+          let scoped = [];
+          if (scope === "watchlist") {
+            scoped = tokens.filter((t) => watchlist.has(t.m));
+          } else if (scope === "recent") {
+            for (const m of recent) {
+              const found = byMint.get(m);
+              if (found) scoped.push(found);
+            }
+          } else {
+            scoped = tokens;
+          }
+
+          let groups = [];
+          if (category !== "all") {
+            const matched = scoped.filter((t) => tokenMatchesCat(t, category));
+            const meta = CATS.find((c) => c.id === category);
+            if (matched.length > 0) {
+              const ordered = scope === "recent" ? matched : sortTokenList(matched, sortBy, sortDir);
+              groups.push({ label: meta ? meta.label : category, list: ordered.slice(0, 30) });
+            }
+          } else if (scope === "recent") {
+            if (scoped.length > 0) groups.push({ label: "Recent", list: scoped.slice(0, 20) });
+          } else {
+            const buckets = new Map();
+            for (const t of scoped) {
+              const cid = tokenPrimaryCatId(t);
+              if (!buckets.has(cid)) buckets.set(cid, []);
+              buckets.get(cid).push(t);
+            }
+            for (const cat of CATS) {
+              if (cat.id === "all") continue;
+              const arr = buckets.get(cat.id);
+              if (!arr || arr.length === 0) continue;
+              const ordered = sortTokenList(arr, sortBy, sortDir);
+              groups.push({ label: cat.label, list: ordered.slice(0, 6) });
+            }
+          }
+
+          const frag = document.createDocumentFragment();
+          if (groups.length === 0) {
+            const msg =
+              scope === "watchlist"
+                ? "No tokens in your watchlist for this category."
+                : scope === "recent"
+                  ? "No recently searched or viewed tokens yet."
+                  : "No markets available in this category.";
+            frag.appendChild(node("p", "sp-empty", msg));
+          } else {
+            for (const g of groups) {
+              const wrap = node("div", "sp-mkt-group");
+              wrap.appendChild(node("h3", "sp-mkt-group-title", g.label));
+              const ul = node("ul", "sp-mkt-list");
+              for (const t of g.list) ul.appendChild(buildMarketRow(t));
+              wrap.appendChild(ul);
+              frag.appendChild(wrap);
+            }
+          }
+          mktGroupsEl.replaceChildren(frag);
+        }
+
         function scoreToken(t, q) {
-          const sym = t.s.toLowerCase();
-          const name = t.n.toLowerCase();
-          const mint = t.m.toLowerCase();
+          const sym = (t.s || "").toLowerCase();
+          const name = (t.n || "").toLowerCase();
+          const mint = (t.m || "").toLowerCase();
           if (sym === q) return 0;
           if (mint === q) return 1;
           if (sym.startsWith(q)) return 2;
@@ -763,94 +1437,130 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           return -1;
         }
 
-        function renderPaletteResults() {
-          const q = (input.value || "").trim().toLowerCase();
-          if (q.length === 0) {
-            currentMatches = paletteTokens.slice(0, 12);
-            if (caption) caption.textContent = "Popular on Solana";
-          } else {
-            const scored = [];
-            for (const t of paletteTokens) {
-              const sc = scoreToken(t, q);
-              if (sc >= 0) scored.push({ sc, t });
-            }
-            scored.sort((a, b) => a.sc - b.sc);
-            currentMatches = scored.slice(0, 20).map((x) => x.t);
-            if (caption) {
-              caption.textContent =
-                currentMatches.length === 0
-                  ? "No matching Solana tokens"
-                  : currentMatches.length + (currentMatches.length === 1 ? " result" : " results");
-            }
+        function renderSearchResults() {
+          const q = query.trim().toLowerCase();
+          const scored = [];
+          for (const t of tokens) {
+            const sc = scoreToken(t, q);
+            if (sc >= 0) scored.push({ sc, t });
           }
+          scored.sort((a, b) => a.sc - b.sc || cmpNull(a.t.v24, b.t.v24, "desc"));
+          const matchedTokens = scored.slice(0, showAllLimit).map((x) => x.t);
+          const matchedCats = CATS.filter((c) => c.id !== "all" && c.label.toLowerCase().includes(q)).slice(0, 3);
+          const matchedPages = PAGES.filter((p) => p.label.toLowerCase().includes(q) || p.sub.toLowerCase().includes(q)).slice(0, 2);
 
-          activeIndex = 0;
+          currentItems = [];
+          activeIndex = -1;
           const frag = document.createDocumentFragment();
-          if (currentMatches.length === 0) {
-            frag.appendChild(node("div", "palette-empty", "Try searching by ticker (SOL, USDC, JUP), name, or mint address."));
-          } else {
-            for (let i = 0; i < currentMatches.length; i += 1) {
-              const t = currentMatches[i];
-              const item = node("a", i === 0 ? "palette-item is-selected" : "palette-item");
+          let optionIdx = 0;
+
+          if (matchedTokens.length > 0) {
+            const sec = node("div", "sp-res-sec");
+            sec.appendChild(node("p", "sp-res-title", "Tokens (" + scored.length + ")"));
+            for (const t of matchedTokens) {
+              const idx = optionIdx++;
+              const item = node("a", "sp-opt");
               item.href = "/token/" + encodeURIComponent(t.m);
               item.setAttribute("role", "option");
-              item.setAttribute("aria-selected", i === 0 ? "true" : "false");
-              item.setAttribute("data-palette-idx", String(i));
-
-              const left = node("div", "palette-item-left");
-              const avatar = node("span", "tok-avatar tok-avatar-sm");
-              const mono = node("span", "tok-mono", t.s.slice(0, 2).toUpperCase());
-              if (t.lg) {
-                const img = node("img", "tok-img");
-                img.src = t.lg;
-                img.alt = "";
-                img.width = 28;
-                img.height = 28;
-                img.loading = "lazy";
-                img.decoding = "async";
-                img.referrerPolicy = "no-referrer";
-                mono.hidden = true;
-                img.addEventListener("error", () => {
-                  img.hidden = true;
-                  mono.hidden = false;
-                });
-                avatar.appendChild(img);
-              }
-              avatar.appendChild(mono);
-              left.appendChild(avatar);
-
-              const identity = node("div", "palette-item-id");
-              const nameRow = node("div", "palette-item-name");
-              nameRow.appendChild(node("span", "", t.s));
+              item.setAttribute("aria-selected", "false");
+              item.setAttribute("data-sp-idx", String(idx));
+              item.appendChild(makeTokenAvatar(t, "sp-tok-32", 32));
+              const idCol = node("div", "sp-opt-id");
+              const top = node("div", "sp-opt-name-row");
+              top.appendChild(node("span", "sp-opt-sym", t.s));
+              const bLbl = CAT_BADGE_MAP[tokenPrimaryCatId(t)];
+              if (bLbl) top.appendChild(node("span", "sp-cat-badge", bLbl));
               if (t.dup === 1) {
                 const shortM = t.m.length > 10 ? t.m.slice(0, 4) + "\u2026" + t.m.slice(-4) : t.m;
-                nameRow.appendChild(node("span", "dup-mint-tag", shortM));
+                top.appendChild(node("span", "dup-mint-tag", shortM));
               }
-              identity.appendChild(nameRow);
-              identity.appendChild(node("div", "palette-item-sym", t.n));
-              left.appendChild(identity);
-              item.appendChild(left);
+              idCol.appendChild(top);
+              idCol.appendChild(node("div", "sp-opt-sub", t.n));
+              item.appendChild(idCol);
 
-              const right = node("div", "palette-item-right");
-              const topMetrics = node("div", "palette-item-price-row");
-              topMetrics.appendChild(node("span", "palette-price", fmtP(t.pr)));
-              const d = fmtDelta(t.c24);
-              topMetrics.appendChild(node("span", "palette-delta " + d.cls, d.text));
-              right.appendChild(topMetrics);
-              right.appendChild(node("div", "palette-vol", "24h Vol " + fmtV(t.v24)));
+              const right = node("div", "sp-opt-px");
+              right.appendChild(node("div", "sp-opt-price tnum", fmtP(t.pr)));
+              const d = fmtDelta(t.c24, true);
+              right.appendChild(node("div", "sp-opt-change tnum " + d.cls, d.text));
               item.appendChild(right);
 
-              item.addEventListener("mouseenter", () => setSelected(i));
-              frag.appendChild(item);
+              item.addEventListener("mouseenter", () => setSelected(idx));
+              item.addEventListener("click", () => {
+                pushRecentMint(t.m);
+                closePalette();
+              });
+              sec.appendChild(item);
+              currentItems.push({ href: item.href, mint: t.m });
             }
+            frag.appendChild(sec);
+          }
+
+          if (matchedCats.length > 0) {
+            const sec = node("div", "sp-res-sec");
+            sec.appendChild(node("p", "sp-res-title", "Categories"));
+            for (const c of matchedCats) {
+              const idx = optionIdx++;
+              const item = node("a", "sp-opt");
+              item.href = "/?tab=" + encodeURIComponent(c.id);
+              item.setAttribute("role", "option");
+              item.setAttribute("aria-selected", "false");
+              item.setAttribute("data-sp-idx", String(idx));
+              const icoWrap = node("span", "sp-opt-cat-ico");
+              icoWrap.appendChild(makeCatIcon(c.id));
+              item.appendChild(icoWrap);
+              const idCol = node("div", "sp-opt-id");
+              idCol.appendChild(node("div", "sp-opt-sym", c.label));
+              idCol.appendChild(node("div", "sp-opt-sub", "Filter directory by " + c.label));
+              item.appendChild(idCol);
+              item.addEventListener("mouseenter", () => setSelected(idx));
+              item.addEventListener("click", closePalette);
+              sec.appendChild(item);
+              currentItems.push({ href: item.href, mint: null });
+            }
+            frag.appendChild(sec);
+          }
+
+          if (matchedPages.length > 0) {
+            const sec = node("div", "sp-res-sec");
+            sec.appendChild(node("p", "sp-res-title", "Pages"));
+            for (const p of matchedPages) {
+              const idx = optionIdx++;
+              const item = node("a", "sp-opt");
+              item.href = p.href;
+              item.setAttribute("role", "option");
+              item.setAttribute("aria-selected", "false");
+              item.setAttribute("data-sp-idx", String(idx));
+              const idCol = node("div", "sp-opt-id");
+              idCol.appendChild(node("div", "sp-opt-sym", p.label));
+              idCol.appendChild(node("div", "sp-opt-sub", p.sub));
+              item.appendChild(idCol);
+              item.addEventListener("mouseenter", () => setSelected(idx));
+              item.addEventListener("click", closePalette);
+              sec.appendChild(item);
+              currentItems.push({ href: item.href, mint: null });
+            }
+            frag.appendChild(sec);
+          }
+
+          if (optionIdx === 0) {
+            frag.appendChild(node("p", "sp-empty", 'No tokens, categories, or pages match "' + query.trim() + '".'));
           }
           list.replaceChildren(frag);
+
+          if (showAllBtn) {
+            const canExpand = scored.length > matchedTokens.length && showAllLimit < 60;
+            showAllBtn.hidden = !canExpand;
+            if (canExpand) {
+              showAllBtn.textContent = "Show more results (" + scored.length + " total)";
+            }
+          }
+          if (currentItems.length > 0) setSelected(0);
         }
 
         function setSelected(nextIdx) {
-          if (currentMatches.length === 0) return;
-          activeIndex = (nextIdx + currentMatches.length) % currentMatches.length;
-          const items = list.querySelectorAll(".palette-item");
+          if (currentItems.length === 0) return;
+          activeIndex = (nextIdx + currentItems.length) % currentItems.length;
+          const items = list.querySelectorAll(".sp-opt");
           for (let i = 0; i < items.length; i += 1) {
             const isSel = i === activeIndex;
             items[i].classList.toggle("is-selected", isSel);
@@ -861,23 +1571,170 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           }
         }
 
-        function openPalette(prefill) {
-          backdrop.hidden = false;
-          document.body.classList.add("palette-open");
-          if (typeof prefill === "string") {
-            input.value = prefill;
+        function syncInputsAndView() {
+          const trimmed = query.trim();
+          if (headerInput && headerInput.value !== query) headerInput.value = query;
+          if (mobileInput && mobileInput.value !== query) mobileInput.value = query;
+          if (headerClear) headerClear.hidden = query.length === 0;
+          if (mobileClear) mobileClear.hidden = query.length === 0;
+          if (headerKbd) headerKbd.hidden = query.length > 0;
+          const showResults = trimmed.length > 0;
+          pop.classList.toggle("is-results", showResults);
+          if (browseEl) browseEl.hidden = showResults;
+          if (resultsEl) resultsEl.hidden = !showResults;
+          if (!isOpen) return;
+          if (showResults) {
+            renderSearchResults();
+          } else {
+            if (!browseRendered) {
+              renderCategoryRail();
+              renderFeedTabs();
+              renderFeedCards();
+              browseRendered = true;
+            }
+            renderMarketTable();
           }
-          renderPaletteResults();
-          window.setTimeout(() => {
-            input.focus();
-            input.select();
-          }, 0);
+        }
+
+        function openPalette(prefill) {
+          if (typeof prefill === "string") {
+            query = prefill;
+            showAllLimit = 20;
+          }
+          isOpen = true;
+          pop.hidden = false;
+          if (headerWrap) headerWrap.classList.add("is-open");
+          if (headerInput) headerInput.setAttribute("aria-expanded", "true");
+          if (isCompact()) document.body.classList.add("palette-open");
+          syncInputsAndView();
+          const target = isCompact() ? mobileInput : headerInput;
+          if (target && document.activeElement !== target) {
+            window.requestAnimationFrame(() => {
+              target.focus();
+            });
+          }
         }
 
         function closePalette() {
-          backdrop.hidden = true;
+          isOpen = false;
+          pop.hidden = true;
+          activeIndex = -1;
+          if (headerWrap) headerWrap.classList.remove("is-open");
+          if (headerInput) headerInput.setAttribute("aria-expanded", "false");
           document.body.classList.remove("palette-open");
         }
+
+        function handleInput(val) {
+          query = val.slice(0, 64);
+          showAllLimit = 20;
+          if (!isOpen) openPalette(query);
+          else syncInputsAndView();
+        }
+
+        function handleKeyNav(event) {
+          if (event.key === "Escape") {
+            if (isOpen) {
+              event.preventDefault();
+              closePalette();
+              if (headerInput) headerInput.blur();
+            }
+            return;
+          }
+          const hasQuery = query.trim().length > 0;
+          if (event.key === "ArrowDown" && hasQuery && isOpen) {
+            event.preventDefault();
+            setSelected(activeIndex + 1);
+          } else if (event.key === "ArrowUp" && hasQuery && isOpen) {
+            event.preventDefault();
+            setSelected(activeIndex - 1);
+          } else if (event.key === "Enter" && hasQuery && isOpen) {
+            const chosen = currentItems[activeIndex];
+            if (chosen) {
+              event.preventDefault();
+              if (chosen.mint) pushRecentMint(chosen.mint);
+              closePalette();
+              window.location.assign(chosen.href);
+            }
+          }
+        }
+
+        if (headerInput) {
+          headerInput.addEventListener("focus", () => openPalette());
+          headerInput.addEventListener("click", () => openPalette());
+          headerInput.addEventListener("input", () => handleInput(headerInput.value || ""));
+          headerInput.addEventListener("keydown", handleKeyNav);
+        }
+        if (mobileInput) {
+          mobileInput.addEventListener("input", () => handleInput(mobileInput.value || ""));
+          mobileInput.addEventListener("keydown", handleKeyNav);
+        }
+        if (headerClear) {
+          headerClear.addEventListener("mousedown", (e) => e.preventDefault());
+          headerClear.addEventListener("click", () => {
+            query = "";
+            showAllLimit = 20;
+            syncInputsAndView();
+            if (headerInput) headerInput.focus();
+          });
+        }
+        if (mobileClear) {
+          mobileClear.addEventListener("mousedown", (e) => e.preventDefault());
+          mobileClear.addEventListener("click", () => {
+            query = "";
+            showAllLimit = 20;
+            syncInputsAndView();
+            if (mobileInput) mobileInput.focus();
+          });
+        }
+        if (scrollLeftBtn && cardsEl) {
+          scrollLeftBtn.addEventListener("click", () => {
+            cardsEl.scrollBy({ left: -Math.max(240, cardsEl.clientWidth * 0.8), behavior: "smooth" });
+          });
+        }
+        if (scrollRightBtn && cardsEl) {
+          scrollRightBtn.addEventListener("click", () => {
+            cardsEl.scrollBy({ left: Math.max(240, cardsEl.clientWidth * 0.8), behavior: "smooth" });
+          });
+        }
+        if (scopePillsEl) {
+          for (const btn of scopePillsEl.querySelectorAll("[data-sp-scope]")) {
+            btn.addEventListener("click", () => {
+              scope = btn.getAttribute("data-sp-scope") || "all";
+              renderMarketTable();
+            });
+          }
+        }
+        if (clearRecentBtn) {
+          clearRecentBtn.addEventListener("click", () => {
+            recent = [];
+            writeStoredList(RECENT_KEY, recent);
+            renderMarketTable();
+          });
+        }
+        for (const btn of pop.querySelectorAll("[data-sp-sort]")) {
+          btn.addEventListener("click", () => {
+            const key = btn.getAttribute("data-sp-sort") || "volume";
+            if (sortBy === key) sortDir = sortDir === "desc" ? "asc" : "desc";
+            else {
+              sortBy = key;
+              sortDir = "desc";
+            }
+            renderMarketTable();
+          });
+        }
+        if (showAllBtn) {
+          showAllBtn.addEventListener("click", () => {
+            showAllLimit = 60;
+            renderSearchResults();
+          });
+        }
+
+        // Keep desktop input focused when clicking tabs, categories, sorts, or stars inside dropdown
+        pop.addEventListener("mousedown", (event) => {
+          const t = event.target instanceof Element ? event.target : null;
+          if (!t || t.closest("input") || t.closest("a")) return;
+          if (!isCompact()) event.preventDefault();
+        });
 
         for (const trigger of document.querySelectorAll("[data-open-palette]")) {
           trigger.addEventListener("click", () => openPalette());
@@ -885,46 +1742,34 @@ export const COMMAND_PALETTE_CLIENT_JS = `
         for (const closer of document.querySelectorAll("[data-close-palette]")) {
           closer.addEventListener("click", closePalette);
         }
-        backdrop.addEventListener("click", (event) => {
-          if (event.target === backdrop) closePalette();
+        document.addEventListener("pointerdown", (event) => {
+          if (!isOpen || isCompact()) return;
+          const target = event.target;
+          if (!(target instanceof Node)) return;
+          if (pop.contains(target)) return;
+          if (headerWrap && headerWrap.contains(target)) return;
+          closePalette();
         });
-
-        input.addEventListener("input", renderPaletteResults);
-        input.addEventListener("keydown", (event) => {
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            setSelected(activeIndex + 1);
-          } else if (event.key === "ArrowUp") {
-            event.preventDefault();
-            setSelected(activeIndex - 1);
-          } else if (event.key === "Enter") {
-            const chosen = currentMatches[activeIndex];
-            if (chosen) {
-              event.preventDefault();
-              window.location.assign("/token/" + encodeURIComponent(chosen.m));
-            }
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            closePalette();
-          }
-        });
-
         document.addEventListener("keydown", (event) => {
           const isCmdK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
           if (isCmdK) {
             event.preventDefault();
-            if (backdrop.hidden) openPalette();
-            else closePalette();
+            if (!isOpen) openPalette();
+            else {
+              closePalette();
+              if (headerInput) headerInput.blur();
+            }
             return;
           }
-          if (event.key === "Escape" && !backdrop.hidden) {
+          if (event.key === "Escape" && isOpen) {
             event.preventDefault();
             closePalette();
+            if (headerInput) headerInput.blur();
             return;
           }
           const activeTag = document.activeElement ? document.activeElement.tagName : "";
           const typing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
-          if (event.key === "/" && !typing && backdrop.hidden) {
+          if (event.key === "/" && !typing && !isOpen) {
             event.preventDefault();
             openPalette();
           }
@@ -1288,34 +2133,104 @@ export const SHARED_THEME_CSS = `
       justify-content: center;
     }
 
-    .header-search-trigger {
-      width: 320px;
-      height: 38px;
-      padding: 0 12px 0 14px;
+    .header-search-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 380px;
+      min-width: 0;
+    }
+
+    .header-search-pill {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      height: 40px;
+      padding: 0 10px 0 14px;
       border-radius: 9999px;
       border: 1px solid var(--border-light);
       background: var(--surface);
       color: var(--text-low);
-      font-family: inherit;
-      font-size: 13.5px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      cursor: pointer;
+      cursor: text;
       transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
     }
 
-    .header-search-trigger:hover {
-      background: var(--surface-hover);
+    .header-search-pill:hover,
+    .header-search-pill:focus-within,
+    .header-search-wrap.is-open .header-search-pill {
+      background: var(--card);
       border-color: var(--border-medium);
-      color: var(--text-high);
+      color: var(--text-extra-high);
     }
 
-    .header-search-left {
+    :root[data-theme="dark"] .header-search-pill {
+      background: color-mix(in srgb, var(--bg) 55%, var(--surface));
+    }
+
+    :root[data-theme="dark"] .header-search-pill:hover,
+    :root[data-theme="dark"] .header-search-pill:focus-within,
+    :root[data-theme="dark"] .header-search-wrap.is-open .header-search-pill {
+      background: var(--card);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .header-search-pill {
+        background: color-mix(in srgb, var(--bg) 55%, var(--surface));
+      }
+      :root:not([data-theme="light"]) .header-search-pill:hover,
+      :root:not([data-theme="light"]) .header-search-pill:focus-within,
+      :root:not([data-theme="light"]) .header-search-wrap.is-open .header-search-pill {
+        background: var(--card);
+      }
+    }
+
+    .header-search-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: var(--text-extra-high);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .header-search-input::placeholder {
+      color: var(--text-extra-low);
+      opacity: 1;
+    }
+
+    .header-search-input::-webkit-search-decoration,
+    .header-search-input::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    .header-search-clear {
+      flex: none;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: 0;
+      border-radius: 9999px;
+      background: var(--surface-hover);
+      color: var(--text-low);
+      cursor: pointer;
+    }
+
+    .header-search-clear:hover {
+      color: var(--text-extra-high);
+    }
+
+    .header-search-clear[hidden],
+    .kbd-group[hidden] {
+      display: none;
     }
 
     .search-icon {
@@ -1601,161 +2516,765 @@ export const SHARED_THEME_CSS = `
       color: var(--pos);
     }
 
-    /* Command+K Modal Palette */
-    .palette-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 100;
-      background: var(--overlay);
-      backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
-      display: flex;
-      align-items: flex-start;
-      justify-content: center;
-      padding: 84px 16px 24px;
+    /* UPB-style GlobalSearch Dropdown & Compact Modal */
+    @keyframes sp-pop-in {
+      from {
+        opacity: 0;
+        transform: translateX(-50%) translateY(-6px) scale(0.99);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0) scale(1);
+      }
     }
 
-    .palette-dialog {
-      width: 100%;
-      max-width: 580px;
-      background: var(--card);
-      border: 1px solid var(--border-medium);
-      border-radius: 16px;
-      box-shadow: var(--shadow-3);
-      overflow: hidden;
+    .sp-pop {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 120;
+      width: min(960px, calc(100vw - 32px));
+      height: min(640px, calc(100dvh - 92px));
+      max-height: calc(100dvh - 92px);
       display: flex;
       flex-direction: column;
+      border: 1px solid var(--border-medium);
+      border-radius: 16px;
+      background: var(--card);
+      color: var(--text-extra-high);
+      box-shadow: var(--shadow-3);
+      overflow: hidden;
+      animation: sp-pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
     }
 
-    .palette-head {
-      display: flex;
+    .sp-pop[hidden] { display: none; }
+    .sp-pop.is-results { height: auto; }
+
+    .sp-mobile-head {
+      display: none;
       align-items: center;
       gap: 10px;
-      padding: 14px 16px;
-      border-bottom: 1px solid var(--border-light);
+      flex: none;
+      width: 100%;
     }
 
-    .palette-input {
+    .sp-mobile-pill {
       flex: 1 1 auto;
-      border: none;
-      outline: none;
-      background: transparent;
-      color: var(--text-extra-high);
-      font-family: inherit;
-      font-size: 15px;
+      height: 44px;
     }
 
-    .palette-input::placeholder { color: var(--text-extra-low); }
-
-    .palette-esc {
-      height: 24px;
-      padding: 0 7px;
-      border-radius: 6px;
-      border: 1px solid var(--border-light);
-      background: var(--surface);
+    .sp-mobile-cancel {
+      flex: none;
+      height: 40px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 9999px;
+      background: transparent;
       color: var(--text-low);
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 600;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
       cursor: pointer;
     }
 
-    .palette-caption {
-      padding: 10px 16px 6px;
-      font-size: 11.5px;
-      font-weight: 500;
+    .sp-mobile-cancel:hover { color: var(--text-extra-high); }
+
+    .sp-shell {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sp-browse {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sp-browse[hidden],
+    .sp-results[hidden],
+    .sp-show-all[hidden],
+    .sp-clear-link[hidden] {
+      display: none;
+    }
+
+    .sp-browse-split {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 188px minmax(0, 1fr);
+      overflow: hidden;
+    }
+
+    .sp-cat-rail {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+      padding: 16px 12px;
+      border-right: 1px solid var(--border-light);
+      background: var(--surface);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+    }
+
+    .sp-cat-rail-title {
+      padding: 0 10px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
       color: var(--text-low);
     }
 
-    .palette-list {
-      max-height: 390px;
-      overflow-y: auto;
-      padding: 4px 8px 10px;
-    }
-
-    .palette-item {
+    .sp-cat-list {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 10px 10px;
-      border-radius: 10px;
-      text-decoration: none;
-      color: var(--text-extra-high);
-      transition: background-color 80ms ease;
+      flex-direction: column;
+      gap: 2px;
     }
 
-    .palette-item.is-selected,
-    .palette-item:hover {
-      background: var(--surface);
-    }
-
-    .palette-item-left {
+    .sp-cat-item {
       display: flex;
       align-items: center;
       gap: 10px;
-      min-width: 0;
-    }
-
-    .palette-item-id {
-      min-width: 0;
-    }
-
-    .palette-item-name {
-      display: flex;
-      align-items: center;
-      gap: 5px;
+      width: 100%;
+      padding: 9px 12px;
+      border: 0;
+      border-radius: 9999px;
+      background: transparent;
+      color: var(--text-low);
+      font-family: inherit;
       font-size: 14px;
       font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+    }
+
+    .sp-cat-item:hover {
+      background: color-mix(in srgb, var(--selected) 55%, transparent);
+      color: var(--text-extra-high);
+    }
+
+    .sp-cat-item.is-on,
+    .sp-cat-item.is-on:hover {
+      background: var(--selected);
+      color: var(--text-extra-high);
+      font-weight: 600;
+      box-shadow: var(--shadow-1);
+    }
+
+    .sp-cat-ico {
+      flex: none;
+      display: block;
+    }
+
+    .sp-cat-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .sp-browse-main {
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 16px;
+    }
+
+    .sp-sec {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .sp-sec[hidden] { display: none; }
+
+    .sp-sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .sp-feed-tabs {
+      display: flex;
+      align-items: center;
+      flex: 1 1 auto;
+      min-width: 0;
+      gap: 4px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+    }
+
+    .sp-feed-tab {
+      flex: none;
+      white-space: nowrap;
+      padding: 6px 12px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-low);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .sp-feed-tab:hover { color: var(--text-extra-high); }
+
+    .sp-feed-tab.is-on {
+      background: var(--surface-hover);
+      color: var(--text-extra-high);
+    }
+
+    .sp-arrows {
+      display: flex;
+      flex: none;
+      gap: 4px;
+    }
+
+    .sp-arrow {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: 9999px;
+      background: transparent;
+      color: var(--text-low);
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .sp-arrow:hover {
+      background: var(--surface);
+      color: var(--text-extra-high);
+    }
+
+    .sp-cards {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(244px, 1fr);
+      gap: 10px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scrollbar-width: none;
+    }
+
+    .sp-card-slot {
+      display: flex;
+      min-width: 0;
+      scroll-snap-align: start;
+    }
+
+    .sp-card {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--text-extra-high);
+      text-decoration: none;
+      overflow: hidden;
+      transition: border-color 160ms ease, box-shadow 160ms ease;
+    }
+
+    .sp-card:hover {
+      border-color: var(--border-medium);
+      box-shadow: var(--shadow-2);
+    }
+
+    .sp-card-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 14px 0;
+      min-width: 0;
+    }
+
+    .sp-tok-36 {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 36px;
+    }
+
+    .sp-tok-32 {
+      width: 32px;
+      height: 32px;
+      flex: 0 0 32px;
+    }
+
+    .sp-card-id {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .sp-card-sym {
+      font-size: 14.5px;
+      font-weight: 600;
+      line-height: 1.25;
       color: var(--text-extra-high);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    .palette-item-sym {
+    .sp-card-name {
       font-size: 12.5px;
+      line-height: 1.25;
       color: var(--text-low);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .palette-item-right {
-      text-align: right;
-      flex: 0 0 auto;
-      font-variant-numeric: tabular-nums;
+    .sp-card-price-row {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      margin-top: 12px;
+      padding: 0 14px;
     }
 
-    .palette-item-price-row {
+    .sp-card-price {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--price-ink);
+    }
+
+    .sp-card-change {
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+
+    .sp-card-spark-slot {
+      display: block;
+      width: 100%;
+      height: 68px;
+      margin-top: 8px;
+    }
+
+    .sp-card-spark {
+      display: block;
+      width: 100%;
+      height: 68px;
+    }
+
+    .sp-card-spark-empty {
+      display: block;
+      width: 100%;
+      height: 68px;
+      background-image: radial-gradient(circle, var(--chart-grid) 1.2px, transparent 1.5px);
+      background-size: 7px 68px;
+      background-repeat: repeat-x;
+      background-position: center;
+      opacity: 0.5;
+    }
+
+    .sp-mkt-sec {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .sp-scope-bar {
       display: flex;
       align-items: center;
-      justify-content: flex-end;
+      justify-content: space-between;
       gap: 8px;
     }
 
-    .palette-price {
+    .sp-scope-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sp-scope-pill {
+      padding: 5px 14px;
+      border: 0;
+      border-radius: 9999px;
+      background: transparent;
+      color: var(--text-low);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .sp-scope-pill:hover { color: var(--text-extra-high); }
+
+    .sp-scope-pill.is-on {
+      background: var(--surface-hover);
+      color: var(--text-extra-high);
+      font-weight: 600;
+    }
+
+    .sp-clear-link {
+      padding: 2px 8px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-low);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .sp-clear-link:hover { color: var(--text-extra-high); }
+
+    .sp-mkt-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 96px 88px 96px 32px;
+      align-items: center;
+      gap: 12px;
+      padding: 0 8px 6px;
+      border-bottom: 1px solid var(--border-light);
+      font-size: 12px;
+      color: var(--text-low);
+    }
+
+    .sp-mkt-col-market { font-weight: 500; }
+
+    .sp-mkt-sort-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--text-low);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 120ms ease;
+    }
+
+    .sp-mkt-sort-btn:hover { color: var(--text-extra-high); }
+    .sp-mkt-sort-btn.is-on { color: var(--text-extra-high); font-weight: 600; }
+
+    .sp-mkt-col-star { width: 32px; }
+
+    .sp-mkt-groups {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .sp-mkt-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .sp-mkt-group-title {
+      margin: 0;
+      padding: 0 8px 2px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-low);
+    }
+
+    .sp-mkt-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .sp-mkt-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 32px;
+      align-items: center;
+      gap: 12px;
+      padding: 0 8px;
+      border-radius: 10px;
+      transition: background-color 120ms ease;
+    }
+
+    .sp-mkt-row:hover { background: var(--surface); }
+
+    .sp-mkt-row-link {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 96px 88px 96px;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      padding: 9px 0;
+      color: var(--text-extra-high);
+      text-decoration: none;
+    }
+
+    .sp-mkt-identity {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .sp-mkt-name-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 1px;
+    }
+
+    .sp-mkt-sym-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .sp-mkt-sym {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+      white-space: nowrap;
+    }
+
+    .sp-cat-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 5px;
+      background: var(--surface-hover);
+      color: var(--text-low);
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.45;
+      white-space: nowrap;
+      flex: none;
+    }
+
+    .sp-mkt-name {
+      font-size: 12px;
+      color: var(--text-low);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sp-mkt-price,
+    .sp-mkt-change,
+    .sp-mkt-vol {
+      text-align: right;
+      font-size: 13.5px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .sp-mkt-price,
+    .sp-mkt-vol { color: var(--price-ink); }
+
+    .sp-mkt-star-cell {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .sp-star-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 0;
+      border-radius: 9999px;
+      background: transparent;
+      color: var(--text-extra-low);
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .sp-star-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text-extra-high);
+    }
+
+    .sp-star-btn.is-saved {
+      color: #f59e0b;
+    }
+
+    .sp-results {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sp-results-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 12px 14px;
+      scrollbar-width: none;
+    }
+
+    .sp-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .sp-res-sec {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .sp-res-title {
+      margin: 0;
+      padding: 2px 8px 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-low);
+    }
+
+    .sp-opt {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 48px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      color: var(--text-extra-high);
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 80ms ease;
+    }
+
+    .sp-opt:hover,
+    .sp-opt.is-selected {
+      background: var(--surface);
+    }
+
+    .sp-opt-cat-ico {
+      width: 32px;
+      height: 32px;
+      flex: 0 0 32px;
+      border-radius: 9999px;
+      background: var(--surface-hover);
+      color: var(--text-medium);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .sp-opt-id {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .sp-opt-name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .sp-opt-sym {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sp-opt-sub {
+      font-size: 12px;
+      color: var(--text-low);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sp-opt-px {
+      flex: none;
+      text-align: right;
+    }
+
+    .sp-opt-price {
       font-size: 13.5px;
       font-weight: 500;
       color: var(--price-ink);
     }
 
-    .palette-delta {
+    .sp-opt-change {
       font-size: 12px;
       font-weight: 500;
     }
 
-    .palette-vol {
-      font-size: 11.5px;
+    .sp-show-all {
+      flex: none;
+      width: 100%;
+      padding: 10px 16px;
+      border: 0;
+      border-top: 1px solid var(--border-light);
+      background: transparent;
       color: var(--text-low);
-      margin-top: 1px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
     }
 
-    .palette-empty {
-      padding: 28px 16px;
+    .sp-show-all:hover { color: var(--text-extra-high); }
+
+    .sp-empty {
+      margin: 0;
+      padding: 24px 12px;
       text-align: center;
       color: var(--text-low);
-      font-size: 13px;
+      font-size: 13.5px;
     }
 
-    .palette-foot {
+    .sp-keys {
+      flex: none;
       display: flex;
       align-items: center;
       gap: 16px;
@@ -1763,13 +3282,36 @@ export const SHARED_THEME_CSS = `
       border-top: 1px solid var(--border-light);
       background: var(--surface);
       color: var(--text-low);
-      font-size: 11.5px;
+      font-size: 12px;
     }
 
-    .palette-foot span {
+    .sp-key-hint {
       display: inline-flex;
       align-items: center;
       gap: 4px;
+    }
+
+    .sp-keys-end {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .sp-key-kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 5px;
+      border-radius: 5px;
+      background: var(--border-light);
+      color: var(--text-extra-high);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1;
     }
 
     /* Shared local brand / issuer / source icons */
@@ -1896,12 +3438,94 @@ export const SHARED_THEME_CSS = `
 
     .footer-links a:hover { color: var(--text-extra-high); }
 
+    @media (hover: none), (max-width: 760px) {
+      .kbd-group,
+      .sp-keys {
+        display: none;
+      }
+    }
+
     @media (max-width: 1080px), (hover: none) and (pointer: coarse) and (max-width: 1366px) {
       .header-inner {
         grid-template-columns: 1fr auto;
       }
       .header-center { display: none; }
       .mobile-search-btn { display: inline-flex; }
+      .sp-pop {
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        transform: none;
+        width: 100%;
+        height: 100dvh;
+        max-height: 100dvh;
+        border: 0;
+        border-radius: 0;
+        background: var(--bg);
+        box-shadow: none;
+        padding: 16px 20px 20px;
+        align-items: center;
+        animation: none;
+      }
+      .sp-pop.is-results { height: 100dvh; }
+      .sp-mobile-head {
+        display: flex;
+        max-width: 760px;
+      }
+      .sp-shell {
+        width: 100%;
+        max-width: 760px;
+        margin-top: 12px;
+      }
+      .sp-browse-split {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr);
+      }
+      .sp-cat-rail {
+        flex-direction: row;
+        align-items: center;
+        padding: 0 0 10px;
+        border-right: 0;
+        border-bottom: 1px solid var(--border-light);
+        background: transparent;
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
+      .sp-cat-rail-title { display: none; }
+      .sp-cat-list {
+        flex-direction: row;
+        gap: 6px;
+      }
+      .sp-cat-item {
+        width: auto;
+        flex: none;
+        padding: 6px 12px;
+        font-size: 13px;
+      }
+      .sp-browse-main { padding: 12px 0; }
+      .sp-cards { grid-auto-columns: minmax(228px, 1fr); }
+      .sp-results-body { padding: 6px 0 12px; }
+    }
+
+    @media (max-width: 760px) {
+      .sp-pop { padding: 14px 16px 20px; }
+      .sp-mkt-head {
+        grid-template-columns: minmax(0, 1fr) 82px 72px 30px;
+        gap: 8px;
+        padding: 0 4px 6px;
+      }
+      .sp-mkt-col-vol,
+      .sp-mkt-vol { display: none; }
+      .sp-mkt-row {
+        grid-template-columns: minmax(0, 1fr) 30px;
+        gap: 8px;
+        padding: 0 4px;
+      }
+      .sp-mkt-row-link {
+        grid-template-columns: minmax(0, 1fr) 82px 72px;
+        gap: 8px;
+      }
     }
 
     @media (max-width: 960px) {
@@ -1938,6 +3562,5 @@ export const SHARED_THEME_CSS = `
         font-size: 13px;
       }
       .page-shell { padding: 0 14px 44px; }
-      .palette-backdrop { padding: 52px 12px 16px; }
     }
 `;

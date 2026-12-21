@@ -1255,7 +1255,9 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const paletteCatalog = input.searchTokens ?? [token];
   const paletteDups = computeDuplicateSymbolSet(paletteCatalog);
   const detailClientData = safeJsonForScript({
-    paletteTokens: paletteCatalog.map((t) => toCompactPaletteToken(t, paletteDups)),
+    paletteTokens: paletteCatalog.map((t, idx) =>
+      toCompactPaletteToken(t, paletteDups, idx < 36),
+    ),
     updatedAt,
     latestPriceText: formatPriceUsd(token.market.priceUsd),
     latestDateText: `Observed ${updatedDate} UTC`,
