@@ -3472,6 +3472,16 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(showcaseHtml).toContain('id="cat-scroll-next"');
     expect(showcaseHtml).toContain('aria-label="Scroll categories left"');
     expect(showcaseHtml).toContain('aria-label="Scroll categories right"');
+    expect(showcaseHtml).toContain('id="directory-layout"');
+    expect(showcaseHtml).toContain("dir-sidebar-inner");
+    expect(showcaseHtml).toContain("data-collapsible");
+    expect(showcaseHtml).toContain("side-group-trigger");
+    expect(showcaseHtml).toContain("side-group-body");
+    expect(showcaseHtml).toContain("side-seg-thumb");
+    expect(showcaseHtml).toContain('data-seg="hours"');
+    expect(showcaseHtml).toContain('data-seg="settlement"');
+    expect(showcaseHtml).toContain("is-sidebar-visible");
+    expect(showcaseHtml).toContain("syncDesktopSidebarVisibility");
     expect(showcaseHtml).toContain("filter-ico-wrap");
     expect(showcaseHtml).toContain("issuerLogos");
     expect(showcaseHtml).toContain("background: transparent;");

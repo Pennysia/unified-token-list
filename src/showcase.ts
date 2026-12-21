@@ -1493,9 +1493,15 @@ ${SHARED_THEME_CSS}
 
     .directory-layout {
       display: grid;
+      grid-template-columns: 0px minmax(0, 1fr);
+      gap: 0px;
+      align-items: start;
+      transition: grid-template-columns 340ms cubic-bezier(0.22, 1, 0.36, 1), gap 340ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .directory-layout.is-sidebar-visible {
       grid-template-columns: 236px minmax(0, 1fr);
       gap: 24px;
-      align-items: start;
     }
 
     .directory-main {
@@ -1511,11 +1517,30 @@ ${SHARED_THEME_CSS}
       top: 80px;
       max-height: calc(100vh - 96px);
       overflow-y: auto;
+      overflow-x: hidden;
       scrollbar-width: none;
       border: none;
       border-radius: 0;
       background: transparent;
       padding: 4px 0 16px;
+      min-width: 0;
+      opacity: 0;
+      transform: translateX(-14px);
+      pointer-events: none;
+      visibility: hidden;
+      transition: opacity 200ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 280ms;
+    }
+
+    .directory-layout.is-sidebar-visible .dir-sidebar {
+      opacity: 1;
+      transform: translateX(0);
+      pointer-events: auto;
+      visibility: visible;
+      transition: opacity 260ms ease 60ms, transform 320ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+    }
+
+    .dir-sidebar-inner {
+      width: 236px;
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -1753,36 +1778,58 @@ ${SHARED_THEME_CSS}
       padding: 0 6px;
     }
 
-    .side-group summary {
-      list-style: none;
+    .side-group-trigger {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      width: 100%;
+      padding: 2px 6px;
+      border: none;
+      background: transparent;
       cursor: pointer;
-      padding: 0 6px;
+      font-family: inherit;
       font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--text-extra-low);
       user-select: none;
-      margin-bottom: 6px;
+      transition: color 140ms ease;
     }
 
-    .side-group summary::-webkit-details-marker { display: none; }
+    .side-group-trigger:hover {
+      color: var(--text-medium);
+    }
 
-    .side-group summary::after {
-      content: "";
+    .side-group-chev {
       width: 6px;
       height: 6px;
       border-right: 1.5px solid currentColor;
       border-bottom: 1.5px solid currentColor;
       transform: rotate(-45deg);
-      transition: transform 140ms ease;
+      transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
     }
 
-    .side-group[open] summary::after {
+    .side-group.is-open .side-group-chev {
       transform: rotate(45deg);
+    }
+
+    .side-group-body {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition: grid-template-rows 240ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
+    }
+
+    .side-group.is-open .side-group-body {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+
+    .side-group-inner {
+      overflow: hidden;
+      min-height: 0;
+      padding-top: 6px;
     }
 
     .side-list {
@@ -1850,6 +1897,7 @@ ${SHARED_THEME_CSS}
     }
 
     .side-seg {
+      position: relative;
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 3px;
@@ -1859,7 +1907,27 @@ ${SHARED_THEME_CSS}
       background: var(--surface);
     }
 
+    .side-seg-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc((100% - 12px) / 3);
+      border-radius: 7px;
+      background: var(--primary);
+      pointer-events: none;
+      z-index: 0;
+      will-change: transform;
+      transition: transform 240ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .side-seg[data-active-idx="0"] .side-seg-thumb { transform: translateX(0); }
+    .side-seg[data-active-idx="1"] .side-seg-thumb { transform: translateX(calc(100% + 3px)); }
+    .side-seg[data-active-idx="2"] .side-seg-thumb { transform: translateX(calc(200% + 6px)); }
+
     .side-seg-btn {
+      position: relative;
+      z-index: 1;
       min-height: 26px;
       padding: 0 4px;
       border: none;
@@ -1871,7 +1939,7 @@ ${SHARED_THEME_CSS}
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
-      transition: background-color 120ms ease, color 120ms ease;
+      transition: color 180ms ease;
     }
 
     .side-seg-btn:hover {
@@ -1879,7 +1947,7 @@ ${SHARED_THEME_CSS}
     }
 
     .side-seg-btn.is-active {
-      background: var(--primary);
+      background: transparent;
       color: var(--on-primary);
     }
 
@@ -1963,10 +2031,11 @@ ${SHARED_THEME_CSS}
     }
 
     .active-chips {
-      display: inline-flex;
+      display: flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 6px;
+      margin-bottom: 14px;
     }
 
     .active-chips[hidden] { display: none; }
@@ -2388,7 +2457,7 @@ ${SHARED_THEME_CSS}
     @media (max-width: 1080px) {
       .highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .col-holders { display: none; }
-      .directory-layout { display: block; }
+      .directory-layout { display: block; transition: none; }
       .filter-drawer-btn { display: inline-flex; }
       .side-close-btn { display: inline-flex; }
       .dir-drawer-backdrop {
@@ -2420,11 +2489,17 @@ ${SHARED_THEME_CSS}
         border-top: none;
         border-bottom: none;
         padding: 16px 14px 80px;
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
         transform: translateX(-104%);
         transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
       }
       .dir-sidebar.is-open {
         transform: translateX(0);
+      }
+      .dir-sidebar-inner {
+        width: 100%;
       }
       .side-mobile-footer {
         display: block;
@@ -2675,46 +2750,64 @@ ${SHARED_THEME_CSS}
     </section>
 
     <div class="dir-drawer-backdrop" id="filter-drawer-backdrop" aria-hidden="true"></div>
-    <div class="directory-layout">
+    <div class="directory-layout" id="directory-layout">
       <aside class="dir-sidebar" id="filter-sidebar" aria-label="Token directory filters">
-        <div class="side-head">
-          <div class="side-head-row">
-            <span class="side-title">Filters</span>
-            <div class="side-head-actions">
-              <button type="button" class="side-reset-btn" id="filter-reset-btn" hidden>Reset</button>
-              <button type="button" class="side-close-btn" id="filter-drawer-close" aria-label="Close filters">&times;</button>
+        <div class="dir-sidebar-inner">
+          <div class="side-head">
+            <div class="side-head-row">
+              <span class="side-title">Filters</span>
+              <div class="side-head-actions">
+                <button type="button" class="side-reset-btn" id="filter-reset-btn" hidden>Reset</button>
+                <button type="button" class="side-close-btn" id="filter-drawer-close" aria-label="Close filters">&times;</button>
+              </div>
+            </div>
+            <div class="count-caption" id="count-caption" aria-live="polite"><span id="count-tokens">${escapeHtml(countTokensText)}</span><span class="count-sources">${escapeHtml(countSourcesText)}</span></div>
+          </div>
+
+          <div class="side-section" aria-label="Market hours and settlement filters">
+            <div class="side-label">Market</div>
+            <div class="side-sub-label">Trading Hours</div>
+            <div class="side-seg" data-seg="hours" data-active-idx="0" role="group" aria-label="Trading hours">
+              <span class="side-seg-thumb" aria-hidden="true"></span>
+              <button type="button" class="side-seg-btn is-active" data-hours="all" aria-pressed="true">All</button>
+              <button type="button" class="side-seg-btn" data-hours="24-7" aria-pressed="false">24/7</button>
+              <button type="button" class="side-seg-btn" data-hours="weekdays" aria-pressed="false">Weekdays</button>
+            </div>
+            <div class="side-sub-label">Settlement</div>
+            <div class="side-seg" data-seg="settlement" data-active-idx="0" role="group" aria-label="Settlement mode">
+              <span class="side-seg-thumb" aria-hidden="true"></span>
+              <button type="button" class="side-seg-btn is-active" data-settlement="all" aria-pressed="true">All</button>
+              <button type="button" class="side-seg-btn" data-settlement="amm" aria-pressed="false">AMM</button>
+              <button type="button" class="side-seg-btn" data-settlement="mint-redeem" aria-pressed="false">Mint/Redeem</button>
             </div>
           </div>
-          <div class="count-caption" id="count-caption" aria-live="polite"><span id="count-tokens">${escapeHtml(countTokensText)}</span><span class="count-sources">${escapeHtml(countSourcesText)}</span></div>
+
+          <div class="side-group is-open" id="provider-row" data-collapsible>
+            <button type="button" class="side-group-trigger" aria-expanded="true" aria-controls="issuer-panel">
+              <span>Asset Issuer</span>
+              <span class="side-group-chev" aria-hidden="true"></span>
+            </button>
+            <div class="side-group-body" id="issuer-panel">
+              <div class="side-group-inner">
+                <div class="side-list" id="issuer-pills" role="group" aria-label="Asset issuers"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="side-group is-open" data-collapsible>
+            <button type="button" class="side-group-trigger" aria-expanded="true" aria-controls="source-panel">
+              <span>Data Source</span>
+              <span class="side-group-chev" aria-hidden="true"></span>
+            </button>
+            <div class="side-group-body" id="source-panel">
+              <div class="side-group-inner">
+                <div class="side-list" id="source-filter" role="group" aria-label="Filter by data source">
+                  ${sourcesHtml}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-
-        <div class="side-section" aria-label="Market hours and settlement filters">
-          <div class="side-label">Market</div>
-          <div class="side-sub-label">Trading Hours</div>
-          <div class="side-seg" role="group" aria-label="Trading hours">
-            <button type="button" class="side-seg-btn is-active" data-hours="all" aria-pressed="true">All</button>
-            <button type="button" class="side-seg-btn" data-hours="24-7" aria-pressed="false">24/7</button>
-            <button type="button" class="side-seg-btn" data-hours="weekdays" aria-pressed="false">Weekdays</button>
-          </div>
-          <div class="side-sub-label">Settlement</div>
-          <div class="side-seg" role="group" aria-label="Settlement mode">
-            <button type="button" class="side-seg-btn is-active" data-settlement="all" aria-pressed="true">All</button>
-            <button type="button" class="side-seg-btn" data-settlement="amm" aria-pressed="false">AMM</button>
-            <button type="button" class="side-seg-btn" data-settlement="mint-redeem" aria-pressed="false">Mint/Redeem</button>
-          </div>
-        </div>
-
-        <details class="side-group" id="provider-row" open>
-          <summary>Asset Issuer</summary>
-          <div class="side-list" id="issuer-pills" role="group" aria-label="Asset issuers"></div>
-        </details>
-
-        <details class="side-group" open>
-          <summary>Data Source</summary>
-          <div class="side-list" id="source-filter" role="group" aria-label="Filter by data source">
-            ${sourcesHtml}
-          </div>
-        </details>
       </aside>
 
       <div class="side-mobile-footer" id="filter-drawer-footer">
@@ -2817,7 +2910,10 @@ ${rowsHtml}
       const drawerCloseBtn = document.getElementById("filter-drawer-close");
       const drawerApplyBtn = document.getElementById("filter-drawer-apply");
       const drawerBackdrop = document.getElementById("filter-drawer-backdrop");
+      const directoryLayoutEl = document.getElementById("directory-layout");
       const sidebarEl = document.getElementById("filter-sidebar");
+      const hoursSeg = document.querySelector('.side-seg[data-seg="hours"]');
+      const settlementSeg = document.querySelector('.side-seg[data-seg="settlement"]');
       const drawerFooterEl = document.getElementById("filter-drawer-footer");
       const emptyState = document.getElementById("empty-state");
       const pager = document.getElementById("pager");
@@ -3279,10 +3375,16 @@ ${rowsHtml}
           b.classList.toggle("is-active", isAct);
           b.setAttribute("aria-pressed", isAct ? "true" : "false");
         }
+        if (hoursSeg) {
+          hoursSeg.setAttribute("data-active-idx", activeHours === "24-7" ? "1" : activeHours === "weekdays" ? "2" : "0");
+        }
         for (const b of settlementBtns) {
           const isAct = b.getAttribute("data-settlement") === activeSettlement;
           b.classList.toggle("is-active", isAct);
           b.setAttribute("aria-pressed", isAct ? "true" : "false");
+        }
+        if (settlementSeg) {
+          settlementSeg.setAttribute("data-active-idx", activeSettlement === "amm" ? "1" : activeSettlement === "mint-redeem" ? "2" : "0");
         }
       }
 
@@ -3695,8 +3797,69 @@ ${rowsHtml}
           }
         }
       }
+      // Animated collapsible dropdowns (Asset Issuer & Data Source)
+      for (const group of document.querySelectorAll("[data-collapsible]")) {
+        const trigger = group.querySelector(".side-group-trigger");
+        if (!trigger) continue;
+        trigger.addEventListener("click", () => {
+          const willOpen = !group.classList.contains("is-open");
+          group.classList.toggle("is-open", willOpen);
+          trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        });
+      }
+
+      // Scroll-driven desktop sidebar reveal/collapse with hysteresis & hover guard
+      let desktopSidebarOpen = false;
+      let sidebarHovered = false;
+      function syncDesktopSidebarVisibility() {
+        if (!directoryLayoutEl) return;
+        if (window.innerWidth <= 1080) {
+          desktopSidebarOpen = false;
+          directoryLayoutEl.classList.remove("is-sidebar-visible");
+          return;
+        }
+        const y = window.scrollY || window.pageYOffset || 0;
+        if (y >= 120) {
+          desktopSidebarOpen = true;
+        } else if (y <= 48 && !sidebarHovered) {
+          desktopSidebarOpen = false;
+        }
+        directoryLayoutEl.classList.toggle("is-sidebar-visible", desktopSidebarOpen);
+      }
+
+      if (sidebarEl) {
+        sidebarEl.addEventListener("mouseenter", () => {
+          sidebarHovered = true;
+        });
+        sidebarEl.addEventListener("mouseleave", () => {
+          sidebarHovered = false;
+          syncDesktopSidebarVisibility();
+        });
+      }
+      window.addEventListener("scroll", syncDesktopSidebarVisibility, { passive: true });
+      syncDesktopSidebarVisibility();
+
+      if (catTabsWrap && typeof ResizeObserver !== "undefined") {
+        const catRo = new ResizeObserver(() => {
+          const cur = tabs.find((t) => t.classList.contains("is-active"));
+          if (cur) updateCatPill(cur, false);
+          syncCatScrollControls();
+        });
+        catRo.observe(catTabsWrap);
+      }
+      if (directoryLayoutEl) {
+        directoryLayoutEl.addEventListener("transitionend", (event) => {
+          if (event.target === directoryLayoutEl && (event.propertyName === "grid-template-columns" || event.propertyName === "gap")) {
+            const cur = tabs.find((t) => t.classList.contains("is-active"));
+            if (cur) updateCatPill(cur, false);
+            syncCatScrollControls();
+          }
+        });
+      }
+
       syncCatScrollControls();
       window.addEventListener("resize", () => {
+        syncDesktopSidebarVisibility();
         const cur = tabs.find((t) => t.classList.contains("is-active"));
         if (cur) updateCatPill(cur, false);
         syncCatScrollControls();
