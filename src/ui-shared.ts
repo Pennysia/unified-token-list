@@ -316,6 +316,10 @@ export function renderStickyHeaderHtml(
           <span class="brand-divider" aria-hidden="true"></span>
           <span class="brand-product">Tokens</span>
         </a>
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a class="header-nav-link" href="/methodology">How It Works</a>
+          <a class="header-nav-link" href="https://github.com/Pennysia" target="_blank" rel="noopener noreferrer">GitHub <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
+        </nav>
       </div>
       <div class="header-center">${centerMarkup}</div>
       <div class="header-right">
@@ -367,7 +371,7 @@ export function renderSiteFooterHtml(tradeBaseUrl: string): string {
       </div>
       <nav class="footer-links" aria-label="Footer links">
         <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Prime Broker</a>
-        <a href="/methodology">Methodology</a>
+        <a href="/methodology">How It Works</a>
         <a href="${safeTradeBaseUrl}/terms" target="_blank" rel="noopener noreferrer">Terms</a>
         <a href="${safeTradeBaseUrl}/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
       </nav>
@@ -966,6 +970,40 @@ export const SHARED_THEME_CSS = `
       white-space: nowrap;
     }
 
+    .header-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: 18px;
+    }
+
+    .header-nav-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 9999px;
+      color: var(--text-medium);
+      font-size: 13.5px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .header-nav-link:hover {
+      background: var(--surface);
+      color: var(--text-extra-high);
+    }
+
+    .nav-ext-arrow {
+      font-size: 12px;
+      line-height: 1;
+      opacity: 0.72;
+    }
+
     .header-center {
       display: flex;
       justify-content: center;
@@ -1509,6 +1547,10 @@ export const SHARED_THEME_CSS = `
     }
 
     .footer-links a:hover { color: var(--text-extra-high); }
+
+    @media (max-width: 960px) {
+      .header-nav { display: none; }
+    }
 
     @media (max-width: 820px) {
       .header-inner {

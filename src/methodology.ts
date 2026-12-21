@@ -182,9 +182,9 @@ ${renderHtmlTagOpen(options.initialTheme)}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Verification &amp; Filtration Methodology — Pennysia Tokens</title>
+  <title>How It Works — Pennysia Tokens</title>
   <meta name="description" content="How Pennysia Tokens verifies, filters, and continuously audits Solana tokens across 8 independent sources, Solana Mainnet RPC Token-2022 checks, and 10-point launchpad anti-rug gates." />
-  <meta property="og:title" content="Verification &amp; Filtration Methodology — Pennysia Tokens" />
+  <meta property="og:title" content="How It Works — Pennysia Tokens" />
   <meta property="og:description" content="Zero-trust automated Solana token filtration framework, Token-2022 honeypot protection, and live pipeline telemetry." />
   <meta property="og:type" content="website" />
   ${PENNYSIA_BRAND_HEAD_LINKS}
@@ -610,7 +610,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
       <nav class="m-breadcrumb" aria-label="Breadcrumb">
         <a href="/">Tokens</a>
         <span aria-hidden="true">&rsaquo;</span>
-        <span>Methodology</span>
+        <span>How It Works</span>
       </nav>
       <h1 class="m-title">Zero-Trust Solana Token Filtration Framework</h1>
       <p class="m-lead">
