@@ -308,11 +308,12 @@ export const THEME_TOGGLE_BUTTON_HTML = `<button type="button" class="theme-togg
   </svg>
 </button>`;
 
+const PENNYSIA_MAIN_SITE_URL = "https://pennysia.com";
+
 export function renderStickyHeaderHtml(
-  tradeBaseUrl: string,
+  _tradeBaseUrl: string,
   options: { showSearch?: boolean } = {},
 ): string {
-  const safeTradeBaseUrl = escapeHtml(tradeBaseUrl);
   const showSearch = options.showSearch !== false;
   const centerMarkup = showSearch
     ? `<button type="button" class="header-search-trigger" data-open-palette aria-label="Find tokens (Command K)">
@@ -347,7 +348,7 @@ export function renderStickyHeaderHtml(
       <div class="header-right">
         ${mobileSearchMarkup}
         ${THEME_TOGGLE_BUTTON_HTML}
-        <a class="header-cta" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Trade <span aria-hidden="true">&#8599;</span></a>
+        <a class="header-cta" href="${PENNYSIA_MAIN_SITE_URL}" target="_blank" rel="noopener noreferrer">Trade <span aria-hidden="true">&#8599;</span></a>
       </div>
     </div>
   </header>`;
@@ -556,8 +557,7 @@ export function renderSiteFooterHtml(tradeBaseUrl: string): string {
         </a>
       </div>
       <nav class="footer-links" aria-label="Footer links">
-        <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Prime Broker <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
-        <a href="/methodology">How It Works <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
+        <a href="${PENNYSIA_MAIN_SITE_URL}" target="_blank" rel="noopener noreferrer">Website <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
         <a href="${safeTradeBaseUrl}/terms" target="_blank" rel="noopener noreferrer">Terms <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
         <a href="${safeTradeBaseUrl}/privacy" target="_blank" rel="noopener noreferrer">Privacy <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
       </nav>

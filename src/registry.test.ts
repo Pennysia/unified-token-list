@@ -3491,6 +3491,18 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(showcaseHtml).toContain('data-seg="settlement"');
     expect(showcaseHtml).toContain("is-sidebar-visible");
     expect(showcaseHtml).toContain("syncDesktopSidebarVisibility");
+    expect(showcaseHtml).toContain(
+      '<a class="header-cta" href="https://pennysia.com" target="_blank" rel="noopener noreferrer">Trade <span aria-hidden="true">&#8599;</span></a>',
+    );
+    const footerMatch = /<nav class="footer-links"[\s\S]*?<\/nav>/.exec(showcaseHtml);
+    expect(footerMatch).not.toBeNull();
+    const footerHtml = footerMatch![0];
+    expect(footerHtml).toContain('href="https://pennysia.com"');
+    expect(footerHtml).toContain(">Website ");
+    expect(footerHtml).not.toContain("Prime Broker");
+    expect(footerHtml).not.toContain("How It Works");
+    expect(footerHtml).not.toContain("/methodology");
+    expect(showcaseHtml).toContain('<a class="header-nav-link" href="/methodology">How It Works</a>');
     expect(showcaseHtml).toContain("filter-ico-wrap");
     expect(showcaseHtml).toContain("issuerLogos");
     expect(showcaseHtml).toContain("background: transparent;");
