@@ -303,9 +303,9 @@ function buildHeroHalfGlobeSvg(): string {
         <stop offset="93%" stop-color="#ffffff" stop-opacity="0.22" />
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
       </linearGradient>
-      <radialGradient id="globe-center-veil" cx="50%" cy="70%" r="36%">
-        <stop offset="0%" stop-color="#000000" stop-opacity="0.88" />
-        <stop offset="52%" stop-color="#000000" stop-opacity="0.56" />
+      <radialGradient id="globe-center-veil" cx="50%" cy="70%" r="34%">
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.22" />
+        <stop offset="55%" stop-color="#000000" stop-opacity="0.08" />
         <stop offset="100%" stop-color="#000000" stop-opacity="0" />
       </radialGradient>
       <mask id="globe-fade-mask">
@@ -986,15 +986,18 @@ ${SHARED_THEME_CSS}
       position: absolute;
       left: 50%;
       top: 74%;
-      width: min(700px, 94vw);
-      height: 150px;
+      width: min(680px, 92vw);
+      height: 136px;
       transform: translate(-50%, -50%);
       background: radial-gradient(
-        ellipse 56% 58% at 50% 50%,
-        color-mix(in srgb, var(--bg) 92%, transparent) 0%,
-        color-mix(in srgb, var(--bg) 72%, transparent) 52%,
+        ellipse 54% 56% at 50% 50%,
+        color-mix(in srgb, var(--bg) 18%, transparent) 0%,
         transparent 100%
       );
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      -webkit-mask-image: radial-gradient(ellipse 52% 54% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.5) 58%, transparent 100%);
+      mask-image: radial-gradient(ellipse 52% 54% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.5) 58%, transparent 100%);
       pointer-events: none;
       z-index: 0;
     }
