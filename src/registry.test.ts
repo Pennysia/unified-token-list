@@ -1769,9 +1769,12 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain(SOL_MINT);
     expect(html).toContain("4 SOURCES");
     expect(html).toContain(`https://solscan.io/token/${SOL_MINT}`);
-    expect(html).toContain("https://upb.pennysia.com/t/SOL");
-    expect(html).toContain(`https://birdeye.so/token/${SOL_MINT}?chain=solana`);
-    expect(html).toContain(`https://dexscreener.com/solana/${SOL_MINT}`);
+    expect(html).toContain('class="aside-contract"');
+    expect(html).toContain("Canonical Solana Mint");
+    expect(html).toContain("Program ID (SPL Token)");
+    expect(html).toContain("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+    expect(html).not.toContain('id="side-panel-trade"');
+    expect(html).not.toContain('id="side-panel-inspect"');
     expect(html).toContain('id="cmd-palette"');
 
     // Real SVG area chart with 24H / 7D switch
@@ -1809,8 +1812,12 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Orca");
     expect(html).toContain("Solana Variants &amp; LSTs");
     expect(html).toContain("M18.244 2.25h3.308");
-    expect(html).toContain("venue-ico-badge");
     expect(html).toContain('class="about-section"');
+    for (const cls of [".stats-grid", ".markets-card", ".sec-card", ".meta-card"]) {
+      const m = new RegExp(`\\${cls}\\s*\\{[^}]*\\}`).exec(html);
+      expect(m, cls).not.toBeNull();
+      expect(m![0], cls).toContain("background: transparent;");
+    }
     expect(html).toContain("About Solana");
     expect(html).toContain("high-throughput Layer 1 blockchain");
     expect(html).toContain("https://solana.com");

@@ -545,20 +545,8 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const shortMint = escapeHtml(shortenMint(token.mint));
   const monogram = escapeHtml(token.symbol.slice(0, 2).toUpperCase());
 
-  const tradeHref = escapeHtml(
-    `${tradeBaseUrl}/t/${encodeURIComponent(token.symbol)}`,
-  );
   const solscanHref = escapeHtml(
     `https://solscan.io/token/${encodeURIComponent(token.mint)}`,
-  );
-  const solscanHoldersHref = escapeHtml(
-    `https://solscan.io/token/${encodeURIComponent(token.mint)}#holders`,
-  );
-  const birdeyeHref = escapeHtml(
-    `https://birdeye.so/token/${encodeURIComponent(token.mint)}?chain=solana`,
-  );
-  const dexScreenerHref = escapeHtml(
-    `https://dexscreener.com/solana/${encodeURIComponent(token.mint)}`,
   );
   const websiteRaw = token.website ?? input.profile?.website ?? null;
   const websiteHref =
@@ -1659,7 +1647,7 @@ ${SHARED_THEME_CSS}
       grid-template-columns: repeat(4, minmax(0, 1fr));
       border: 1px solid var(--border-light);
       border-radius: 14px;
-      background: var(--card);
+      background: transparent;
       overflow: hidden;
     }
 
@@ -1730,7 +1718,7 @@ ${SHARED_THEME_CSS}
     .markets-card {
       border: 1px solid var(--border-light);
       border-radius: 14px;
-      background: var(--card);
+      background: transparent;
       overflow: hidden;
     }
 
@@ -1804,7 +1792,7 @@ ${SHARED_THEME_CSS}
       border-radius: 9999px;
       overflow: hidden;
       background: var(--surface);
-      border: 2px solid var(--card);
+      border: 2px solid var(--bg);
       box-sizing: border-box;
       display: inline-flex;
       align-items: center;
@@ -2005,7 +1993,7 @@ ${SHARED_THEME_CSS}
     .sec-card {
       border: 1px solid var(--border-light);
       border-radius: 14px;
-      background: var(--card);
+      background: transparent;
       padding: 18px 20px;
     }
 
@@ -2244,7 +2232,7 @@ ${SHARED_THEME_CSS}
     .meta-card {
       border: 1px solid var(--border-light);
       border-radius: 14px;
-      background: var(--card);
+      background: transparent;
       padding: 4px 20px;
     }
 
@@ -2332,143 +2320,50 @@ ${SHARED_THEME_CSS}
       gap: 16px;
     }
 
-    .side-card {
-      border: 1px solid var(--border-light);
-      border-radius: 16px;
-      background: var(--card);
-      padding: 18px;
-    }
-
-    .side-tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 3px;
-      padding: 3px;
-      border-radius: 10px;
-      background: var(--surface);
-      margin-bottom: 14px;
-    }
-
-    .side-tab {
-      height: 32px;
+    .aside-contract {
       border: none;
-      border-radius: 8px;
       background: transparent;
-      color: var(--text-low);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background-color 120ms ease, color 120ms ease;
+      padding: 0 2px 16px;
+      border-bottom: 1px solid var(--border-light);
     }
 
-    .side-tab:hover { color: var(--text-extra-high); }
-
-    .side-tab.is-active {
-      background: var(--selected);
-      color: var(--text-extra-high);
-      box-shadow: var(--shadow-1);
-    }
-
-    .venue-list {
+    .inspect-copy {
       display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .venue-item {
-      display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
-      gap: 12px;
-      padding: 10px 10px;
-      border-radius: 10px;
-      text-decoration: none;
-      color: var(--text-extra-high);
-      transition: background-color 120ms ease;
-    }
-
-    .venue-item:hover { background: var(--surface); }
-
-    .venue-left {
-      display: flex;
-      align-items: center;
       gap: 10px;
-      min-width: 0;
-    }
-
-    .venue-num {
-      width: 22px;
-      height: 22px;
-      border-radius: 9999px;
-      background: var(--surface);
-      color: var(--text-low);
-      font-size: 11.5px;
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex: 0 0 22px;
-    }
-
-    .venue-ico-badge {
-      width: 24px;
-      height: 24px;
-      border-radius: 6px;
-      background: var(--surface);
-      color: var(--text-high);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex: 0 0 24px;
-    }
-
-    .venue-name {
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--text-extra-high);
-      line-height: 1.25;
-    }
-
-    .venue-sub {
-      font-size: 12px;
-      color: var(--text-low);
-      line-height: 1.25;
-    }
-
-    .venue-arrow {
-      font-size: 13px;
-      color: var(--text-low);
-      flex: 0 0 auto;
-    }
-
-    .venue-brand-ico {
-      display: block;
-      width: 24px;
-      height: 24px;
-      border-radius: 6px;
-      flex: 0 0 24px;
-    }
-
-    .side-primary-cta {
-      margin-top: 14px;
       width: 100%;
-      height: 42px;
-      border-radius: 9999px;
-      background: var(--primary);
-      color: var(--on-primary);
-      font-size: 13.5px;
-      font-weight: 600;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      transition: background-color 140ms ease;
+      padding: 0;
+      border: none;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      font-family: inherit;
+      color: inherit;
     }
 
-    .side-primary-cta:hover { background: var(--primary-hover); }
+    .inspect-copy .copy-label {
+      flex: 0 0 auto;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-low);
+      padding: 2px 7px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+    }
+
+    .inspect-copy:hover .copy-label {
+      border-color: var(--border-medium);
+      color: var(--text-extra-high);
+      background: var(--surface);
+    }
+
+    .inspect-copy.is-copied .copy-label {
+      border-color: var(--pos-badge);
+      color: var(--pos);
+      background: var(--pos-bg);
+    }
 
     .inspect-list {
       display: flex;
@@ -2790,86 +2685,25 @@ ${SHARED_THEME_CSS}
         </section>
       </main>
 
-      <aside class="detail-aside" aria-label="Trade and token overview">
-        <div class="side-card">
-          <div class="side-tabs" role="tablist" aria-label="Venue view">
-            <button type="button" class="side-tab is-active" data-side-tab="trade" role="tab" aria-selected="true">Trade</button>
-            <button type="button" class="side-tab" data-side-tab="inspect" role="tab" aria-selected="false">Inspect</button>
-          </div>
-
-          <div id="side-panel-trade" role="tabpanel">
-            <div class="venue-list">
-              <a class="venue-item" href="${tradeHref}" target="_blank" rel="noopener noreferrer">
-                <span class="venue-left">
-                  <img class="venue-brand-ico" src="/favicon.svg" alt="" width="24" height="24" decoding="async" aria-hidden="true" />
-                  <span>
-                    <div class="venue-name">Pennysia Prime Broker</div>
-                    <div class="venue-sub">Trade $${safeSymbol}</div>
-                  </span>
-                </span>
-                <span class="venue-arrow" aria-hidden="true">&#8599;</span>
-              </a>
-              <a class="venue-item" href="${solscanHref}" target="_blank" rel="noopener noreferrer">
-                <span class="venue-left">
-                  <span class="venue-ico-badge" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
-                      <circle cx="12" cy="12" r="2.6" fill="currentColor"/>
-                      <path d="M12 6.5a5.5 5.5 0 1 1-4.76 2.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                      <path d="M12 3a9 9 0 1 1-7.8 4.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
-                      <circle cx="6.2" cy="5.6" r="1.15" fill="currentColor"/>
-                    </svg>
-                  </span>
-                  <span>
-                    <div class="venue-name">Solscan</div>
-                    <div class="venue-sub">Mint account</div>
-                  </span>
-                </span>
-                <span class="venue-arrow" aria-hidden="true">&#8599;</span>
-              </a>
-              <a class="venue-item" href="${birdeyeHref}" target="_blank" rel="noopener noreferrer">
-                <span class="venue-left">
-                  <span class="venue-num">3</span>
-                  <span>
-                    <div class="venue-name">Birdeye</div>
-                    <div class="venue-sub">On-chain analytics</div>
-                  </span>
-                </span>
-                <span class="venue-arrow" aria-hidden="true">&#8599;</span>
-              </a>
-              <a class="venue-item" href="${dexScreenerHref}" target="_blank" rel="noopener noreferrer">
-                <span class="venue-left">
-                  <span class="venue-num">4</span>
-                  <span>
-                    <div class="venue-name">DexScreener</div>
-                    <div class="venue-sub">DEX pools</div>
-                  </span>
-                </span>
-                <span class="venue-arrow" aria-hidden="true">&#8599;</span>
-              </a>
-            </div>
-            <a class="side-primary-cta" href="${tradeHref}" target="_blank" rel="noopener noreferrer">Trade $${safeSymbol} on Pennysia <span aria-hidden="true">&#8599;</span></a>
-          </div>
-
-          <div id="side-panel-inspect" role="tabpanel" hidden>
-            <div class="inspect-list">
-              <div class="inspect-row">
-                <span class="inspect-label">Canonical Solana Mint</span>
+      <aside class="detail-aside" aria-label="Token contract and overview">
+        <section class="aside-contract" aria-label="Solana contract addresses">
+          <div class="inspect-list">
+            <div class="inspect-row">
+              <span class="inspect-label">Canonical Solana Mint</span>
+              <button type="button" class="inspect-copy" data-copy-mint="${safeMint}" title="Copy canonical Solana mint" aria-label="Copy canonical Solana mint">
                 <span class="inspect-code">${safeMint}</span>
-              </div>
-              <div class="inspect-row">
-                <span class="inspect-label">Program ID (${escapeHtml(programLabel)})</span>
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+            <div class="inspect-row">
+              <span class="inspect-label">Program ID (${escapeHtml(programLabel)})</span>
+              <button type="button" class="inspect-copy" data-copy-mint="${escapeHtml(programIdStr)}" title="Copy program ID" aria-label="Copy program ID">
                 <span class="inspect-code">${escapeHtml(programIdStr)}</span>
-              </div>
-              <div class="inspect-row">
-                <span class="inspect-label">Holders Explorer</span>
-                <a class="venue-item" href="${solscanHoldersHref}" target="_blank" rel="noopener noreferrer">
-                  <span class="venue-name">Inspect holders on Solscan</span>
-                  <span class="venue-arrow" aria-hidden="true">&#8599;</span>
-                </a>
-              </div>
+                <span class="copy-label">Copy</span>
+              </button>
             </div>
           </div>
-        </div>
+        </section>
 
         <section class="about-section" aria-label="About ${safeName}">
           <h2 class="about-title">About ${safeName}</h2>
@@ -2922,23 +2756,6 @@ ${SHARED_THEME_CSS}
           img.hidden = true;
           const fallback = img.nextElementSibling;
           if (fallback) fallback.hidden = false;
-        });
-      }
-
-      // Sidebar Trade / Inspect segmented tabs
-      const sideTabs = Array.from(document.querySelectorAll("[data-side-tab]"));
-      const tradePanel = document.getElementById("side-panel-trade");
-      const inspectPanel = document.getElementById("side-panel-inspect");
-      for (const btn of sideTabs) {
-        btn.addEventListener("click", () => {
-          const which = btn.getAttribute("data-side-tab");
-          for (const b of sideTabs) {
-            const act = b === btn;
-            b.classList.toggle("is-active", act);
-            b.setAttribute("aria-selected", act ? "true" : "false");
-          }
-          if (tradePanel) tradePanel.hidden = which !== "trade";
-          if (inspectPanel) inspectPanel.hidden = which !== "inspect";
         });
       }
 
