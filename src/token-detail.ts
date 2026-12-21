@@ -1275,6 +1275,12 @@ ${SHARED_THEME_CSS}
       font-weight: 600;
     }
 
+    .id-pill-hours {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-low);
+    }
+
     .id-icon-links {
       display: flex;
       align-items: center;
@@ -2369,6 +2375,11 @@ ${SHARED_THEME_CSS}
             <span class="id-pill tnum">${escapeHtml(decimalsPill)}</span>
             <span class="id-pill id-pill-sources" title="${sourcesTooltip}">${escapeHtml(sourcesCountLabel)}</span>
             ${
+              token.tradingHours === "weekdays"
+                ? `<span class="id-pill id-pill-hours" title="Traditional equity and commodity market hours (Mon-Fri; primary settlement and liquidity pause on weekends)">Weekdays Only</span>`
+                : ""
+            }
+            ${
               related.items.length > 0
                 ? `<a class="variants-jump-pill" href="#variants-section">${related.items.length} VARIANTS &#8595;</a>`
                 : ""
@@ -2529,6 +2540,17 @@ ${SHARED_THEME_CSS}
               <div class="meta-val meta-mono">${token.coingeckoId ? escapeHtml(token.coingeckoId) : "&mdash;"}</div>
             </div>
             ${issuerRowHtml}
+            ${
+              token.tradingHours === "weekdays"
+                ? `<div class="meta-row">
+              <div class="meta-key">Trading Hours</div>
+              <div class="meta-val">
+                <span class="meta-pill">Weekdays (Mon-Fri)</span>
+                <span class="meta-muted"> Primary equity and commodity liquidity pauses on weekends and market holidays.</span>
+              </div>
+            </div>`
+                : ""
+            }
             ${originRowHtml}
             <div class="meta-row">
               <div class="meta-key">Curated Lists</div>

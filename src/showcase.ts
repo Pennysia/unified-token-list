@@ -87,6 +87,7 @@ interface CompactClientToken {
   isn?: string; // structured issuer/provider display name
   src?: string[]; // active registry source ids
   sm?: "mr"; // "mr" when permissioned mint/redeem RWA without AMM liquidity pool
+  th?: "wd"; // "wd" when equity/commodity follows Mon-Fri market hours
 }
 
 const SOURCE_FILTER_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
@@ -135,6 +136,7 @@ function toCompactClientToken(
     ...(token.issuer ? { is: token.issuer.id, isn: token.issuer.name } : {}),
     ...(cleanSources.length > 0 ? { src: cleanSources } : {}),
     ...(isMintRedeem ? { sm: "mr" as const } : {}),
+    ...(token.tradingHours === "weekdays" ? { th: "wd" as const } : {}),
   };
 }
 
@@ -621,6 +623,10 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
     token.advisory === "flagged"
       ? `<span class="flag-pill" title="Operator advisory flagged">Caution</span>`
       : "";
+  const hoursMark =
+    token.tradingHours === "weekdays"
+      ? `<span class="market-hours-pill" title="Traditional equity and commodity market hours (Mon-Fri; primary liquidity pauses on weekends)">Weekdays</span>`
+      : "";
 
   const priceText = escapeHtml(formatPriceUsd(token.market.priceUsd));
   const change24 = formatChangePct(token.market.change24hPct);
@@ -657,6 +663,7 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
         <span class="row-sym-line">
           <span class="row-sym-primary">${safeSymbol}</span>
           ${flaggedMark}
+          ${hoursMark}
         </span>
         <span class="row-name-sub" title="${safeName}">${safeName}</span>
       </span>
@@ -1930,6 +1937,22 @@ ${SHARED_THEME_CSS}
       flex: none;
     }
 
+    .market-hours-pill {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      height: 18px;
+      padding: 0 6px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: var(--surface);
+      color: var(--text-low);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+    }
+
     td.col-price {
       font-size: 15px;
       font-weight: 500;
@@ -2518,6 +2541,11 @@ ${rowsHtml}
           const fl = el("span", "flag-pill", "Caution");
           fl.title = "Operator advisory flagged";
           symLine.appendChild(fl);
+        }
+        if (t.th === "wd") {
+          const mh = el("span", "market-hours-pill", "Weekdays");
+          mh.title = "Traditional equity and commodity market hours (Mon-Fri; primary liquidity pauses on weekends)";
+          symLine.appendChild(mh);
         }
         idWrap.appendChild(symLine);
         const nameSub = el("span", "row-name-sub", t.n);

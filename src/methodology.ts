@@ -1305,12 +1305,15 @@ ${renderHtmlTagOpen(options.initialTheme)}
               (at least $1,000, with Jupiter-verified pools admitted unconditionally at $5,000+),
               live trading activity, and holder floors (at least 50 holders, except deep
               institutional LSTs, PreStocks, and regulated fiat assets with at least $10,000
-              liquidity). Ondo Global Markets <code>*on</code> RFQ equities with live pricing and
-              permissioned Mint/Redeem RWAs (such as <code>BUIDL</code>, <code>USYC</code>,
-              <code>USTB</code>, and <code>JAAA</code>) settle directly with regulated issuers
-              rather than AMM pools and display explicit <code>Mint/Redeem</code> labels when off-hours
-              DEX pools are empty. When multiple tokens share a ticker, dormant clones and migrated
-              v1 shells are automatically pruned in favor of the active market.
+              liquidity). Verified tokenized equities, ETFs, PreStocks, leveraged stocks, and
+              tokenized commodities (including Ondo <code>*on</code>, Backed xStocks <code>*x</code>,
+              Backpack Securities <code>.US</code>, Shift, and gold/silver assets) remain listed
+              over weekends even when off-hours DEX liquidity or volume pauses, carrying explicit
+              <code>Weekdays</code> market-hours tags. Permissioned Mint/Redeem RWAs (such as
+              <code>BUIDL</code>, <code>USYC</code>, <code>USTB</code>, and <code>JAAA</code>)
+              settle directly with regulated issuers and display explicit <code>Mint/Redeem</code>
+              labels when DEX pools are empty. When multiple tokens share a ticker, dormant clones
+              and migrated v1 shells are automatically pruned in favor of the active market.
             </p>
             <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.symbolImpersonationsBlocked))} impersonators blocked, ${escapeHtml(formatInteger(pipe.dustOrUnpricedPruned + pipe.deprecatedExcluded))} dust/clone/deprecated mints pruned</div>
           </li>

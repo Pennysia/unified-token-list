@@ -3914,4 +3914,176 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(byMint.has(liq5kMint)).toBe(true);
     expect(byMint.has(dust500Mint)).toBe(false);
   });
+
+  it("admits weekend-paused tokenized stocks, PreStocks, leveraged equities, and commodities with Weekdays tags and strips tradingHours in private API", async () => {
+    const { renderShowcaseHtml } = await import("./showcase.js");
+    const { renderTokenDetailHtml } = await import("./token-detail.js");
+
+    const nowMs = Date.UTC(2026, 11, 21, 12, 0, 0);
+    const nflxxMint = "NFLXx11111111111111111111111111111111111111";
+    const tsl2lMint = "TSL2L11111111111111111111111111111111111111";
+    const xaiMint = "XA1P111111111111111111111111111111111111111";
+    const slvxMint = "SLVx111111111111111111111111111111111111111";
+    const cryptoMint = "CRYP111111111111111111111111111111111111111";
+
+    const jupBase = {
+      decimals: 8,
+      program: "token-2022" as const,
+      logoUrl: "https://example.com/icon.png",
+      website: null,
+      marketCapUsd: 1_000_000,
+      fdvUsd: 1_000_000,
+      circulatingSupply: 10_000,
+      totalSupply: 10_000,
+      organicScore: 50,
+      change24hPct: 0,
+      mintAuthorityRevoked: false,
+      freezeAuthorityRevoked: false,
+    };
+
+    const snap = buildRegistrySnapshot({
+      seed: [],
+      nowMs,
+      jupiter: new Map([
+        [
+          nflxxMint,
+          {
+            ...jupBase,
+            mint: nflxxMint,
+            symbol: "NFLXx",
+            name: "Netflix xStock",
+            priceUsd: 61.31,
+            liquidityUsd: 1_800,
+            volume24hUsd: 10,
+            holders: 3_326,
+            tags: ["verified", "stocks", "xstocks", "rwa"],
+          },
+        ],
+        [
+          tsl2lMint,
+          {
+            ...jupBase,
+            mint: tsl2lMint,
+            symbol: "TSL2L",
+            name: "Shift Tesla 2x Long",
+            priceUsd: 9.86,
+            liquidityUsd: 0,
+            volume24hUsd: 0,
+            holders: 529,
+            tags: ["verified", "stocks", "shift", "rwa"],
+          },
+        ],
+        [
+          xaiMint,
+          {
+            ...jupBase,
+            mint: xaiMint,
+            symbol: "XAI",
+            name: "xAI PreStocks",
+            priceUsd: 89.92,
+            liquidityUsd: 204,
+            volume24hUsd: 2.5,
+            holders: 1_384,
+            tags: ["verified", "prestocks", "rwa"],
+          },
+        ],
+        [
+          slvxMint,
+          {
+            ...jupBase,
+            mint: slvxMint,
+            symbol: "SLVx",
+            name: "iShares Silver Trust xStock",
+            priceUsd: 40.95,
+            liquidityUsd: 1_616,
+            volume24hUsd: 0,
+            holders: 390,
+            tags: ["verified", "stocks", "xstocks", "rwa"],
+          },
+        ],
+        [
+          cryptoMint,
+          {
+            ...jupBase,
+            mint: cryptoMint,
+            symbol: "CRYP",
+            name: "Pure Crypto Protocol",
+            program: "spl-token",
+            priceUsd: 1.5,
+            liquidityUsd: 50_000,
+            volume24hUsd: 20_000,
+            holders: 2_000,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: ["verified", "defi"],
+          },
+        ],
+      ]),
+    });
+
+    const byMint = new Map(snap.tokens.map((t) => [t.mint, t]));
+    expect(byMint.get(nflxxMint)?.tradingHours).toBe("weekdays");
+    expect(byMint.get(nflxxMint)?.issuer).toEqual({
+      id: "backed-xstocks",
+      name: "Backed / xStocks",
+      kind: "issuer",
+    });
+    expect(byMint.get(tsl2lMint)?.tradingHours).toBe("weekdays");
+    expect(byMint.get(tsl2lMint)?.settlementMode).toBe("mint-redeem");
+    expect(byMint.get(tsl2lMint)?.issuer).toEqual({
+      id: "shift",
+      name: "Shift",
+      kind: "issuer",
+    });
+    expect(byMint.get(xaiMint)?.tradingHours).toBe("weekdays");
+    expect(byMint.get(xaiMint)?.issuer).toEqual({
+      id: "prestocks",
+      name: "PreStocks",
+      kind: "issuer",
+    });
+    expect(byMint.get(slvxMint)?.tradingHours).toBe("weekdays");
+    expect(byMint.get(cryptoMint)?.tradingHours).toBeUndefined();
+
+    // Private API strips tradingHours
+    const privNflx = toPrivateApiSnapshot(snap).tokens.find(
+      (t) => t.mint === nflxxMint,
+    );
+    expect(privNflx).toBeDefined();
+    expect("tradingHours" in (privNflx ?? {})).toBe(false);
+
+    // Showcase renders Weekdays pill and th: "wd" with strict CSP
+    const showcaseHtml = renderShowcaseHtml({
+      tokens: snap.tokens,
+      updatedAt: nowMs,
+      nonce: "wk-nonce-1",
+    });
+    const showcaseNoScript = showcaseHtml.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(showcaseHtml).toContain("market-hours-pill");
+    expect(showcaseHtml).toContain(">Weekdays<");
+    expect(showcaseHtml).toContain('"th":"wd"');
+    expect(showcaseNoScript).not.toMatch(/\sstyle\s*=/i);
+    expect(showcaseNoScript).not.toMatch(/\son[a-z]+\s*=/i);
+
+    // Token detail renders Weekdays Only pill and Trading Hours metadata row
+    const detailHtml = renderTokenDetailHtml({
+      token: byMint.get(slvxMint)!,
+      updatedAt: nowMs,
+      nonce: "wk-nonce-2",
+    });
+    const detailNoScript = detailHtml.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(detailHtml).toContain("Weekdays Only");
+    expect(detailHtml).toContain("Trading Hours");
+    expect(detailHtml).toContain("Weekdays (Mon-Fri)");
+    expect(detailNoScript).not.toMatch(/\sstyle\s*=/i);
+    expect(detailNoScript).not.toMatch(/\son[a-z]+\s*=/i);
+
+    // Pure crypto token detail omits Trading Hours
+    const cryptoDetailHtml = renderTokenDetailHtml({
+      token: byMint.get(cryptoMint)!,
+      updatedAt: nowMs,
+      nonce: "wk-nonce-3",
+    });
+    expect(cryptoDetailHtml).not.toContain("Weekdays Only");
+    expect(cryptoDetailHtml).not.toContain("Trading Hours");
+  });
 });

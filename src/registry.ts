@@ -13,6 +13,7 @@ import {
   computeTrustTier,
   createEmptyPipelineStats,
   isSymbolImpersonation,
+  isWeekdayMarketHoursAsset,
 } from "./filtration.js";
 import {
   clearBackpackCache,
@@ -1108,7 +1109,17 @@ export function buildRegistrySnapshot(
       sunriseBridgeRoute: sun?.bridgeRoute ?? null,
     });
 
-    // Bucket 2 helper: verified Ondo Global Markets *on RFQ equities (may have $0 DEX volume off-hours/weekends)
+    const isMarketHours = isWeekdayMarketHoursAsset({
+      symbol,
+      name,
+      lists,
+      jupTags: jup?.tags,
+      isBackpackEquity: Boolean(bp?.isTokenizedEquity),
+      isSunriseEquity: Boolean(sun?.isTokenizedEquity),
+    });
+
+    // Weekend/off-hours market-hours helpers: verified Ondo *on RFQ equities and
+    // verified tokenized equities, ETFs, PreStocks, leveraged stocks, and commodities.
     const isVerifiedOndoRfqEquity =
       Boolean(isJupVerified) &&
       symbol.endsWith("on") &&
@@ -1116,6 +1127,16 @@ export function buildRegistrySnapshot(
       Boolean(jup?.tags.includes("ondo") || originInfo.issuer?.id === "ondo") &&
       (lists.includes("stocks") || lists.includes("rwas")) &&
       (market.holders === null || market.holders >= 1);
+
+    const isVerifiedWeekendMarketHoursAsset =
+      isMarketHours &&
+      name.trim().length > 0 &&
+      (Boolean(isJupVerified) ||
+        Boolean(bp?.isTokenizedEquity) ||
+        Boolean(sun?.isTokenizedEquity)) &&
+      ((market.holders !== null && market.holders >= 20) ||
+        (market.liquidityUsd !== null && market.liquidityUsd >= 500) ||
+        (market.volume24hUsd !== null && market.volume24hUsd >= 500));
 
     // Stage 4b: Active Curated Quality Gate (production data hygiene)
     // Preserve advisory-flagged tokens (status="listed") so direct /token/:mint lookups
@@ -1150,6 +1171,7 @@ export function buildRegistrySnapshot(
       // or for verified Ondo *on RFQ equities with a live price during off-hours/weekends.
       const passesRfqInstitutionalTrack =
         isVerifiedOndoRfqEquity ||
+        isVerifiedWeekendMarketHoursAsset ||
         (isInstitutionalOrRfqAsset &&
           (Boolean(txyz) || Boolean(jup) || Boolean(bp) || Boolean(sun)) &&
           volUsd >= 25_000) ||
@@ -1188,6 +1210,7 @@ export function buildRegistrySnapshot(
         liqUsd < 250_000 &&
         !originInfo.isMintRedeemRwa &&
         !isVerifiedOndoRfqEquity &&
+        !(isVerifiedWeekendMarketHoursAsset && (liqUsd >= 10_000 || holdersCount >= 20)) &&
         !(isLstOrPreStockOrRegulated && liqUsd >= 10_000) &&
         !(isInstitutionalOrRfqAsset && Boolean(txyz) && volUsd >= 1_000_000);
       if (
@@ -1317,11 +1340,14 @@ export function buildRegistrySnapshot(
       listedOn,
       origin: originInfo.origin,
       issuer: originInfo.issuer,
-      ...( (originInfo.isMintRedeemRwa && market.liquidityUsd === null) ||
+      ...((originInfo.isMintRedeemRwa && market.liquidityUsd === null) ||
+      (isMarketHours &&
+        (market.liquidityUsd === null || market.liquidityUsd === 0)) ||
       (isVerifiedOndoRfqEquity &&
         (market.liquidityUsd === null || market.liquidityUsd < 1_000))
         ? { settlementMode: "mint-redeem" as const }
         : {}),
+      ...(isMarketHours ? { tradingHours: "weekdays" as const } : {}),
     });
   }
 
@@ -1571,6 +1597,7 @@ export function toPrivateApiSnapshot(
         origin: _orig,
         issuer: _iss,
         settlementMode: _sm,
+        tradingHours: _trh,
         ...compactToken
       } = token;
       return {

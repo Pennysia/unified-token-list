@@ -278,6 +278,8 @@ export interface RegistryToken {
   issuer?: TokenIssuer | null;
   /** UI-only settlement mechanism for permissioned RWAs without AMM pools (stripped from /private/v1/tokens). */
   settlementMode?: "amm" | "mint-redeem";
+  /** UI-only market trading schedule for tokenized equities/commodities (stripped from /private/v1/tokens). */
+  tradingHours?: "weekdays";
 }
 
 export interface RegistryListInfo {

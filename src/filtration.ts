@@ -176,7 +176,9 @@ const REGULATED_ISSUER_MATCHERS: ReadonlyArray<RegulatedIssuerMatcher> = [
   { re: /\b(tether|usdt|xaut)\b/i, id: "tether", name: "Tether", label: "Tether (Regulated Issuer)" },
   { re: /\b(paxos|pyusd|usdg|pax gold|paxg)\b/i, id: "paxos", name: "Paxos", label: "Paxos (Regulated Issuer)" },
   { re: /\b(ondo|usdy|ousg)\b|\bon$/i, id: "ondo", name: "Ondo", label: "Ondo Global Markets (Issuer)" },
-  { re: /\b(xstock|backed|prestock)\b/i, id: "backed-xstocks", name: "Backed / xStocks", label: "Backed / xStocks (Tokenized Equity)" },
+  { re: /\bprestocks?\b/i, id: "prestocks", name: "PreStocks", label: "PreStocks (Tokenized Pre-IPO Equity)" },
+  { re: /\bshift\b|\b(tsl2l|sox3l|spx3l|spcx2s)\b/i, id: "shift", name: "Shift", label: "Shift (Leveraged Tokenized Equity)" },
+  { re: /\b(xstock|backed)\b/i, id: "backed-xstocks", name: "Backed / xStocks", label: "Backed / xStocks (Tokenized Equity)" },
   { re: /\b(superstate|ustb)\b/i, id: "superstate", name: "Superstate", label: "Superstate (Institutional RWA)", isMintRedeem: true },
   { re: /\b(centrifuge|anemoy|janus|jaaa)\b/i, id: "centrifuge", name: "Centrifuge", label: "Centrifuge / Anemoy (Institutional RWA)", isMintRedeem: true },
   { re: /\b(hastra|wylds|prime)\b/i, id: "hastra", name: "Hastra", label: "Hastra (Institutional RWA)", isMintRedeem: true },
@@ -223,6 +225,54 @@ const LAUNCHPAD_ORIGIN_META: Record<string, { id: string; name: string; label: s
   "daos-fun": { id: "daos-fun", name: "daos.fun", label: "daos.fun Launchpad" },
   stonkfun: { id: "stonkfun", name: "StonkFun", label: "StonkFun Launchpad" },
 };
+
+const WEEKDAY_EQUITY_TAGS = new Set([
+  "stocks",
+  "xstocks",
+  "equities",
+  "ondo",
+  "prestocks",
+  "shift",
+]);
+
+const COMMODITY_ASSET_RE =
+  /\b(gold|silver|oil|copper|platinum|palladium|uranium|commodity|commodities|gldx|slvx|gldon|slvon|usoon|paxg|xaut|kau|kag)\b/i;
+
+/**
+ * Identifies tokenized equities, ETFs, PreStocks, leveraged stocks, and tokenized
+ * commodities that follow traditional Mon-Fri market hours (primary liquidity pauses
+ * on weekends and market holidays).
+ */
+export function isWeekdayMarketHoursAsset(input: {
+  symbol: string;
+  name: string;
+  lists: readonly CuratedListId[];
+  jupTags?: readonly string[];
+  isBackpackEquity?: boolean;
+  isSunriseEquity?: boolean;
+}): boolean {
+  if (
+    input.lists.includes("stocks") ||
+    input.isBackpackEquity === true ||
+    input.isSunriseEquity === true
+  ) {
+    return true;
+  }
+  if (input.jupTags) {
+    for (const tag of input.jupTags) {
+      if (WEEKDAY_EQUITY_TAGS.has(tag.toLowerCase())) {
+        return true;
+      }
+    }
+  }
+  if (
+    input.lists.includes("rwas") &&
+    COMMODITY_ASSET_RE.test(`${input.symbol} ${input.name}`)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Classifies a token's true on-chain origin separately from aggregator listings,
