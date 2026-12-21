@@ -976,7 +976,7 @@ export const SHARED_THEME_CSS = `
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      margin-left: 18px;
+      margin-left: 36px;
     }
 
     .header-nav-link {

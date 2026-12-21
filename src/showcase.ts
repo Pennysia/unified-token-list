@@ -14,6 +14,7 @@ import {
   formatCompactNumber,
   formatCompactUsd,
   formatPriceUsd,
+  formatSourceLabel,
   PENNYSIA_BRAND_HEAD_LINKS,
   renderCommandPaletteHtml,
   renderHtmlTagOpen,
@@ -126,6 +127,7 @@ const FLAME_ICON_SVG = `<svg class="tc-ico" width="13" height="13" viewBox="0 0 
 const LIQUIDITY_ICON_SVG = `<svg class="tc-ico" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.4c-3.9 5.1-7 8.7-7 12.1a7 7 0 0 0 14 0c0-3.4-3.1-7-7-12.1Zm-1.4 15.1a3.6 3.6 0 0 1-2.6-3.3c0-.5.4-.8.8-.8s.8.3.8.8a2 2 0 0 0 1.5 1.8c.4.1.7.5.6 1-.1.4-.5.6-1.1.5Z"/></svg>`;
 const HOLDERS_ICON_SVG = `<svg class="tc-ico" width="14" height="13" viewBox="0 0 26 24" aria-hidden="true"><circle cx="17.5" cy="8" r="3.4" fill="currentColor" opacity="0.6"/><path d="M11.6 20.5a6 6 0 0 1 12 0z" fill="currentColor" opacity="0.6"/><circle cx="9.5" cy="7.5" r="4" fill="currentColor"/><path d="M2 21a7.5 7.5 0 0 1 15 0z" fill="currentColor"/></svg>`;
 const SORT_TRIANGLES_SVG = `<svg class="sort-triangles" width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><path class="sort-tri sort-tri-up" d="M4 1L7.2 4.6H0.8L4 1Z"/><path class="sort-tri sort-tri-down" d="M4 11L0.8 7.4H7.2L4 11Z"/></svg>`;
+const INFO_ICON_SVG = `<svg class="hero-info-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.35"/><path d="M8 7.2v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.85" fill="currentColor"/></svg>`;
 
 function hasSparkline(token: RegistryToken): boolean {
   return Boolean(
@@ -332,9 +334,6 @@ function buildHighlightCardHtml(options: {
   const safeSymbol = escapeHtml(token.symbol);
   const priceText = escapeHtml(formatPriceUsd(token.market.priceUsd));
   const change24 = formatChangePct(token.market.change24hPct);
-  const mcapText = escapeHtml(formatCompactUsd(token.market.marketCapUsd));
-  const volText = escapeHtml(formatCompactUsd(token.market.volume24hUsd));
-  const holdersText = escapeHtml(formatCompactNumber(token.market.holders));
 
   const sparkPoints = sliceSparkline24h(token.market.sparkline7d);
   const sparkTone: "pos" | "neg" | "flat" =
@@ -377,24 +376,6 @@ function buildHighlightCardHtml(options: {
         <span class="tc-change tnum tone-${change24.tone}">${escapeHtml(change24.text)}</span>
       </span>
       <span class="tc-spark-slot">${sparkMarkup}</span>
-      <span class="tc-foot">
-        <span class="tc-meta tnum">
-          <span class="tc-stat" title="Market cap">
-            <span class="tc-mcap-label">MCap</span>
-            <span>${mcapText}</span>
-          </span>
-          <span class="tc-sep" aria-hidden="true"></span>
-          <span class="tc-stat" title="24h volume">
-            ${FLAME_ICON_SVG}
-            <span>${volText}</span>
-          </span>
-          <span class="tc-sep" aria-hidden="true"></span>
-          <span class="tc-stat" title="Holders">
-            ${HOLDERS_ICON_SVG}
-            <span>${holdersText}</span>
-          </span>
-        </span>
-      </span>
     </a>
   </div>`;
 }
@@ -467,15 +448,20 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   }
   const activeSourceList = Array.from(activeSourceSet);
   const sourceCount = Math.max(1, activeSourceList.length);
+  const sourceSummary = activeSourceList.map(formatSourceLabel).join(" · ");
 
   // Compute live, 100% observed verified-only registry stats for the 3-column hero strip
   let verifiedCount = 0;
+  let splCount = 0;
+  let token2022Count = 0;
   let liquidCount = 0;
   let totalLiquidityUsd = 0;
 
   for (const token of tokens) {
     if (token.status === "verified") {
       verifiedCount += 1;
+      if (token.program === "token-2022") token2022Count += 1;
+      else splCount += 1;
     }
     if (token.market.liquidityUsd !== null && token.market.liquidityUsd > 0) {
       liquidCount += 1;
@@ -483,8 +469,13 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     }
   }
 
+  const verifiedSub = `${splCount.toLocaleString("en-US")} SPL · ${token2022Count.toLocaleString("en-US")} Token-2022`;
   const liquidityValue =
     liquidCount > 0 ? formatCompactUsd(totalLiquidityUsd) : "—";
+  const liquiditySub =
+    liquidCount > 0
+      ? `Across ${liquidCount.toLocaleString("en-US")} liquid Solana assets`
+      : "Live on-chain DEX pool depth";
 
   const { featured, highestVolume, biggestGainer, biggestLoser } =
     pickHighlightCards(tokens);
@@ -590,26 +581,71 @@ ${SHARED_THEME_CSS}
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 5px;
       font-size: 12.5px;
       font-weight: 500;
       color: var(--text-low);
       letter-spacing: -0.005em;
     }
 
-    .hero-stat-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 9999px;
-      background: var(--chart-up);
-      flex: 0 0 auto;
+    .hero-info {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-extra-low);
+      cursor: help;
+      outline: none;
+      transition: color 120ms ease;
+    }
+
+    .hero-info:hover,
+    .hero-info:focus-visible {
+      color: var(--text-high);
+    }
+
+    .hero-info-ico {
+      display: block;
+    }
+
+    .hero-tooltip {
+      position: absolute;
+      bottom: calc(100% + 9px);
+      left: 50%;
+      transform: translateX(-50%) translateY(4px);
+      width: max-content;
+      max-width: 240px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border-medium);
+      background: var(--card);
+      color: var(--text-high);
+      box-shadow: var(--shadow-2);
+      font-size: 11.5px;
+      font-weight: 400;
+      line-height: 1.4;
+      letter-spacing: 0;
+      text-align: center;
+      white-space: normal;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      z-index: 30;
+      transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+    }
+
+    .hero-info:hover .hero-tooltip,
+    .hero-info:focus-visible .hero-tooltip {
+      opacity: 1;
+      visibility: visible;
+      transform: translateX(-50%) translateY(0);
     }
 
     .hero-stat-val {
-      font-size: 28px;
+      font-size: 34px;
       font-weight: 600;
       letter-spacing: -0.03em;
-      line-height: 1.15;
+      line-height: 1.12;
       color: var(--text-extra-high);
     }
 
@@ -696,7 +732,7 @@ ${SHARED_THEME_CSS}
       border: 1px solid color-mix(in srgb, var(--border-light) 75%, transparent);
       border-top-color: transparent;
       border-radius: 14px;
-      background: linear-gradient(180deg, var(--bg) 0%, var(--surface) 100%);
+      background: var(--bg);
       color: var(--text-extra-high);
       text-decoration: none;
       overflow: hidden;
@@ -725,7 +761,7 @@ ${SHARED_THEME_CSS}
       }
 
       :root:not([data-theme="light"]) .tc-card {
-        background: linear-gradient(180deg, var(--bg) 0%, var(--well) 100%);
+        background: var(--bg);
       }
     }
 
@@ -742,7 +778,7 @@ ${SHARED_THEME_CSS}
     }
 
     :root[data-theme="dark"] .tc-card {
-      background: linear-gradient(180deg, var(--bg) 0%, var(--well) 100%);
+      background: var(--bg);
     }
 
     .tc-card-empty {
@@ -831,7 +867,7 @@ ${SHARED_THEME_CSS}
       display: block;
       width: 100%;
       margin-top: auto;
-      padding-top: 26px;
+      padding: 20px 0 8px;
       cursor: crosshair;
     }
 
@@ -1377,7 +1413,7 @@ ${SHARED_THEME_CSS}
       .highlights { grid-template-columns: 1fr; }
       .hero-stats { margin: 22px auto; }
       .hero-stat { padding: 6px 16px; }
-      .hero-stat-val { font-size: 22px; }
+      .hero-stat-val { font-size: 26px; }
     }
 
     @media (max-width: 600px) {
@@ -1421,19 +1457,34 @@ ${SHARED_THEME_CSS}
   <div class="page-shell">
     <section class="hero-stats" aria-label="Registry overview statistics">
       <div class="hero-stat">
-        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}</div>
         <div class="hero-stat-label">
-          <span class="hero-stat-dot" aria-hidden="true"></span>
           <span>Verified Tokens</span>
+          <span class="hero-info" tabindex="0" aria-label="${escapeHtml(verifiedSub)}">
+            ${INFO_ICON_SVG}
+            <span class="hero-tooltip" role="tooltip">${escapeHtml(verifiedSub)}</span>
+          </span>
         </div>
+        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}</div>
       </div>
       <div class="hero-stat">
+        <div class="hero-stat-label">
+          <span>Tracked Liquidity</span>
+          <span class="hero-info" tabindex="0" aria-label="${escapeHtml(liquiditySub)}">
+            ${INFO_ICON_SVG}
+            <span class="hero-tooltip" role="tooltip">${escapeHtml(liquiditySub)}</span>
+          </span>
+        </div>
         <div class="hero-stat-val tnum">${escapeHtml(liquidityValue)}</div>
-        <div class="hero-stat-label">Tracked Liquidity</div>
       </div>
       <div class="hero-stat">
+        <div class="hero-stat-label">
+          <span>Trusted Sources</span>
+          <span class="hero-info" tabindex="0" aria-label="${escapeHtml(sourceSummary)}">
+            ${INFO_ICON_SVG}
+            <span class="hero-tooltip" role="tooltip">${escapeHtml(sourceSummary)}</span>
+          </span>
+        </div>
         <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}</div>
-        <div class="hero-stat-label">Trusted Sources</div>
       </div>
     </section>
 
