@@ -40,6 +40,7 @@ export interface ShowcaseRenderInput {
   sourcesActive?: readonly string[];
   updatedAt: number;
   nonce: string;
+  tickToken?: string;
   upbAppUrl?: string;
   siteOrigin?: string;
   snapshot?: PennysiaPrivateRegistryPayload;
@@ -49,7 +50,7 @@ export interface ShowcaseRenderInput {
 export { escapeHtml };
 
 export function buildShowcaseCsp(nonce: string): string {
-  return buildStrictCsp(nonce);
+  return buildStrictCsp(nonce, { connectSrc: "'self'" });
 }
 
 interface DirectoryTabSpec {
@@ -103,11 +104,9 @@ const SOURCE_FILTER_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "pennysia", label: "Pennysia Curated" },
   { id: "tokens.xyz", label: "tokens.xyz" },
   { id: "jupiter", label: "Jupiter" },
-  { id: "backpack", label: "Backpack" },
-  { id: "sunrise", label: "Sunrise" },
-  { id: "sanctum", label: "Sanctum" },
-  { id: "raydium", label: "Raydium" },
+  { id: "coingecko", label: "CoinGecko" },
   { id: "orca", label: "Orca" },
+  { id: "raydium", label: "Raydium" },
   { id: "launchpads", label: "Launchpads" },
 ];
 
@@ -802,6 +801,7 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const clientDataPayload = safeJsonForScript({
     pageSize: PAGE_SIZE,
     sourceCount,
+    tickToken: input.tickToken ?? "",
     featuredMint:
       tokens[0]?.mint === SOL_NATIVE_MINT ? SOL_NATIVE_MINT : null,
     issuerLogos,
@@ -2766,10 +2766,23 @@ ${SHARED_THEME_CSS}
 
     @media (prefers-reduced-motion: reduce) {
       .hero-stat,
-      .hl-shell {
+      .hl-shell,
+      .is-tick-up,
+      .is-tick-down {
         animation: none;
       }
     }
+
+    @keyframes tickUpFlash {
+      0% { color: var(--chart-up); }
+      100% { color: inherit; }
+    }
+    @keyframes tickDownFlash {
+      0% { color: var(--chart-down); }
+      100% { color: inherit; }
+    }
+    .is-tick-up { animation: tickUpFlash 900ms ease-out; }
+    .is-tick-down { animation: tickDownFlash 900ms ease-out; }
   </style>
   <style id="cat-pill-dyn" nonce="${safeNonce}"></style>
   <style id="theme-wave-dyn" nonce="${safeNonce}"></style>
@@ -3003,7 +3016,12 @@ ${rowsHtml}
       const showMoreBtn = document.getElementById("show-more-btn");
 
       const CRYPTO_LISTS = new Set(["majors", "defi", "lsts", "memes", "ai", "depin"]);
-      const VALID_SOURCES = new Set(sourceBtns.map((b) => b.getAttribute("data-source") || "all"));
+      const VALID_SOURCES = new Set([
+        ...sourceBtns.map((b) => b.getAttribute("data-source") || "all"),
+        "sanctum",
+        "sunrise",
+        "backpack",
+      ]);
       const VALID_HOURS = new Set(["all", "24-7", "weekdays"]);
       const VALID_SETTLEMENTS = new Set(["all", "amm", "mint-redeem"]);
       const SVG_NS = "http://www.w3.org/2000/svg";
@@ -4509,11 +4527,17 @@ ${rowsHtml}
 
         slot.addEventListener("pointerleave", () => {
           hideScrubMarker(svg);
-          priceEl.textContent = origPrice;
+          priceEl.textContent = typeof token.pr === "number" ? fmtPrice(token.pr) : origPrice;
           priceEl.classList.remove("is-scrubbing");
           if (changeEl) {
-            changeEl.textContent = origChange;
-            changeEl.className = origChangeCls;
+            if (typeof token.c24 === "number") {
+              const d = fmtPct(token.c24);
+              changeEl.textContent = d.text;
+              changeEl.className = "tc-change tnum tone-" + d.tone;
+            } else {
+              changeEl.textContent = origChange;
+              changeEl.className = origChangeCls;
+            }
           }
         });
       }
@@ -4645,6 +4669,98 @@ ${rowsHtml}
           const fallback = img.nextElementSibling;
           if (fallback) fallback.hidden = false;
         }
+      }
+
+      // 15s same-origin live price & 24h change ticks (shared server cache, pauses in background tabs)
+      const tickToken = payload && payload.tickToken ? payload.tickToken : "";
+      if (tickToken && typeof fetch === "function") {
+        const TICK_MS = 15000;
+        let lastTickAt = Date.now();
+        let tickInFlight = false;
+        const flashEl = (node, cls) => {
+          node.classList.remove("is-tick-up", "is-tick-down");
+          void node.offsetWidth;
+          node.classList.add(cls);
+        };
+        const applyLiveTicks = (ticks) => {
+          if (!ticks || typeof ticks !== "object") return;
+          const changed = new Map();
+          for (const mint of Object.keys(ticks)) {
+            const pair = ticks[mint];
+            const tok = tokenByMint.get(mint);
+            if (!tok || !Array.isArray(pair) || typeof pair[0] !== "number") continue;
+            const prev = tok.pr;
+            const next = pair[0];
+            const dir = typeof prev === "number" && next !== prev ? (next > prev ? "up" : "down") : null;
+            tok.pr = next;
+            if (typeof pair[1] === "number" && Number.isFinite(pair[1])) {
+              tok.c24 = pair[1];
+            }
+            changed.set(mint, dir);
+          }
+          if (changed.size === 0) return;
+
+          for (const card of document.querySelectorAll(".tc-card[data-mint]")) {
+            const mint = card.getAttribute("data-mint");
+            if (!mint || !changed.has(mint)) continue;
+            const tok = tokenByMint.get(mint);
+            const pEl = card.querySelector(".tc-price");
+            const cEl = card.querySelector(".tc-change");
+            if (pEl && !pEl.classList.contains("is-scrubbing")) {
+              pEl.textContent = fmtPrice(tok.pr);
+              const dir = changed.get(mint);
+              if (dir) flashEl(pEl, dir === "up" ? "is-tick-up" : "is-tick-down");
+            }
+            if (cEl && !(pEl && pEl.classList.contains("is-scrubbing")) && typeof tok.c24 === "number") {
+              const d = fmtPct(tok.c24);
+              cEl.textContent = d.text;
+              cEl.className = "tc-change tnum tone-" + d.tone;
+            }
+          }
+
+          if (tbody) {
+            for (const row of tbody.querySelectorAll("tr.dir-row[data-mint]")) {
+              const mint = row.getAttribute("data-mint");
+              if (!mint || !changed.has(mint)) continue;
+              const tok = tokenByMint.get(mint);
+              const pEl = row.querySelector("td.col-price");
+              const cEl = row.querySelector("td.col-change");
+              if (pEl && !pEl.classList.contains("is-scrubbing")) {
+                pEl.textContent = fmtPrice(tok.pr);
+                const dir = changed.get(mint);
+                if (dir) flashEl(pEl, dir === "up" ? "is-tick-up" : "is-tick-down");
+              }
+              if (cEl && !(pEl && pEl.classList.contains("is-scrubbing")) && typeof tok.c24 === "number") {
+                const d = fmtPct(tok.c24);
+                cEl.textContent = d.text;
+                cEl.className = "col-num col-change tnum tone-" + d.tone;
+              }
+            }
+          }
+        };
+        const pollDirectoryTicks = () => {
+          if (document.visibilityState !== "visible" || tickInFlight) return;
+          tickInFlight = true;
+          lastTickAt = Date.now();
+          fetch("/_live/ticks", {
+            credentials: "same-origin",
+            headers: { "x-pennysia-tick-token": tickToken },
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (data && data.ticks) applyLiveTicks(data.ticks);
+            })
+            .catch(() => {})
+            .finally(() => {
+              tickInFlight = false;
+            });
+        };
+        window.setInterval(pollDirectoryTicks, TICK_MS);
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible" && Date.now() - lastTickAt >= TICK_MS) {
+            pollDirectoryTicks();
+          }
+        });
       }
 
 ${THEME_TOGGLE_CLIENT_JS}

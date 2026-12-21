@@ -57,6 +57,7 @@ export interface TokenDetailRenderInput {
   sparkline1y?: readonly number[] | null;
   updatedAt: number;
   nonce: string;
+  tickToken?: string;
   upbAppUrl?: string;
   siteOrigin?: string;
   theme?: ThemePreference | null;
@@ -71,7 +72,7 @@ export interface TokenNotFoundRenderInput {
 }
 
 export function buildTokenDetailCsp(nonce: string): string {
-  return buildStrictCsp(nonce);
+  return buildStrictCsp(nonce, { connectSrc: "'self'" });
 }
 
 const BTC_SYMBOLS = new Set([
@@ -1416,6 +1417,8 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
 
   const paletteDups = computeDuplicateSymbolSet(paletteCatalog);
   const detailClientData = safeJsonForScript({
+    mint: token.mint,
+    tickToken: input.tickToken ?? "",
     paletteTokens: paletteCatalog.map((t, idx) =>
       toCompactPaletteToken(t, paletteDups, idx < 36),
     ),
@@ -2846,6 +2849,20 @@ ${SHARED_THEME_CSS}
       .markets-table .col-dex { display: none; }
       .pool-dex-inline { display: inline; }
     }
+
+    @keyframes tickUpFlash {
+      0% { color: var(--chart-up); }
+      100% { color: inherit; }
+    }
+    @keyframes tickDownFlash {
+      0% { color: var(--chart-down); }
+      100% { color: inherit; }
+    }
+    .is-tick-up { animation: tickUpFlash 900ms ease-out; }
+    .is-tick-down { animation: tickDownFlash 900ms ease-out; }
+    @media (prefers-reduced-motion: reduce) {
+      .is-tick-up, .is-tick-down { animation: none; }
+    }
   </style>
   <style id="theme-wave-dyn" nonce="${safeNonce}"></style>
 </head>
@@ -3530,6 +3547,82 @@ ${SHARED_THEME_CSS}
             updateChart(r);
           });
         }
+      }
+
+      // 15s same-origin live price & 24h change ticks (pauses cleanly in background tabs)
+      const tickToken = detailPayload && detailPayload.tickToken ? detailPayload.tickToken : "";
+      const tickMint = detailPayload && detailPayload.mint ? detailPayload.mint : "";
+      if (tickToken && tickMint && typeof fetch === "function") {
+        const TICK_MS = 15000;
+        let lastTickVal = null;
+        let lastTickAt = Date.now();
+        let tickInFlight = false;
+        const pHero = document.getElementById("price-hero-display");
+        const pDelta = document.getElementById("price-delta-display");
+        const fmtTickPrice = (v) => {
+          if (typeof v !== "number" || !Number.isFinite(v)) return "\u2014";
+          if (v === 0) return "$0.00";
+          const a = Math.abs(v);
+          const sign = v < 0 ? "-" : "";
+          if (a >= 10) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          if (a >= 1) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+          if (a >= 0.01) return sign + "$" + a.toFixed(4);
+          if (a >= 0.0001) return sign + "$" + a.toFixed(6);
+          return sign + "$" + a.toPrecision(3);
+        };
+        const fmtTickPct = (v) => {
+          if (typeof v !== "number" || !Number.isFinite(v)) return null;
+          const a = Math.abs(v);
+          if (a < 0.005) return { text: "0.00%", tone: "flat" };
+          const s = a >= 100 ? a.toFixed(1) : a.toFixed(2);
+          return v > 0 ? { text: "\u25b2 " + s + "%", tone: "pos" } : { text: "\u25bc " + s + "%", tone: "neg" };
+        };
+        const pollDetailTick = () => {
+          if (document.visibilityState !== "visible" || tickInFlight) return;
+          tickInFlight = true;
+          lastTickAt = Date.now();
+          fetch("/_live/ticks?mint=" + encodeURIComponent(tickMint), {
+            credentials: "same-origin",
+            headers: { "x-pennysia-tick-token": tickToken },
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              const pair = data && data.ticks ? data.ticks[tickMint] : null;
+              if (!Array.isArray(pair) || typeof pair[0] !== "number") return;
+              const nextPrice = pair[0];
+              const nextText = fmtTickPrice(nextPrice);
+              if (detailPayload) detailPayload.latestPriceText = nextText;
+              const hoverLineEl = document.getElementById("chart-hover-line");
+              const isScrubbing = hoverLineEl && !hoverLineEl.hasAttribute("hidden");
+              if (pHero && !isScrubbing) {
+                pHero.textContent = nextText;
+                if (lastTickVal !== null && nextPrice !== lastTickVal) {
+                  const cls = nextPrice > lastTickVal ? "is-tick-up" : "is-tick-down";
+                  pHero.classList.remove("is-tick-up", "is-tick-down");
+                  void pHero.offsetWidth;
+                  pHero.classList.add(cls);
+                }
+              }
+              if (pDelta && !isScrubbing) {
+                const d = fmtTickPct(pair[1]);
+                if (d) {
+                  pDelta.textContent = d.text;
+                  pDelta.className = "price-delta tnum tone-" + d.tone;
+                }
+              }
+              lastTickVal = nextPrice;
+            })
+            .catch(() => {})
+            .finally(() => {
+              tickInFlight = false;
+            });
+        };
+        window.setInterval(pollDetailTick, TICK_MS);
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible" && Date.now() - lastTickAt >= TICK_MS) {
+            pollDetailTick();
+          }
+        });
       }
 
 ${THEME_TOGGLE_CLIENT_JS}

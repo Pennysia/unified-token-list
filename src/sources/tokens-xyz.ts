@@ -34,6 +34,23 @@ const MAX_PAGES = 4; // 4 * 500 = 2,000 tokens max
 const VARIANT_BATCH_SIZE = 50;
 const MAX_VARIANT_MINTS = 1_000;
 const MAX_VARIANT_CONCURRENCY = 6;
+export const TOKENS_XYZ_CACHE_TTL_MS = 15 * 60 * 1000;
+
+interface TokensXyzCacheEntry {
+  fingerprint: string;
+  fetchedAt: number;
+  data: Map<string, TokensXyzTokenRecord>;
+}
+
+let tokensXyzCache: TokensXyzCacheEntry | null = null;
+let tokensXyzInFlight: Promise<Map<string, TokensXyzTokenRecord>> | null = null;
+let tokensXyzInFlightFp: string | null = null;
+
+export function clearTokensXyzCache(): void {
+  tokensXyzCache = null;
+  tokensXyzInFlight = null;
+  tokensXyzInFlightFp = null;
+}
 
 export interface TokensXyzTokenRecord {
   mint: string;
@@ -68,6 +85,8 @@ export interface FetchTokensXyzOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   baseUrl?: string;
+  nowMs?: number;
+  bypassCache?: boolean;
 }
 
 export function mapTokensXyzListSlug(slug: string): CuratedListId | null {
@@ -461,17 +480,13 @@ function mergeRecord(
  * unpriced mints via bounded /v2/variants batches.
  * Fails closed silently to an empty map whenever API key is unset or upstream fails.
  */
-export async function fetchTokensXyzSource(
-  options: FetchTokensXyzOptions = {},
+async function fetchTokensXyzUncached(
+  apiKey: string,
+  baseUrl: string,
+  timeoutMs: number,
+  fetchImpl?: typeof fetch,
 ): Promise<Map<string, TokensXyzTokenRecord>> {
-  const apiKey = options.apiKey?.trim();
   const result = new Map<string, TokensXyzTokenRecord>();
-  if (!apiKey) {
-    return result;
-  }
-
-  const baseUrl = (options.baseUrl ?? TOKENS_XYZ_BASE_URL).replace(/\/+$/, "");
-  const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
   const headers = { "x-api-key": apiKey };
   const listsParam = TOKENS_XYZ_LISTS.join(",");
 
@@ -482,7 +497,7 @@ export async function fetchTokensXyzSource(
     const payload = await fetchJsonWithTimeout(url, {
       headers,
       timeoutMs,
-      fetchImpl: options.fetchImpl,
+      fetchImpl,
     });
     if (payload === null) {
       break;
@@ -529,7 +544,7 @@ export async function fetchTokensXyzSource(
     return result;
   }
 
-  // 2. Bounded batch enrichment via /v2/variants for up to 600 unpriced mints
+  // 2. Bounded batch enrichment via /v2/variants for unpriced mints
   const unpricedMints: string[] = [];
   for (const token of result.values()) {
     if (token.priceUsd === null) {
@@ -556,7 +571,7 @@ export async function fetchTokensXyzSource(
       const payload = await fetchJsonWithTimeout(url, {
         headers,
         timeoutMs,
-        fetchImpl: options.fetchImpl,
+        fetchImpl,
       });
       if (payload === null) return;
 
@@ -606,4 +621,64 @@ export async function fetchTokensXyzSource(
   );
 
   return result;
+}
+
+export async function fetchTokensXyzSource(
+  options: FetchTokensXyzOptions = {},
+): Promise<Map<string, TokensXyzTokenRecord>> {
+  const apiKey = options.apiKey?.trim();
+  if (!apiKey) {
+    return new Map();
+  }
+
+  const baseUrl = (options.baseUrl ?? TOKENS_XYZ_BASE_URL).replace(/\/+$/, "");
+  const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const now = options.nowMs ?? Date.now();
+  const fingerprint = `${baseUrl}:key`;
+
+  if (useCache && tokensXyzCache && tokensXyzCache.fingerprint === fingerprint) {
+    const age = now - tokensXyzCache.fetchedAt;
+    if (age >= 0 && age < TOKENS_XYZ_CACHE_TTL_MS) {
+      return new Map(tokensXyzCache.data);
+    }
+  }
+
+  if (useCache && tokensXyzInFlight && tokensXyzInFlightFp === fingerprint) {
+    const pending = tokensXyzInFlight;
+    try {
+      return new Map(await pending);
+    } catch {
+      if (tokensXyzInFlight === pending) {
+        tokensXyzInFlight = null;
+        tokensXyzInFlightFp = null;
+      }
+    }
+  }
+
+  const promise = fetchTokensXyzUncached(apiKey, baseUrl, timeoutMs, options.fetchImpl)
+    .then((data) => {
+      if (useCache && data.size > 0) {
+        tokensXyzCache = {
+          fingerprint,
+          fetchedAt: options.nowMs ?? Date.now(),
+          data: new Map(data),
+        };
+      }
+      return data;
+    })
+    .catch(() => new Map<string, TokensXyzTokenRecord>())
+    .finally(() => {
+      if (tokensXyzInFlight === promise) {
+        tokensXyzInFlight = null;
+        tokensXyzInFlightFp = null;
+      }
+    });
+
+  if (useCache) {
+    tokensXyzInFlight = promise;
+    tokensXyzInFlightFp = fingerprint;
+  }
+
+  return new Map(await promise);
 }

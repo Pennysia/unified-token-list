@@ -1,8 +1,10 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import {
+  createLiveTickToken,
   generateCspNonce,
   opaqueNotFound,
   verifyBearerSecret,
+  verifyLiveTickToken,
 } from "./auth.js";
 import {
   PENNYSIA_FAVICON_SVG,
@@ -26,6 +28,7 @@ import { fetchCoinGeckoTokenProfile } from "./sources/coingecko.js";
 import { fetchSolanaTokenPools } from "./sources/geckoterminal.js";
 import {
   fetchJupiterChartSeries,
+  fetchJupiterLivePrices,
   fetchJupiterSparkline,
   fetchJupiterTokensByMints,
 } from "./sources/jupiter.js";
@@ -42,7 +45,7 @@ import {
   type PennysiaPrivateRegistryPayload,
   type WorkerEnv,
 } from "./types.js";
-import { escapeHtml, parseThemeFromCookieHeader } from "./ui-shared.js";
+import { buildStrictCsp, escapeHtml, parseThemeFromCookieHeader } from "./ui-shared.js";
 
 const MAX_OVERRIDE_BODY_BYTES = 16_384;
 
@@ -174,6 +177,26 @@ async function readJsonBodyBounded(
   }
 }
 
+function isAllowedTickOrigin(rawOrigin: string, siteOrigin: string): boolean {
+  try {
+    const parsed = new URL(rawOrigin);
+    if (parsed.origin === siteOrigin) return true;
+    const host = parsed.hostname.toLowerCase();
+    if (isLocalHostname(host) && isLocalHostname(new URL(siteOrigin).hostname)) {
+      return parsed.port === new URL(siteOrigin).port;
+    }
+    if (
+      parsed.protocol === "https:" &&
+      (host === "pennysia.com" || host.endsWith(".pennysia.com"))
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 export async function handleRequest(
   request: Request,
   env: WorkerEnv,
@@ -282,11 +305,16 @@ export async function handleRequest(
     const snapshot = await getPrivateRegistry(env, registryOptions);
     const publicTokens = selectShowcaseTokens(snapshot);
     const nonce = generateCspNonce();
+    const tickToken = await createLiveTickToken(
+      env.PENNYSIA_TOKENS_API_KEY,
+      registryOptions.nowMs,
+    );
     const html = renderShowcaseHtml({
       tokens: publicTokens,
       sourcesActive: snapshot.sourcesActive,
       updatedAt: snapshot.updatedAt,
       nonce,
+      tickToken,
       upbAppUrl: env.UPB_APP_URL,
       siteOrigin,
       snapshot,
@@ -335,6 +363,7 @@ export async function handleRequest(
     const rawSegment = pathname.slice("/token/".length);
     const nonce = generateCspNonce();
     const csp = buildTokenDetailCsp(nonce);
+    const notFoundCsp = buildStrictCsp(nonce);
 
     // Reject multi-segment paths like /token/foo/bar
     if (rawSegment.length === 0 || rawSegment.includes("/")) {
@@ -345,7 +374,7 @@ export async function handleRequest(
       });
       return new Response(method === "HEAD" ? null : html, {
         status: 404,
-        headers: htmlSecurityHeaders(csp, "no-store"),
+        headers: htmlSecurityHeaders(notFoundCsp, "no-store"),
       });
     }
 
@@ -360,7 +389,7 @@ export async function handleRequest(
       });
       return new Response(method === "HEAD" ? null : html, {
         status: 404,
-        headers: htmlSecurityHeaders(csp, "no-store"),
+        headers: htmlSecurityHeaders(notFoundCsp, "no-store"),
       });
     }
 
@@ -373,7 +402,7 @@ export async function handleRequest(
       });
       return new Response(method === "HEAD" ? null : html, {
         status: 404,
-        headers: htmlSecurityHeaders(csp, "no-store"),
+        headers: htmlSecurityHeaders(notFoundCsp, "no-store"),
       });
     }
 
@@ -392,7 +421,7 @@ export async function handleRequest(
       });
       return new Response(method === "HEAD" ? null : html, {
         status: 404,
-        headers: htmlSecurityHeaders(csp, "no-store"),
+        headers: htmlSecurityHeaders(notFoundCsp, "no-store"),
       });
     }
 
@@ -634,6 +663,10 @@ export async function handleRequest(
           }
         : token;
 
+    const tickToken = await createLiveTickToken(
+      env.PENNYSIA_TOKENS_API_KEY,
+      registryOptions.nowMs,
+    );
     const html = renderTokenDetailHtml({
       token: enrichedToken,
       searchTokens: selectShowcaseTokens(snapshot),
@@ -643,6 +676,7 @@ export async function handleRequest(
       sparkline1y: spark1y,
       updatedAt: snapshot.updatedAt,
       nonce,
+      tickToken,
       upbAppUrl: env.UPB_APP_URL,
       siteOrigin,
       theme: initialTheme,
@@ -687,6 +721,85 @@ export async function handleRequest(
           "x-content-type-options": "nosniff",
         },
       },
+    );
+  }
+
+  // 3b. Same-origin HMAC-gated live price ticks (15s shared Jupiter Price v3 batch cache, zero CORS)
+  if (pathname === "/_live/ticks" && method === "GET") {
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if (fetchSite !== null && fetchSite.trim().toLowerCase() !== "same-origin") {
+      return opaqueNotFound();
+    }
+    const originHdr = request.headers.get("origin") ?? request.headers.get("referer");
+    if (!originHdr || !isAllowedTickOrigin(originHdr, siteOrigin)) {
+      return opaqueNotFound();
+    }
+    const tokenOk = await verifyLiveTickToken(
+      request.headers.get("x-pennysia-tick-token"),
+      env.PENNYSIA_TOKENS_API_KEY,
+      registryOptions.nowMs,
+    );
+    if (!tokenOk) {
+      return opaqueNotFound();
+    }
+
+    const snapshot = await getPrivateRegistry(env, registryOptions);
+    const blockedSet = new Set(snapshot.blockedMints);
+    const singleMint = url.searchParams.get("mint");
+    let targetMints: string[];
+
+    if (singleMint !== null) {
+      if (
+        !isValidSolanaMint(singleMint) ||
+        blockedSet.has(singleMint) ||
+        !snapshot.tokens.some((t) => t.mint === singleMint && t.status !== "blocked")
+      ) {
+        return opaqueNotFound();
+      }
+      targetMints = [singleMint];
+    } else {
+      const publicTokens = selectShowcaseTokens(snapshot);
+      const seen = new Set<string>();
+      const collected: string[] = [];
+      for (const t of publicTokens.slice(0, 100)) {
+        if (!seen.has(t.mint)) {
+          seen.add(t.mint);
+          collected.push(t.mint);
+        }
+      }
+      // Always include top volume & biggest movers so the 4 hero cards tick live too
+      const byVol = publicTokens
+        .filter((t) => t.market.volume24hUsd !== null && t.market.volume24hUsd > 0)
+        .sort((a, b) => (b.market.volume24hUsd ?? 0) - (a.market.volume24hUsd ?? 0));
+      const byGain = publicTokens
+        .filter((t) => t.market.change24hPct !== null && (t.market.liquidityUsd ?? 0) >= 10_000)
+        .sort((a, b) => (b.market.change24hPct ?? -Infinity) - (a.market.change24hPct ?? -Infinity));
+      for (const extra of [byVol[0], byGain[0], byGain[byGain.length - 1]]) {
+        if (extra && !seen.has(extra.mint) && collected.length < 100) {
+          seen.add(extra.mint);
+          collected.push(extra.mint);
+        }
+      }
+      targetMints = collected;
+    }
+
+    const liveMap = await fetchJupiterLivePrices(targetMints, {
+      apiKey: env.JUPITER_API_KEY,
+      fetchImpl: registryOptions.fetchImpl,
+      nowMs: registryOptions.nowMs,
+      bypassCache: registryOptions.bypassCache,
+    });
+
+    const ticks: Record<string, [number, number | null]> = {};
+    for (const [mint, tick] of liveMap) {
+      ticks[mint] = [tick.priceUsd, tick.change24hPct];
+    }
+    return jsonResponse(
+      {
+        updatedAt: registryOptions.nowMs ?? Date.now(),
+        ticks,
+      },
+      200,
     );
   }
 

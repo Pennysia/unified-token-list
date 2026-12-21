@@ -127,6 +127,7 @@ export function renderMethodologyHtml(
     id: string;
     logoId?: string;
     filterSourceId?: string;
+    filterHref?: string;
     name: string;
     role: string;
     trust: string;
@@ -162,10 +163,10 @@ export function renderMethodologyHtml(
     },
     {
       id: "sanctum",
-      filterSourceId: "sanctum",
+      filterHref: "/?issuer=sanctum",
       name: "Sanctum Verified LSTs",
       role: "Admission",
-      trust: "Canonical Solana liquid staking token registry with stake pool metadata.",
+      trust: "Canonical Solana liquid staking token registry with stake pool metadata. Filtered under Asset Issuer to avoid duplicating provider and data source controls.",
       count: pipe.sourceCounts.sanctum ?? 0,
       live: activeSet.has("sanctum"),
     },
@@ -189,19 +190,19 @@ export function renderMethodologyHtml(
     },
     {
       id: "backpack",
-      filterSourceId: "backpack",
+      filterHref: "/?issuer=backpack-securities",
       name: "Backpack Exchange",
       role: "Admission",
-      trust: "Public Solana spot crypto assets and Backpack Securities tokenized US equities (.US), gated on live liquidity and pricing.",
+      trust: "Public Solana spot crypto assets and Backpack Securities tokenized US equities (.US), gated on live liquidity and pricing. Tokenized equities filter under Asset Issuer.",
       count: pipe.sourceCounts.backpack ?? 0,
       live: activeSet.has("backpack"),
     },
     {
       id: "sunrise",
-      filterSourceId: "sunrise",
+      filterHref: "/?issuer=sunrise",
       name: "Sunrise (Wormhole Labs)",
       role: "Admission",
-      trust: "Canonical day-one Solana gateway assets bridged via Wormhole NTT, LayerZero, and Hyperlane with exact origin provenance.",
+      trust: "Canonical day-one Solana gateway assets bridged via Wormhole NTT, LayerZero, and Hyperlane with exact origin provenance. Filtered under Asset Issuer.",
       count: pipe.sourceCounts.sunrise ?? 0,
       live: activeSet.has("sunrise"),
     },
@@ -230,9 +231,10 @@ export function renderMethodologyHtml(
     },
     {
       id: "coingecko",
+      filterSourceId: "coingecko",
       name: "CoinGecko",
       role: "Enrichment Only",
-      trust: "Market caps, circulating supply, and spot price/sparkline feeds in memory only. Never auto-lists tokens and strictly never persisted to disk, KV, or D1. Cron scans Solana reference mint addresses in memory only.",
+      trust: "Market caps, circulating supply, and spot price/sparkline feeds in memory only. Never auto-lists tokens and strictly never persisted to disk, KV, or D1. /coins/list is cached 6h in memory to cut paid API calls.",
       count: pipe.sourceCounts.coingecko ?? 0,
       live: activeSet.has("coingecko"),
     },
@@ -257,8 +259,9 @@ export function renderMethodologyHtml(
         brandLogos.resolveLogo(logoKey),
         20,
       );
-      const titleHtml = s.filterSourceId
-        ? `<a class="doc-source-link" href="/?source=${encodeURIComponent(s.filterSourceId)}">${escapeHtml(s.name)}</a>`
+      const href = s.filterHref ?? (s.filterSourceId ? `/?source=${encodeURIComponent(s.filterSourceId)}` : null);
+      const titleHtml = href
+        ? `<a class="doc-source-link" href="${escapeHtml(href)}">${escapeHtml(s.name)}</a>`
         : escapeHtml(s.name);
       return `<tr>
         <td>
@@ -1631,13 +1634,14 @@ ${renderHtmlTagOpen(options.initialTheme)}
         </div>
         <div class="doc-callout">
           <strong>Structured asset issuer vs. data source categorization:</strong> Pennysia
-          separates <em>who issued the asset</em> (such as BlackRock, Circle, Ondo, Backed /
-          xStocks, Backpack Securities, Superstate, Centrifuge, Hastra, Sunrise, Jito, or Pump.fun)
-          from <em>which data source observed it</em> (such as <code>tokens.xyz</code>, Jupiter,
-          Backpack, Sunrise, Sanctum, Raydium, Orca, or Launchpads). Users can narrow the full
-          directory from the left filter sidebar by Asset Issuer, Data Source, Trading Hours, and
-          Settlement, and click any issuer or venue pill on a token detail page or below to jump
-          straight to that filtered view.
+          separates <em>who issued or wrapped the asset</em> (such as BlackRock, Circle, SoFi Bank,
+          Bridge, Ondo, Backed / xStocks, Backpack Securities, Superstate, Centrifuge, Hastra,
+          Sunrise, Sanctum, Jito, or Pump.fun) from <em>which independent data source verified or
+          priced it</em> (<code>tokens.xyz</code>, Jupiter, CoinGecko, Orca, Raydium, or Launchpads).
+          Issuer-native protocols like Sanctum, Sunrise, and Backpack Securities live under
+          <strong>Asset Issuer</strong> in the left filter sidebar rather than duplicating inside
+          <strong>Data Source</strong>. Click any issuer, venue, or source pill on a token detail
+          page or below to jump straight to that filtered view.
         </div>
         ${issuerGridHtml}
       </section>
@@ -1765,9 +1769,14 @@ ${renderHtmlTagOpen(options.initialTheme)}
             </thead>
             <tbody>
               <tr>
+                <td class="tnum"><strong>Every 15 seconds</strong></td>
+                <td><span class="doc-tag">Live Price Ticks</span></td>
+                <td>Updates visible spot prices and 24h changes on <code>/</code> and <code>/token/:mint</code> via same-origin HMAC-gated <code>/_live/ticks</code> backed by a shared 15s Jupiter Price v3 batch cache (pauses in background tabs; constant upstream call budget independent of viewer count).</td>
+              </tr>
+              <tr>
                 <td class="tnum"><strong>Every 3 minutes</strong></td>
                 <td><span class="doc-tag">Edge SWR Cache</span></td>
-                <td>Refreshes upstream registries and live market feeds in memory, re-runs all 6 pipeline stages, and updates directory prices and rankings.</td>
+                <td>Refreshes unified registries and rankings in memory using multi-tier caching (6h CoinGecko <code>/coins/list</code>, 15m <code>tokens.xyz</code> list cache, 10m Jupiter mint-enrichment cache with negative caching, and 5m CoinGecko markets) with zero per-token fan-out.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Every 10 minutes</strong></td>

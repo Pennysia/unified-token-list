@@ -34,6 +34,8 @@ export const JUPITER_PRO_SEARCH_URL =
   "https://api.jup.ag/tokens/v2/search";
 export const JUPITER_DATAPI_CHARTS_BASE_URL =
   "https://datapi.jup.ag/v2/charts";
+export const JUPITER_LITE_PRICE_V3_URL = "https://lite-api.jup.ag/price/v3";
+export const JUPITER_PRO_PRICE_V3_URL = "https://api.jup.ag/price/v3";
 
 const JUPITER_SPARKLINE_CACHE_TTL_MS = 15 * 60 * 1000;
 const JUPITER_SPARKLINE_MAX_CACHE = 400;
@@ -42,6 +44,12 @@ const JUPITER_SPARKLINE_POINTS = 168;
 const JUPITER_VERIFIED_TIMEOUT_MS = 8_000;
 const JUPITER_VERIFIED_FRESH_TTL_MS = 3 * 60 * 1000;
 const JUPITER_VERIFIED_STALE_TTL_MS = 15 * 60 * 1000;
+export const JUPITER_SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const JUPITER_SEARCH_MAX_CACHE = 800;
+export const JUPITER_LIVE_PRICE_TTL_MS = 15 * 1000;
+const JUPITER_LIVE_PRICE_MAX_MINTS = 150;
+const JUPITER_LIVE_PRICE_BATCH_SIZE = 50;
+const JUPITER_LIVE_PRICE_TIMEOUT_MS = 4_000;
 
 interface SparklineCacheEntry {
   fetchedAt: number;
@@ -54,7 +62,25 @@ interface VerifiedCacheEntry {
   records: Map<string, JupiterTokenRecord>;
 }
 
+interface SearchCacheEntry {
+  fetchedAt: number;
+  record: JupiterTokenRecord | null;
+}
+
+export interface JupiterLivePriceTick {
+  priceUsd: number;
+  change24hPct: number | null;
+}
+
+interface LivePriceCacheEntry {
+  fetchedAt: number;
+  ticks: Map<string, JupiterLivePriceTick>;
+}
+
 const jupiterSparklineCache = new Map<string, SparklineCacheEntry>();
+const jupiterSearchCache = new Map<string, SearchCacheEntry>();
+const jupiterLivePriceCache = new Map<string, LivePriceCacheEntry>();
+const jupiterLivePriceInFlight = new Map<string, Promise<Map<string, JupiterLivePriceTick>>>();
 let jupiterVerifiedCache: VerifiedCacheEntry | null = null;
 
 export function clearJupiterSparklineCache(): void {
@@ -63,6 +89,9 @@ export function clearJupiterSparklineCache(): void {
 
 export function clearJupiterVerifiedCache(): void {
   jupiterVerifiedCache = null;
+  jupiterSearchCache.clear();
+  jupiterLivePriceCache.clear();
+  jupiterLivePriceInFlight.clear();
 }
 
 export interface JupiterTokenRecord {
@@ -384,8 +413,31 @@ export async function fetchJupiterTokensByMints(
   options: FetchJupiterOptions = {},
 ): Promise<Map<string, JupiterTokenRecord>> {
   const result = new Map<string, JupiterTokenRecord>();
-  const validMints = mints.filter((m) => isValidSolanaMint(m));
+  const validMints = Array.from(new Set(mints.filter((m) => isValidSolanaMint(m))));
   if (validMints.length === 0) return result;
+
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const now = options.nowMs ?? Date.now();
+  const toFetch: string[] = [];
+
+  if (useCache) {
+    for (const mint of validMints) {
+      const cached = jupiterSearchCache.get(mint);
+      if (
+        cached &&
+        now - cached.fetchedAt >= 0 &&
+        now - cached.fetchedAt < JUPITER_SEARCH_CACHE_TTL_MS
+      ) {
+        if (cached.record) result.set(mint, cached.record);
+      } else {
+        toFetch.push(mint);
+      }
+    }
+  } else {
+    toFetch.push(...validMints);
+  }
+
+  if (toFetch.length === 0) return result;
 
   const apiKey = options.apiKey?.trim();
   const baseUrl = apiKey ? JUPITER_PRO_SEARCH_URL : JUPITER_LITE_SEARCH_URL;
@@ -393,27 +445,143 @@ export async function fetchJupiterTokensByMints(
   if (apiKey) headers["x-api-key"] = apiKey;
 
   const BATCH = 100;
-  for (let i = 0; i < validMints.length; i += BATCH) {
-    const chunk = validMints.slice(i, i + BATCH);
+  for (let i = 0; i < toFetch.length; i += BATCH) {
+    const chunk = toFetch.slice(i, i + BATCH);
     const url = `${baseUrl}?query=${encodeURIComponent(chunk.join(","))}`;
     const payload = await fetchJsonWithTimeout(url, {
       headers,
       timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
       fetchImpl: options.fetchImpl,
     });
-    if (!Array.isArray(payload)) continue;
-    for (const item of payload) {
-      const rec = parseJupiterRecord(item, true);
-      if (rec) {
+    const found = new Set<string>();
+    if (Array.isArray(payload)) {
+      for (const item of payload) {
+        const rec = parseJupiterRecord(item, true);
+        if (!rec) continue;
         if (!rec.tags.includes("verified") && !rec.tags.includes("lst")) {
           rec.enrichmentOnly = true;
         }
         result.set(rec.mint, rec);
+        found.add(rec.mint);
+        if (useCache) {
+          if (jupiterSearchCache.size >= JUPITER_SEARCH_MAX_CACHE) {
+            const oldestKey = jupiterSearchCache.keys().next().value;
+            if (oldestKey !== undefined) jupiterSearchCache.delete(oldestKey);
+          }
+          jupiterSearchCache.set(rec.mint, { fetchedAt: now, record: rec });
+        }
+      }
+    }
+    if (useCache && Array.isArray(payload)) {
+      for (const mint of chunk) {
+        if (!found.has(mint)) {
+          if (jupiterSearchCache.size >= JUPITER_SEARCH_MAX_CACHE) {
+            const oldestKey = jupiterSearchCache.keys().next().value;
+            if (oldestKey !== undefined) jupiterSearchCache.delete(oldestKey);
+          }
+          jupiterSearchCache.set(mint, { fetchedAt: now, record: null });
+        }
       }
     }
   }
 
   return result;
+}
+
+/**
+ * Fetches live spot USD price and 24h change from Jupiter Price API v3
+ * (`price/v3?ids=...`) in batches of 50 mints (capped at 150 mints).
+ * Shares a 15-second in-memory cache + single-flight deduplication so thousands
+ * of open tabs generate constant upstream cost. Fails closed to empty/partial map.
+ */
+export async function fetchJupiterLivePrices(
+  mints: readonly string[],
+  options: FetchJupiterOptions = {},
+): Promise<Map<string, JupiterLivePriceTick>> {
+  const unique = Array.from(new Set(mints.filter((m) => isValidSolanaMint(m)))).slice(
+    0,
+    JUPITER_LIVE_PRICE_MAX_MINTS,
+  );
+  if (unique.length === 0) return new Map();
+
+  const apiKey = options.apiKey?.trim();
+  const baseUrl = apiKey ? JUPITER_PRO_PRICE_V3_URL : JUPITER_LITE_PRICE_V3_URL;
+  const fingerprint = `${apiKey ? "pro" : "lite"}:${unique.slice().sort().join(",")}`;
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const now = options.nowMs ?? Date.now();
+
+  if (useCache) {
+    const cached = jupiterLivePriceCache.get(fingerprint);
+    if (
+      cached &&
+      now - cached.fetchedAt >= 0 &&
+      now - cached.fetchedAt < JUPITER_LIVE_PRICE_TTL_MS
+    ) {
+      return new Map(cached.ticks);
+    }
+    const existing = jupiterLivePriceInFlight.get(fingerprint);
+    if (existing) {
+      try {
+        return new Map(await existing);
+      } catch {
+        if (jupiterLivePriceInFlight.get(fingerprint) === existing) {
+          jupiterLivePriceInFlight.delete(fingerprint);
+        }
+      }
+    }
+  }
+
+  const headers: Record<string, string> = {};
+  if (apiKey) headers["x-api-key"] = apiKey;
+
+  const batches: string[][] = [];
+  for (let i = 0; i < unique.length; i += JUPITER_LIVE_PRICE_BATCH_SIZE) {
+    batches.push(unique.slice(i, i + JUPITER_LIVE_PRICE_BATCH_SIZE));
+  }
+
+  const promise = (async () => {
+    const out = new Map<string, JupiterLivePriceTick>();
+    await runWithConcurrency(batches, 3, async (batch) => {
+      const url = `${baseUrl}?ids=${encodeURIComponent(batch.join(","))}`;
+      const payload = await fetchJsonWithTimeout(url, {
+        headers,
+        timeoutMs: options.timeoutMs ?? JUPITER_LIVE_PRICE_TIMEOUT_MS,
+        fetchImpl: options.fetchImpl,
+      });
+      if (!isRecord(payload)) return;
+      for (const mint of batch) {
+        const entry = payload[mint];
+        if (!isRecord(entry)) continue;
+        const priceUsd = positiveNumberOrNull(entry.usdPrice);
+        if (priceUsd === null) continue;
+        const change24hPct = finiteNumberOrNull(entry.priceChange24h);
+        out.set(mint, { priceUsd, change24hPct });
+      }
+    });
+    if (useCache && out.size > 0) {
+      if (jupiterLivePriceCache.size >= 120) {
+        const oldestKey = jupiterLivePriceCache.keys().next().value;
+        if (oldestKey !== undefined) jupiterLivePriceCache.delete(oldestKey);
+      }
+      jupiterLivePriceCache.set(fingerprint, {
+        fetchedAt: options.nowMs ?? Date.now(),
+        ticks: new Map(out),
+      });
+    }
+    return out;
+  })()
+    .catch(() => new Map<string, JupiterLivePriceTick>())
+    .finally(() => {
+      if (useCache && jupiterLivePriceInFlight.get(fingerprint) === promise) {
+        jupiterLivePriceInFlight.delete(fingerprint);
+      }
+    });
+
+  if (useCache) {
+    jupiterLivePriceInFlight.set(fingerprint, promise);
+  }
+
+  return new Map(await promise);
 }
 
 function downsampleCloses(

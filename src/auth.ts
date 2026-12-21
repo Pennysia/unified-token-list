@@ -86,3 +86,65 @@ export function opaqueNotFound(): Response {
     },
   });
 }
+
+let isolateTickSecret: string | null = null;
+
+function resolveTickSecret(secret: string | undefined): string {
+  if (typeof secret === "string" && secret.trim().length > 0) {
+    return `${secret.trim()}:upb:live-ticks:v1`;
+  }
+  if (!isolateTickSecret) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    isolateTickSecret = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return isolateTickSecret;
+}
+
+async function computeTickMacHex(secret: string, hourBucket: number): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = new Uint8Array(
+    await crypto.subtle.sign("HMAC", key, encoder.encode(`tick:${hourBucket}`)),
+  );
+  return Array.from(sig, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Generates a short-lived rotating HMAC-SHA256 page token for same-origin
+ * `/_live/ticks` polling without ever exposing underlying secrets.
+ */
+export async function createLiveTickToken(
+  secret: string | undefined,
+  nowMs: number = Date.now(),
+): Promise<string> {
+  const bucket = Math.floor(nowMs / 3_600_000);
+  const mac = await computeTickMacHex(resolveTickSecret(secret), bucket);
+  return `${bucket}.${mac}`;
+}
+
+/**
+ * Verifies a `/_live/ticks` page token against both the current and previous
+ * hourly bucket (1-2h validity window) using constant-time comparison.
+ */
+export async function verifyLiveTickToken(
+  token: string | null | undefined,
+  secret: string | undefined,
+  nowMs: number = Date.now(),
+): Promise<boolean> {
+  if (typeof token !== "string") return false;
+  const match = /^(\d+)\.([a-f0-9]{64})$/.exec(token.trim());
+  if (!match || !match[1] || !match[2]) return false;
+  const tokenBucket = Number(match[1]);
+  const currentBucket = Math.floor(nowMs / 3_600_000);
+  if (tokenBucket !== currentBucket && tokenBucket !== currentBucket - 1) {
+    return false;
+  }
+  const expectedMac = await computeTickMacHex(resolveTickSecret(secret), tokenBucket);
+  return constantTimeEqual(encoder.encode(match[2]), encoder.encode(expectedMac));
+}

@@ -28,14 +28,18 @@ export function safeJsonForScript(data: unknown): string {
     .replaceAll("\u2029", "\\u2029");
 }
 
-export function buildStrictCsp(nonce: string): string {
+export function buildStrictCsp(
+  nonce: string,
+  options: { connectSrc?: "'none'" | "'self'" } = {},
+): string {
+  const connectSrc = options.connectSrc ?? "'none'";
   return [
     "default-src 'none'",
     `script-src 'nonce-${nonce}'`,
     `style-src 'nonce-${nonce}'`,
     "img-src 'self' https:",
     "font-src 'self'",
-    "connect-src 'none'",
+    `connect-src ${connectSrc}`,
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",

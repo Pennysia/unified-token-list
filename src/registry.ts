@@ -76,6 +76,7 @@ import {
   type PersistedTokenAudit,
 } from "./d1-store.js";
 import {
+  clearTokensXyzCache,
   fetchTokensXyzSource,
   type TokensXyzTokenRecord,
 } from "./sources/tokens-xyz.js";
@@ -1803,6 +1804,7 @@ export function clearAllRegistryCaches(): void {
   noKvSnapshotCache = null;
   noKvInFlight = null;
   clearCoinGeckoCache();
+  clearTokensXyzCache();
   clearJupiterSparklineCache();
   clearJupiterVerifiedCache();
   clearSolanaPoolsCache();

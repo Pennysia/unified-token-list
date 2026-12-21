@@ -26,6 +26,7 @@ export const COINGECKO_PUBLIC_BASE_URL = "https://api.coingecko.com/api/v3";
  */
 export const COINGECKO_CACHE_TTL_MS = 5 * 60 * 1000;
 export const MAX_COINGECKO_CACHE_TTL_MS = 15 * 60 * 1000;
+export const COINGECKO_COIN_LIST_TTL_MS = 6 * 60 * 60 * 1000;
 
 export const COINGECKO_SPARKLINE_POINTS = 168;
 export const COINGECKO_PROFILE_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -59,6 +60,8 @@ export interface CoinGeckoSourceData {
   mintToId?: Map<string, string>;
   /** In-memory coingeckoId -> Solana platform mint map */
   idToMint?: Map<string, string>;
+  /** Stage-2 IDs already attempted in this cache cycle (prevents re-querying misses every 3m). */
+  attemptedIds?: Set<string>;
 }
 
 export interface FetchCoinGeckoOptions {
@@ -76,7 +79,15 @@ interface CoinGeckoCacheEntry {
   data: CoinGeckoSourceData;
 }
 
+interface CoinListCacheEntry {
+  fingerprint: string;
+  fetchedAt: number;
+  idToMint: Map<string, string>;
+  mintToId: Map<string, string>;
+}
+
 let inMemoryCoinGeckoCache: CoinGeckoCacheEntry | null = null;
+let inMemoryCoinListCache: CoinListCacheEntry | null = null;
 let inFlightCoinGeckoFetch: Promise<CoinGeckoSourceData> | null = null;
 let inFlightFingerprint: string | null = null;
 
@@ -89,6 +100,7 @@ const inMemoryProfileCache = new Map<string, ProfileCacheEntry>();
 
 export function clearCoinGeckoCache(): void {
   inMemoryCoinGeckoCache = null;
+  inMemoryCoinListCache = null;
   inFlightCoinGeckoFetch = null;
   inFlightFingerprint = null;
   inMemoryProfileCache.clear();
@@ -244,6 +256,7 @@ function emptyCoinGeckoData(): CoinGeckoSourceData {
     byId: new Map(),
     mintToId: new Map(),
     idToMint: new Map(),
+    attemptedIds: new Set(),
   };
 }
 
@@ -331,6 +344,8 @@ export function compactSparkline7d(
 
 async function fetchCoinGeckoUncached(
   options: FetchCoinGeckoOptions,
+  fingerprint: string,
+  useCache: boolean,
 ): Promise<CoinGeckoSourceData> {
   const { baseUrl, headers } = resolveCoinGeckoEndpoint(
     options.apiKey,
@@ -338,6 +353,14 @@ async function fetchCoinGeckoUncached(
   );
   const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
   const fetchImpl = options.fetchImpl;
+  const now = options.nowMs ?? Date.now();
+
+  const cachedListValid =
+    useCache &&
+    inMemoryCoinListCache &&
+    inMemoryCoinListCache.fingerprint === fingerprint &&
+    now - inMemoryCoinListCache.fetchedAt >= 0 &&
+    now - inMemoryCoinListCache.fetchedAt < COINGECKO_COIN_LIST_TTL_MS;
 
   const listUrl = `${baseUrl}/coins/list?include_platform=true`;
   const marketPage1Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h,7d`;
@@ -347,7 +370,9 @@ async function fetchCoinGeckoUncached(
 
   const [listPayload, page1Payload, page2Payload, page3Payload, page4Payload] =
     await Promise.all([
-      fetchJsonWithTimeout(listUrl, { headers, timeoutMs, fetchImpl }),
+      cachedListValid
+        ? Promise.resolve(null)
+        : fetchJsonWithTimeout(listUrl, { headers, timeoutMs, fetchImpl }),
       fetchJsonWithTimeout(marketPage1Url, { headers, timeoutMs, fetchImpl }),
       fetchJsonWithTimeout(marketPage2Url, { headers, timeoutMs, fetchImpl }),
       fetchJsonWithTimeout(marketPage3Url, { headers, timeoutMs, fetchImpl }),
@@ -355,25 +380,42 @@ async function fetchCoinGeckoUncached(
     ]);
 
   // Extract coingeckoId <-> Solana mint mapping from coins/list?include_platform=true
-  const idToMint = new Map<string, string>();
-  const mintToId = new Map<string, string>();
-  idToMint.set("solana", SOL_NATIVE_MINT);
-  mintToId.set(SOL_NATIVE_MINT, "solana");
+  // (reusing the 6-hour in-memory catalog cache when warm).
+  let idToMint: Map<string, string>;
+  let mintToId: Map<string, string>;
 
-  if (Array.isArray(listPayload)) {
-    for (const item of listPayload) {
-      if (!isRecord(item)) continue;
-      if (!isValidCoingeckoId(item.id)) continue;
-      if (!isRecord(item.platforms)) continue;
-      const solAddress = item.platforms.solana;
-      if (typeof solAddress === "string") {
-        const cleaned = solAddress.trim();
-        if (isValidSolanaMint(cleaned)) {
-          idToMint.set(item.id, cleaned);
-          if (!mintToId.has(cleaned)) {
-            mintToId.set(cleaned, item.id);
+  if (cachedListValid && inMemoryCoinListCache) {
+    idToMint = inMemoryCoinListCache.idToMint;
+    mintToId = inMemoryCoinListCache.mintToId;
+  } else {
+    idToMint = new Map<string, string>();
+    mintToId = new Map<string, string>();
+    idToMint.set("solana", SOL_NATIVE_MINT);
+    mintToId.set(SOL_NATIVE_MINT, "solana");
+
+    if (Array.isArray(listPayload)) {
+      for (const item of listPayload) {
+        if (!isRecord(item)) continue;
+        if (!isValidCoingeckoId(item.id)) continue;
+        if (!isRecord(item.platforms)) continue;
+        const solAddress = item.platforms.solana;
+        if (typeof solAddress === "string") {
+          const cleaned = solAddress.trim();
+          if (isValidSolanaMint(cleaned)) {
+            idToMint.set(item.id, cleaned);
+            if (!mintToId.has(cleaned)) {
+              mintToId.set(cleaned, item.id);
+            }
           }
         }
+      }
+      if (useCache && listPayload.length > 0) {
+        inMemoryCoinListCache = {
+          fingerprint,
+          fetchedAt: now,
+          idToMint,
+          mintToId,
+        };
       }
     }
   }
@@ -400,7 +442,7 @@ async function fetchCoinGeckoUncached(
     }
   }
 
-  return { byMint, byId, mintToId, idToMint };
+  return { byMint, byId, mintToId, idToMint, attemptedIds: new Set() };
 }
 
 const CG_IDS_BATCH_SIZE = 250;
@@ -427,14 +469,24 @@ export async function enrichCoinGeckoMarketsByIds(
     mode === "pro" ? CG_PRO_MAX_EXTRA_BATCHES : CG_PUBLIC_MAX_EXTRA_BATCHES;
   const maxIds = maxBatches * CG_IDS_BATCH_SIZE;
 
+  if (!baseData.attemptedIds) {
+    baseData.attemptedIds = new Set<string>();
+  }
+  const attempted = baseData.attemptedIds;
   const missingIds: string[] = [];
   const seen = new Set<string>();
   for (const rawId of prioritizedIds) {
     const id = rawId.trim();
-    if (!isValidCoingeckoId(id) || seen.has(id) || baseData.byId.has(id)) {
+    if (
+      !isValidCoingeckoId(id) ||
+      seen.has(id) ||
+      baseData.byId.has(id) ||
+      attempted.has(id)
+    ) {
       continue;
     }
     seen.add(id);
+    attempted.add(id);
     missingIds.push(id);
     if (missingIds.length >= maxIds) break;
   }
@@ -515,7 +567,7 @@ export async function fetchCoinGeckoSource(
     }
   }
 
-  const promise = fetchCoinGeckoUncached(options)
+  const promise = fetchCoinGeckoUncached(options, fingerprint, useCache)
     .then((data) => {
       if (useCache && (data.byMint.size > 0 || data.byId.size > 0)) {
         inMemoryCoinGeckoCache = {

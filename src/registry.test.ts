@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import rawCuratedData from "../data/curated.json";
+import { createLiveTickToken } from "./auth.js";
 import {
   classifyJupiterTags,
   inferSecondaryLists,
@@ -29,7 +30,9 @@ import {
   resolveCoinGeckoEndpoint,
 } from "./sources/coingecko.js";
 import {
+  clearJupiterVerifiedCache,
   fetchJupiterChartSeries,
+  fetchJupiterLivePrices,
   fetchJupiterSparkline,
   fetchJupiterSparklinesByMints,
   fetchJupiterTokensByMints,
@@ -57,6 +60,7 @@ import {
   sliceSparkline24h,
 } from "./ui-shared.js";
 import {
+  clearTokensXyzCache,
   fetchTokensXyzSource,
   mapTokensXyzListSlug,
 } from "./sources/tokens-xyz.js";
@@ -1608,7 +1612,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
 
     expect(csp1).not.toContain("unsafe-inline");
     expect(csp1).not.toContain("unsafe-eval");
-    expect(csp1).toContain("connect-src 'none'");
+    expect(csp1).toContain("connect-src 'self'");
     expect(csp1).toContain(`style-src 'nonce-${nonce1}'`);
 
     const html = await res1.text();
@@ -1766,7 +1770,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(nonce1).toBeTruthy();
     expect(nonce1).not.toBe(nonce2);
     expect(csp1).not.toContain("unsafe-inline");
-    expect(csp1).toContain("connect-src 'none'");
+    expect(csp1).toContain("connect-src 'self'");
 
     const html = await res1.text();
     const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
@@ -5320,5 +5324,245 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     });
     expect(withLiq).toContain("excludes idle wallet &amp; exchange supply");
     expect(withLiq).not.toContain("Tracked DEX Liquidity");
+  });
+
+  it("caches paid API calls (Jupiter search hits/misses 10m, tokens.xyz 15m, CoinGecko /coins/list 6h & attemptedIds)", async () => {
+    clearAllRegistryCaches();
+    clearTokensXyzCache();
+    clearJupiterVerifiedCache();
+    const origFetch = globalThis.fetch;
+
+    try {
+      // 1) Jupiter /search hit + negative caching (10m)
+      let jupSearchCalls = 0;
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+        const u = String(input);
+        if (u.includes("/tokens/v2/search")) {
+          jupSearchCalls += 1;
+          return new Response(
+            JSON.stringify([
+              {
+                id: SOL_MINT,
+                symbol: "SOL",
+                name: "Solana",
+                decimals: 9,
+                usdPrice: 100,
+                tags: ["verified"],
+              },
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response("[]", { status: 200 });
+      });
+
+      const r1 = await fetchJupiterTokensByMints([SOL_MINT, USDC_MINT], {
+        apiKey: "jup-test-key",
+        nowMs: 1_800_000_000_000,
+      });
+      expect(r1.has(SOL_MINT)).toBe(true);
+      expect(r1.has(USDC_MINT)).toBe(false);
+      expect(jupSearchCalls).toBe(1);
+
+      // Second call within 10m hits both positive cache (SOL) and negative cache (USDC)
+      const r2 = await fetchJupiterTokensByMints([SOL_MINT, USDC_MINT], {
+        apiKey: "jup-test-key",
+        nowMs: 1_800_000_300_000,
+      });
+      expect(r2.has(SOL_MINT)).toBe(true);
+      expect(r2.has(USDC_MINT)).toBe(false);
+      expect(jupSearchCalls).toBe(1);
+
+      // 2) tokens.xyz 15m cache
+      let txyzCalls = 0;
+      vi.stubGlobal("fetch", async () => {
+        txyzCalls += 1;
+        return new Response(
+          JSON.stringify({
+            tokens: [
+              {
+                mint: SOL_MINT,
+                symbol: "SOL",
+                name: "Solana",
+                decimals: 9,
+                lists: ["majors"],
+                priceUsd: 100,
+              },
+            ],
+            hasMore: false,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      });
+      const tx1 = await fetchTokensXyzSource({
+        apiKey: "txyz-test-key",
+        nowMs: 1_800_000_000_000,
+      });
+      expect(tx1.size).toBe(1);
+      expect(txyzCalls).toBe(1);
+      const tx2 = await fetchTokensXyzSource({
+        apiKey: "txyz-test-key",
+        nowMs: 1_800_000_300_000,
+      });
+      expect(tx2.size).toBe(1);
+      expect(txyzCalls).toBe(1);
+
+      // 3) CoinGecko 6h /coins/list cache + stage-2 attemptedIds negative cache
+      let cgListCalls = 0;
+      let cgStage2Calls = 0;
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+        const u = String(input);
+        if (u.includes("/coins/list")) {
+          cgListCalls += 1;
+          return new Response(
+            JSON.stringify([{ id: "solana", platforms: { solana: SOL_MINT } }]),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (u.includes("&ids=")) {
+          cgStage2Calls += 1;
+          return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (u.includes("/coins/markets")) {
+          return new Response(
+            JSON.stringify([{ id: "solana", symbol: "sol", name: "Solana", current_price: 100 }]),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response("[]", { status: 200 });
+      });
+      const cg1 = await fetchCoinGeckoSource({ nowMs: 1_800_000_000_000 });
+      expect(cgListCalls).toBe(1);
+      // 6 minutes later (> 5m markets TTL, < 6h coins/list TTL)
+      await fetchCoinGeckoSource({ nowMs: 1_800_000_360_000 });
+      expect(cgListCalls).toBe(1);
+
+      const { enrichCoinGeckoMarketsByIds } = await import("./sources/coingecko.js");
+      await enrichCoinGeckoMarketsByIds(cg1, ["missing-coin-id"], {
+        nowMs: 1_800_000_000_000,
+        fetchImpl: globalThis.fetch,
+      });
+      expect(cgStage2Calls).toBe(1);
+      await enrichCoinGeckoMarketsByIds(cg1, ["missing-coin-id"], {
+        nowMs: 1_800_000_060_000,
+        fetchImpl: globalThis.fetch,
+      });
+      expect(cgStage2Calls).toBe(1);
+
+      // 4) Jupiter Price v3 batch helper
+      let priceCalls = 0;
+      const ticks = await fetchJupiterLivePrices([SOL_MINT, USDC_MINT], {
+        fetchImpl: async (input) => {
+          priceCalls += 1;
+          expect(String(input)).toContain("lite-api.jup.ag/price/v3");
+          return new Response(
+            JSON.stringify({
+              [SOL_MINT]: { usdPrice: 123.45, priceChange24h: 2.5 },
+              [USDC_MINT]: { usdPrice: 0.9998, priceChange24h: 0.01 },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        },
+      });
+      expect(priceCalls).toBe(1);
+      expect(ticks.get(SOL_MINT)).toEqual({ priceUsd: 123.45, change24hPct: 2.5 });
+      expect(ticks.get(USDC_MINT)).toEqual({ priceUsd: 0.9998, change24hPct: 0.01 });
+    } finally {
+      vi.stubGlobal("fetch", origFetch);
+      clearAllRegistryCaches();
+    }
+  });
+
+  it("enforces same-origin HMAC gating on GET /_live/ticks, deduplicates DATA SOURCE filters, and updates /methodology", async () => {
+    const env = makeEnv();
+    const nowMs = 1_800_000_000_000;
+    const validToken = await createLiveTickToken(env.PENNYSIA_TOKENS_API_KEY, nowMs);
+    const mockFetch: typeof fetch = async (input) => {
+      if (String(input).includes("/price/v3")) {
+        return new Response(
+          JSON.stringify({
+            [SOL_MINT]: { usdPrice: 142.5, priceChange24h: 3.21 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("[]", { status: 200 });
+    };
+
+    // Unauth / missing token -> opaque 404
+    const noTokenRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/_live/ticks", {
+        headers: { origin: "https://tokens.pennysia.com", "sec-fetch-site": "same-origin" },
+      }),
+      env,
+      { fetchImpl: mockFetch, nowMs },
+    );
+    expect(noTokenRes.status).toBe(404);
+    expect(noTokenRes.headers.get("access-control-allow-origin")).toBeNull();
+
+    // Cross-site request -> opaque 404 even with valid token
+    const crossSiteRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/_live/ticks", {
+        headers: {
+          origin: "https://evil.example.com",
+          "sec-fetch-site": "cross-site",
+          "x-pennysia-tick-token": validToken,
+        },
+      }),
+      env,
+      { fetchImpl: mockFetch, nowMs },
+    );
+    expect(crossSiteRes.status).toBe(404);
+
+    // Valid same-origin request -> 200 compact ticks, zero CORS headers
+    const okRes = await handleRequest(
+      new Request(`https://tokens.pennysia.com/_live/ticks?mint=${SOL_MINT}`, {
+        headers: {
+          referer: "https://tokens.pennysia.com/",
+          "sec-fetch-site": "same-origin",
+          "x-pennysia-tick-token": validToken,
+        },
+      }),
+      env,
+      { fetchImpl: mockFetch, nowMs },
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get("access-control-allow-origin")).toBeNull();
+    const tickBody = (await okRes.json()) as { ticks: Record<string, [number, number | null]> };
+    expect(tickBody.ticks[SOL_MINT]).toEqual([142.5, 3.21]);
+
+    // Homepage DATA SOURCE sidebar deduplicated (CoinGecko in, issuer-native Sanctum/Sunrise/Backpack out)
+    const homeRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/"),
+      env,
+      { fetchImpl: mockFetch, nowMs },
+    );
+    expect(homeRes.status).toBe(200);
+    const homeHtml = await homeRes.text();
+    expect(homeHtml).toContain('data-source="coingecko"');
+    expect(homeHtml).not.toContain('data-source="sanctum"');
+    expect(homeHtml).not.toContain('data-source="sunrise"');
+    expect(homeHtml).not.toContain('data-source="backpack"');
+    expect(homeHtml).toContain("pollDirectoryTicks");
+
+    // /methodology updated with 15s live price ticks, caching details, and strict CSP
+    const methRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/methodology"),
+      env,
+      { fetchImpl: mockFetch, nowMs },
+    );
+    expect(methRes.status).toBe(200);
+    const methCsp = methRes.headers.get("content-security-policy") ?? "";
+    expect(methCsp).toContain("connect-src 'none'");
+    const methHtml = await methRes.text();
+    expect(methHtml).toContain("Every 15 seconds");
+    expect(methHtml).toContain("Live Price Ticks");
+    expect(methHtml).toContain("/_live/ticks");
+    expect(methHtml).toContain("href=\"/?issuer=sanctum\"");
+    expect(methHtml).toContain("href=\"/?issuer=sunrise\"");
+    expect(methHtml).toContain("href=\"/?issuer=backpack-securities\"");
+    expect(methHtml).toContain("href=\"/?source=coingecko\"");
+    expect(methHtml).not.toContain("innerHTML");
+    expect(methHtml).not.toMatch(/\.style\./);
   });
 });
