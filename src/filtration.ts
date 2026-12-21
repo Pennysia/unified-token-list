@@ -2,6 +2,7 @@ import type {
   CuratedSeedToken,
   PipelineStats,
   TokenAdvisory,
+  TokenRiskFlag,
   TokenTrustTier,
 } from "./types.js";
 
@@ -132,6 +133,149 @@ export function computeTrustTier(input: {
     return "multi-source";
   }
   return "active-verified";
+}
+
+export interface RiskFlagEvaluationInput {
+  advisory: TokenAdvisory;
+  mintAuthorityRevoked: boolean | null;
+  freezeAuthorityRevoked: boolean | null;
+  organicScore: number | null;
+  topHoldersPct: number | null;
+  devBalancePct: number | null;
+  liquidityUsd: number | null;
+  sellVolume24hUsd: number | null;
+  numSells24h: number | null;
+  priceDivergencePct: number | null;
+  rpcVerified: boolean | null;
+  metadataMutable: boolean | null;
+  graduatedPool: string | null;
+  admissionSourceCount: number;
+  isCoreCurated: boolean;
+}
+
+/**
+ * Computes transparent, deterministic parameter & risk flags for UI display.
+ * Surfaces both positive verification passes and concrete risk warnings without
+ * ever guessing missing data.
+ */
+export function computeTokenRiskFlags(
+  input: RiskFlagEvaluationInput,
+): TokenRiskFlag[] {
+  const flags: TokenRiskFlag[] = [];
+
+  if (input.advisory === "flagged") {
+    flags.push({
+      code: "advisory_flagged",
+      label: "Advisory Caution",
+      severity: "critical",
+    });
+  }
+  if (input.rpcVerified === true) {
+    flags.push({
+      code: "rpc_verified",
+      label: "RPC Verified",
+      severity: "pass",
+    });
+  }
+  if (input.graduatedPool) {
+    flags.push({
+      code: "graduated_dex_pool",
+      label: "Graduated DEX Pool",
+      severity: "pass",
+    });
+  }
+  if (
+    input.mintAuthorityRevoked === true &&
+    input.freezeAuthorityRevoked === true
+  ) {
+    flags.push({
+      code: "authorities_revoked",
+      label: "Authorities Revoked",
+      severity: "pass",
+    });
+  } else {
+    if (input.mintAuthorityRevoked === false) {
+      flags.push({
+        code: "mint_authority_active",
+        label: "Mint Authority Active",
+        severity: "warn",
+      });
+    }
+    if (input.freezeAuthorityRevoked === false) {
+      flags.push({
+        code: "freeze_authority_active",
+        label: "Freeze Authority Active",
+        severity: "warn",
+      });
+    }
+  }
+  if (
+    input.numSells24h !== null &&
+    input.numSells24h >= 10 &&
+    input.sellVolume24hUsd !== null &&
+    input.sellVolume24hUsd > 0
+  ) {
+    flags.push({
+      code: "two_sided_sellable",
+      label: "Sellability Verified",
+      severity: "pass",
+    });
+  }
+  if (input.admissionSourceCount >= 2) {
+    flags.push({
+      code: "multi_source_corroborated",
+      label: `${input.admissionSourceCount}-Source Corroborated`,
+      severity: "pass",
+    });
+  }
+  if (input.priceDivergencePct !== null && input.priceDivergencePct > 15) {
+    flags.push({
+      code: "price_divergence",
+      label: `Feed Divergence (${input.priceDivergencePct.toFixed(1)}%)`,
+      severity: "warn",
+    });
+  }
+  if (input.topHoldersPct !== null && input.topHoldersPct > 30) {
+    flags.push({
+      code: "high_top10_concentration",
+      label: `Top-10 Hold ${input.topHoldersPct.toFixed(1)}%`,
+      severity: input.topHoldersPct > 50 ? "critical" : "warn",
+    });
+  }
+  if (input.devBalancePct !== null && input.devBalancePct > 2) {
+    flags.push({
+      code: "high_dev_balance",
+      label: `Dev Holds ${input.devBalancePct.toFixed(1)}%`,
+      severity: input.devBalancePct > 5 ? "critical" : "warn",
+    });
+  }
+  if (input.organicScore !== null && input.organicScore < 50) {
+    flags.push({
+      code: "low_organic_score",
+      label: `Low Organic (${Math.round(input.organicScore)})`,
+      severity: "warn",
+    });
+  }
+  if (
+    !input.isCoreCurated &&
+    input.liquidityUsd !== null &&
+    input.liquidityUsd < 10_000
+  ) {
+    flags.push({
+      code: "low_liquidity",
+      label: "Thin Liquidity (<$10K)",
+      severity: "warn",
+    });
+  }
+  if (input.metadataMutable === true) {
+    flags.push({
+      code: "metadata_mutable",
+      label: "Mutable Metadata",
+      severity: "warn",
+    });
+  }
+
+  return flags;
 }
 
 export function createEmptyPipelineStats(): PipelineStats {

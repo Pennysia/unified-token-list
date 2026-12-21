@@ -8,6 +8,7 @@ import {
 import {
   buildProtectedSymbolMap,
   computePriceDivergencePct,
+  computeTokenRiskFlags,
   computeTrustTier,
   createEmptyPipelineStats,
   isSymbolImpersonation,
@@ -583,7 +584,8 @@ export function buildRegistrySnapshot(
 
     // Status precedence:
     //   KV Override > Pennysia seed > (advisory flagged -> listed) >
-    //   tokens.xyz / Jupiter / Sanctum / Raydium (verified) > Launchpad-graduated (listed)
+    //   tokens.xyz / Jupiter / Sanctum / Raydium / 12-point RPC-verified Launchpads (verified) >
+    //   Orca Whitelisted (verified only if passes strict safety + liquidity gates below, else listed)
     let status: TokenStatus;
     if (override) {
       status = override.status;
@@ -591,7 +593,7 @@ export function buildRegistrySnapshot(
       status = seedItem.status;
     } else if (advisory === "flagged") {
       status = "listed";
-    } else if (txyz || jup || sanc || ray) {
+    } else if (txyz || jup || sanc || ray || lp) {
       status = "verified";
     } else {
       status = "listed";
@@ -721,14 +723,22 @@ export function buildRegistrySnapshot(
         ? override.notes
         : (seedItem?.notes ?? null);
 
-    const risk: TokenRisk = {
-      mintAuthorityRevoked:
-        jup?.mintAuthorityRevoked ?? lp?.mintAuthorityDisabled ?? null,
-      freezeAuthorityRevoked:
-        jup?.freezeAuthorityRevoked ?? lp?.freezeAuthorityDisabled ?? null,
-      organicScore: jup?.organicScore ?? lp?.organicScore ?? null,
-      topHoldersPct: jup?.topHoldersPct ?? lp?.topHoldersPct ?? null,
-    };
+    const mintAuthorityRevoked =
+      jup?.mintAuthorityRevoked ?? lp?.mintAuthorityDisabled ?? null;
+    const freezeAuthorityRevoked =
+      jup?.freezeAuthorityRevoked ?? lp?.freezeAuthorityDisabled ?? null;
+    const organicScore = jup?.organicScore ?? lp?.organicScore ?? null;
+    const topHoldersPct = jup?.topHoldersPct ?? lp?.topHoldersPct ?? null;
+    const devBalancePct = lp?.devBalancePct ?? jup?.devBalancePct ?? null;
+    const organicVolume24hUsd =
+      lp?.organicVolume24hUsd ?? jup?.organicVolume24hUsd ?? null;
+    const sellVolume24hUsd =
+      lp?.sellVolume24hUsd ?? jup?.sellVolume24hUsd ?? null;
+    const numSells24h = lp?.numSells24h ?? jup?.numSells24h ?? null;
+    const rpcVerified = lp?.rpcVerified ?? (isCoreCurated ? true : null);
+    const metadataMutable = lp?.metadataMutable ?? null;
+    const graduatedPool = lp?.graduatedPool ?? jup?.graduatedPool ?? null;
+    const createdAtMs = lp?.createdAtMs ?? null;
 
     // Stage 4: Anti-Spoofing & Wash-Trading Metric Sanity Checks
     const isStockLike = lists.includes("stocks");
@@ -829,6 +839,11 @@ export function buildRegistrySnapshot(
 
     // Stage 4b: Active Curated Quality Gate (production data hygiene)
     if (!isCoreCurated) {
+      // Always exclude legacy insolvent Sollet wrapped shells (soETH, soBTC, etc.)
+      if (/^so[A-Z]{2,5}$/.test(symbol) || /\(Sollet\)/i.test(name)) {
+        pipeline.deprecatedExcluded += 1;
+        continue;
+      }
       if (market.priceUsd === null) {
         pipeline.dustOrUnpricedPruned += 1;
         continue;
@@ -857,7 +872,55 @@ export function buildRegistrySnapshot(
           continue;
         }
       }
+      // Orca-only whitelisted tokens earn verified status only when backed by real
+      // liquidity/volume plus CoinGecko corroboration or revoked authorities & >=100 holders.
+      if (status === "listed" && advisory === "none" && orc) {
+        const hasDeepActivity =
+          (market.liquidityUsd ?? 0) >= 10_000 ||
+          (market.volume24hUsd ?? 0) >= 5_000;
+        const safeAuthorities =
+          mintAuthorityRevoked === true &&
+          freezeAuthorityRevoked === true &&
+          (market.holders ?? 0) >= 100;
+        if (logoUrl !== null && hasDeepActivity && (Boolean(cg) || safeAuthorities)) {
+          status = "verified";
+        }
+      }
     }
+
+    const riskFlags = computeTokenRiskFlags({
+      advisory,
+      mintAuthorityRevoked,
+      freezeAuthorityRevoked,
+      organicScore,
+      topHoldersPct,
+      devBalancePct,
+      liquidityUsd: market.liquidityUsd,
+      sellVolume24hUsd,
+      numSells24h,
+      priceDivergencePct,
+      rpcVerified,
+      metadataMutable,
+      graduatedPool,
+      admissionSourceCount,
+      isCoreCurated,
+    });
+
+    const risk: TokenRisk = {
+      mintAuthorityRevoked,
+      freezeAuthorityRevoked,
+      organicScore,
+      topHoldersPct,
+      devBalancePct,
+      organicVolume24hUsd,
+      sellVolume24hUsd,
+      numSells24h,
+      rpcVerified,
+      metadataMutable,
+      graduatedPool,
+      createdAtMs,
+      flags: riskFlags,
+    };
 
     const twitter = jup?.twitter ?? lp?.twitter ?? null;
     const telegram = jup?.telegram ?? lp?.telegram ?? null;
@@ -890,7 +953,7 @@ export function buildRegistrySnapshot(
       market,
       socials,
       trustTier,
-      launchpad: lp?.launchpad ?? null,
+      launchpad: lp?.launchpad ?? jup?.launchpad ?? null,
       priceDivergencePct,
     });
   }
@@ -1046,7 +1109,19 @@ export function toPrivateApiSnapshot(
         traders24h: _u24,
         ...compactMarket
       } = token.market;
-      const { topHoldersPct: _th, ...compactRisk } = token.risk;
+      const {
+        topHoldersPct: _th,
+        devBalancePct: _db,
+        organicVolume24hUsd: _ov,
+        sellVolume24hUsd: _sv,
+        numSells24h: _ns,
+        rpcVerified: _rv,
+        metadataMutable: _mm,
+        graduatedPool: _gp,
+        createdAtMs: _ca,
+        flags: _fl,
+        ...compactRisk
+      } = token.risk;
       const {
         socials: _soc,
         trustTier: _tt,
@@ -1190,13 +1265,31 @@ async function buildLiveRegistrySnapshot(
   // B) CoinGecko ID batch enrichment for curated/tokens.xyz/active Jupiter tokens outside
   //    `category=solana-ecosystem` (fills live market stats & 84-pt 7D sparklines).
   const missingCuratedForJup: string[] = [];
-  if (jupiter.size > 0) {
-    for (const s of CURATED_SEED_CACHE) {
-      if (!jupiter.has(s.mint)) missingCuratedForJup.push(s.mint);
+  const queuedJupSet = new Set<string>();
+  const pushJupEnrich = (mint: string) => {
+    if (!jupiter.has(mint) && !queuedJupSet.has(mint)) {
+      queuedJupSet.add(mint);
+      missingCuratedForJup.push(mint);
     }
+  };
+  if (jupiter.size > 0) {
+    for (const s of CURATED_SEED_CACHE) pushJupEnrich(s.mint);
     for (const ov of overrides) {
-      if (ov.status !== "blocked" && !jupiter.has(ov.mint)) {
-        missingCuratedForJup.push(ov.mint);
+      if (ov.status !== "blocked") pushJupEnrich(ov.mint);
+    }
+    // Also enrich unindexed Sanctum LSTs, Raydium Official, and CoinGecko-backed Orca mints
+    for (const m of sanctum.keys()) {
+      if (missingCuratedForJup.length >= 250) break;
+      pushJupEnrich(m);
+    }
+    for (const m of raydium.mints.keys()) {
+      if (missingCuratedForJup.length >= 300) break;
+      pushJupEnrich(m);
+    }
+    for (const [m, orcRec] of orca) {
+      if (missingCuratedForJup.length >= 350) break;
+      if (orcRec.coingeckoId || coingecko.byMint.has(m)) {
+        pushJupEnrich(m);
       }
     }
   }
@@ -1277,14 +1370,27 @@ async function buildLiveRegistrySnapshot(
     coingecko,
     nowMs,
   });
-  const missingSparkMints = preliminary.tokens
+  const launchpadMissingSpark = preliminary.tokens
     .filter(
       (t) =>
+        t.trustTier === "launchpad-graduated" &&
         (!t.market.sparkline7d || t.market.sparkline7d.length < 2) &&
         t.market.priceUsd !== null,
     )
-    .slice(0, 48)
     .map((t) => t.mint);
+  const lpSparkSet = new Set(launchpadMissingSpark);
+  const generalMissingSpark = preliminary.tokens
+    .filter(
+      (t) =>
+        !lpSparkSet.has(t.mint) &&
+        (!t.market.sparkline7d || t.market.sparkline7d.length < 2) &&
+        t.market.priceUsd !== null,
+    )
+    .map((t) => t.mint);
+  const missingSparkMints = [
+    ...launchpadMissingSpark,
+    ...generalMissingSpark,
+  ].slice(0, 56);
 
   if (missingSparkMints.length === 0) {
     return preliminary;
@@ -1295,7 +1401,7 @@ async function buildLiveRegistrySnapshot(
     {
       fetchImpl: options.fetchImpl,
       nowMs,
-      maxMints: 48,
+      maxMints: 56,
       concurrency: 6,
       bypassCache: options.bypassCache,
     },

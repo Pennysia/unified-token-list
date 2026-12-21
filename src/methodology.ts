@@ -788,14 +788,15 @@ ${renderHtmlTagOpen(options.initialTheme)}
     <section class="m-section" aria-label="Solana launchpad anti-rug and anti-honeypot framework">
       <div class="m-section-head">
         <h2 class="m-h2">Solana Launchpad Safety &amp; Anti-Honeypot Gates</h2>
-        <span class="m-sub">Strict program allowlist + 10 mandatory fail-closed checks</span>
+        <span class="m-sub">Multi-feed daily discovery + strict program allowlist + 12 mandatory fail-closed checks</span>
       </div>
       <div class="m-lp-box">
         <p class="m-stage-body">
-          Permissionless launchpads generate thousands of tokens daily, including rug pulls and
-          malicious Token-2022 honeypots. Pennysia only accepts graduated tokens from
-          <strong>${TRUSTED_SOLANA_LAUNCHPADS.length} audited, well-known Solana launchpads</strong>
-          and rejects every candidate that fails any of the 10 mandatory gates below:
+          Permissionless launchpads generate thousands of tokens daily, including rug pulls,
+          buy-only honeypots, and malicious Token-2022 extensions. Pennysia continuously scans
+          4 live Jupiter discovery feeds plus GeckoTerminal Solana trending &amp; top-volume pools,
+          restricts admission to <strong>${TRUSTED_SOLANA_LAUNCHPADS.length} audited Solana launchpads</strong>,
+          and rejects every candidate that fails any of the 12 mandatory gates below:
         </p>
         <div class="m-lp-chips">
           ${launchpadBadgesHtml}
@@ -805,12 +806,14 @@ ${renderHtmlTagOpen(options.initialTheme)}
           <li><strong>Graduated DEX pool required:</strong> Never admits ungraduated bonding-curve tokens.</li>
           <li><strong>Minimum survival age (&ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minAgeHours}h):</strong> Eliminates instant pump-and-dump launches.</li>
           <li><strong>Authorities revoked:</strong> Both <code>mintAuthority</code> and <code>freezeAuthority</code> must be permanently revoked.</li>
-          <li><strong>Mandatory Token-2022 RPC audit:</strong> Blocks <code>PermanentDelegate</code>, active <code>TransferHook</code> or hook authority, mutable or non-zero <code>TransferFeeConfig</code>, <code>Pausable</code>, <code>NonTransferable</code>, and <code>MintCloseAuthority</code>. Fails closed if RPC is unreachable.</li>
+          <li><strong>Universal Solana Mainnet RPC audit (SPL + Token-2022):</strong> Verifies initialized state, revoked authorities, and blocks <code>PermanentDelegate</code>, active <code>TransferHook</code> or hook authority, mutable or non-zero <code>TransferFeeConfig</code>, <code>Pausable</code>, <code>NonTransferable</code>, and <code>MintCloseAuthority</code>. Fails closed if RPC is unreachable.</li>
           <li><strong>Liquidity floor (&ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd)}):</strong> Ensures real tradeable DEX depth.</li>
           <li><strong>Holder floor (&ge; ${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.minHolders)}):</strong> Blocks single-cluster wallets and micro-cap shells.</li>
           <li><strong>Organic score (&ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore}) &amp; real organic 24h volume (&ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd)}):</strong> Filters out bot wash-trading.</li>
+          <li><strong>Two-sided honeypot sellability (&ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minSells24h} sells &amp; &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minTraders24h} active traders/24h):</strong> Proves users can actively sell on-chain and blocks buy-only honeypots.</li>
           <li><strong>Concentration caps:</strong> Top-10 holders must be &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct}% and creator wallet &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxDevBalancePct}% of supply.</li>
-          <li><strong>Symbol impersonation &amp; tiering:</strong> Cannot reuse a protected blue-chip ticker and enters as <code>listed</code> (<code>Launchpad Graduated</code>), never silently promoted to Core Curated.</li>
+          <li><strong>Serial rugger / spam-deployer guard:</strong> Rejects deployers with &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMints} mints and &lt; 5% graduation ratio.</li>
+          <li><strong>Symbol impersonation &amp; transparent risk flags:</strong> Cannot reuse a protected blue-chip ticker; passing assets publish as <code>Launchpad Graduated</code> with full live parameter flags surfaced on their token page.</li>
         </ul>
         <div class="m-lp-live-note">${escapeHtml(lpRejectionNote)}</div>
       </div>

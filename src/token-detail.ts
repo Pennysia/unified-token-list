@@ -672,6 +672,35 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         }
       : { icon: "neutral" as const, value: "—", cls: "sec-val-muted" };
 
+  const devBalancePct = token.risk.devBalancePct ?? null;
+  const devRowHtml =
+    devBalancePct !== null && Number.isFinite(devBalancePct)
+      ? `<div class="sec-row">
+          <span class="sec-row-left">${buildSecurityIcon(devBalancePct <= 5 ? "ok" : "warn")}<span>Creator / Dev Holding</span></span>
+          <span class="${devBalancePct <= 5 ? "sec-val-ok" : "sec-val-warn"} tnum">${escapeHtml(`${devBalancePct.toFixed(2)}%`)}</span>
+        </div>`
+      : "";
+
+  const launchpadRowHtml = token.launchpad
+    ? `<div class="sec-row">
+        <span class="sec-row-left">${buildSecurityIcon("ok")}<span>Launchpad Origin</span></span>
+        <span class="sec-val-ink">${escapeHtml(token.launchpad)}</span>
+      </div>`
+    : "";
+
+  const riskFlags = token.risk.flags ?? [];
+  const riskFlagsHtml =
+    riskFlags.length > 0
+      ? `<div class="risk-flags-wrap" aria-label="Automated verification and risk flags">
+          ${riskFlags
+            .map(
+              (f) =>
+                `<span class="risk-flag-chip sev-${escapeHtml(f.severity)}">${escapeHtml(f.label)}</span>`,
+            )
+            .join("")}
+        </div>`
+      : "";
+
   // Security Right Card: Semi-Circular Arc Gauge + 4-Source Attestation Checklist
   const gauge = buildSemiCircleGaugeSvg(token.risk.organicScore);
   const attestations = [
@@ -1514,6 +1543,45 @@ ${SHARED_THEME_CSS}
       padding: 18px 20px;
     }
 
+    .risk-flags-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-bottom: 12px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .risk-flag-chip {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: -0.005em;
+      white-space: nowrap;
+    }
+
+    .risk-flag-chip.sev-pass {
+      background: var(--pos-bg);
+      color: var(--pos);
+      border: 1px solid var(--pos-badge);
+    }
+
+    .risk-flag-chip.sev-warn {
+      background: var(--warn-bg);
+      color: var(--warn);
+      border: 1px solid color-mix(in srgb, var(--warn) 32%, transparent);
+    }
+
+    .risk-flag-chip.sev-critical {
+      background: var(--neg-bg);
+      color: var(--neg);
+      border: 1px solid color-mix(in srgb, var(--neg) 35%, transparent);
+    }
+
     .peg-box {
       padding-bottom: 14px;
       margin-bottom: 12px;
@@ -2178,6 +2246,7 @@ ${SHARED_THEME_CSS}
           <div class="security-grid">
             <div class="sec-card">
               ${pegSectionHtml}
+              ${riskFlagsHtml}
               <div class="sec-list">
                 <div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(mintAuthRow.icon)}<span>Mint Authority</span></span>
@@ -2191,6 +2260,8 @@ ${SHARED_THEME_CSS}
                   <span class="sec-row-left">${buildSecurityIcon(distRow.icon)}<span>Distribution</span></span>
                   <span class="${distRow.cls} tnum">${escapeHtml(distRow.value)}</span>
                 </div>
+                ${devRowHtml}
+                ${launchpadRowHtml}
                 <div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(advisoryRow.icon)}<span>Operator Advisory</span></span>
                   <span class="${advisoryRow.cls}">${advisoryRow.value}</span>

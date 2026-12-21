@@ -6,6 +6,9 @@ import {
   sanitizeJupiterMarketMetrics,
 } from "./classifier.js";
 import {
+  computeTokenRiskFlags,
+} from "./filtration.js";
+import {
   buildRegistrySnapshot,
   clearAllRegistryCaches,
   getCuratedSeed,
@@ -483,9 +486,9 @@ afterEach(() => {
 });
 
 describe("data/curated.json & data/blocked.json integrity", () => {
-  it("contains 122 unique, strictly valid canonical Solana mainnet mints and 7 permanent safety-blocked mints", () => {
+  it("contains 161 unique, strictly valid canonical Solana mainnet mints and 8 permanent safety-blocked mints", () => {
     expect(Array.isArray(rawCuratedData)).toBe(true);
-    expect(rawCuratedData.length).toBe(122);
+    expect(rawCuratedData.length).toBe(161);
 
     const seenMints = new Set<string>();
     for (let i = 0; i < rawCuratedData.length; i += 1) {
@@ -503,7 +506,7 @@ describe("data/curated.json & data/blocked.json integrity", () => {
       }
     }
 
-    expect(getCuratedSeed().length).toBe(122);
+    expect(getCuratedSeed().length).toBe(161);
     const staticBlocked = getStaticBlockedMints();
     expect(staticBlocked.length).toBe(7);
     // Insolvent Sollet bridge mints must never appear in curated.json
@@ -897,9 +900,9 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       "jupiter",
       "coingecko",
     ]);
-    // 122 curated + NVDAx + FLAG + JUP22 + wOBSCURE = 126 (CG_ONLY_MINT excluded!)
-    expect(body.totalCount).toBe(126);
-    expect(body.tokens).toHaveLength(126);
+    // 161 curated + NVDAx + FLAG + JUP22 + wOBSCURE = 165 (CG_ONLY_MINT excluded!)
+    expect(body.totalCount).toBe(165);
+    expect(body.tokens).toHaveLength(165);
     expect(body.blockedMints).toEqual(
       getStaticBlockedMints()
         .map((b) => b.mint)
@@ -917,7 +920,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const obscureIdx = body.tokens.findIndex(
       (t) => t.mint === WRAPPED_RANK1_MINT,
     );
-    expect(obscureIdx).toBeGreaterThanOrEqual(122);
+    expect(obscureIdx).toBeGreaterThanOrEqual(161);
 
     // Exact token shape check on SOL (merged across all 4 sources)
     const sol = body.tokens.find((t) => t.mint === SOL_MINT);
@@ -1012,8 +1015,8 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const worker = new PennysiaTokensWorker(createFakeExecutionContext(), env);
 
     const rpcPayload = await worker.getPrivateRegistry();
-    expect(rpcPayload.totalCount).toBe(122);
-    expect(rpcPayload.verifiedCount).toBe(122);
+    expect(rpcPayload.totalCount).toBe(161);
+    expect(rpcPayload.verifiedCount).toBe(161);
     expect(rpcPayload.verifiedMints).toContain(SOL_MINT);
     expect(rpcPayload.blockedMints).toEqual(
       getStaticBlockedMints()
@@ -1045,7 +1048,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       getPrivateRegistry(env, { nowMs: 1_800_000_000_000 }),
     ]);
 
-    expect(a.totalCount).toBe(126);
+    expect(a.totalCount).toBe(165);
     expect(b).toBe(a);
     expect(c).toBe(a);
     const callsAfterFirst = fetchCount;
@@ -1080,10 +1083,10 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual({
       ok: true,
-      count: 122,
-      totalCount: 122,
+      count: 161,
+      totalCount: 161,
       pricedCount: 0,
-      categorizedCount: 122,
+      categorizedCount: 161,
       cacheState: "fresh",
       sourcesActive: ["pennysia"],
     });
@@ -1626,7 +1629,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Perps");
     expect(html).toContain("AI &amp; DePIN");
     expect(html).not.toContain("Verified only");
-    expect(html).toContain("125 tokens");
+    expect(html).toContain("164 tokens");
     expect(html).toContain("4 sources");
     expect(html).toContain('data-sort="rank"');
     expect(html).toContain('property="og:title"');
@@ -2158,6 +2161,47 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
         nowMs,
       ).reasons,
     ).toContain("high_dev_balance");
+    // Buy-only honeypot (zero sells) REJECTED
+    expect(
+      evaluateLaunchpadCandidate(
+        { ...baseCandidate, sellVolume24hUsd: 0, numSells24h: 0 },
+        cleanT22,
+        nowMs,
+      ).reasons,
+    ).toContain("honeypot_no_sell_activity");
+    // Serial rugger / spam deployer REJECTED
+    expect(
+      evaluateLaunchpadCandidate(
+        { ...baseCandidate, devMints: 40, devMigrations: 1 },
+        cleanT22,
+        nowMs,
+      ).reasons,
+    ).toContain("serial_rug_deployer");
+
+    // Transparent risk & verification parameter flags
+    const flags = computeTokenRiskFlags({
+      advisory: "none",
+      mintAuthorityRevoked: true,
+      freezeAuthorityRevoked: true,
+      organicScore: 84,
+      topHoldersPct: 35,
+      devBalancePct: 0.1,
+      liquidityUsd: 90_000,
+      sellVolume24hUsd: 240_000,
+      numSells24h: 1200,
+      priceDivergencePct: null,
+      rpcVerified: true,
+      metadataMutable: false,
+      graduatedPool: "EpqFnqfWKbn2d3knHJAHSCi5do8t2pcYHXTHtjRXWGfw",
+      admissionSourceCount: 2,
+      isCoreCurated: false,
+    });
+    const flagCodes = flags.map((f) => f.code);
+    expect(flagCodes).toContain("rpc_verified");
+    expect(flagCodes).toContain("authorities_revoked");
+    expect(flagCodes).toContain("two_sided_sellable");
+    expect(flagCodes).toContain("graduated_dex_pool");
+    expect(flagCodes).toContain("high_top10_concentration");
   });
 
   it("blocks symbol impersonators & Raydium-blacklisted mints and renders GET /methodology with strict CSP", async () => {

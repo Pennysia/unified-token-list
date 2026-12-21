@@ -117,12 +117,27 @@ export interface CuratedSeedToken {
   updatedAt: number;
 }
 
+export interface TokenRiskFlag {
+  code: string;
+  label: string;
+  severity: "pass" | "warn" | "critical";
+}
+
 export interface TokenRisk {
   mintAuthorityRevoked: boolean | null;
   freezeAuthorityRevoked: boolean | null;
   organicScore: number | null;
-  /** UI-only: Top 10 holder concentration % from Jupiter audit (stripped from /private/v1/tokens). */
+  /** UI-only risk & verification telemetry (all stripped from /private/v1/tokens). */
   topHoldersPct?: number | null;
+  devBalancePct?: number | null;
+  organicVolume24hUsd?: number | null;
+  sellVolume24hUsd?: number | null;
+  numSells24h?: number | null;
+  rpcVerified?: boolean | null;
+  metadataMutable?: boolean | null;
+  graduatedPool?: string | null;
+  createdAtMs?: number | null;
+  flags?: readonly TokenRiskFlag[];
 }
 
 export interface TokenSocials {

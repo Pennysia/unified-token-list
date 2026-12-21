@@ -20,6 +20,10 @@ export const JUPITER_LITE_VERIFIED_URL =
   "https://lite-api.jup.ag/tokens/v2/tag?query=verified";
 export const JUPITER_PRO_VERIFIED_URL =
   "https://api.jup.ag/tokens/v2/tag?query=verified";
+export const JUPITER_LITE_LST_URL =
+  "https://lite-api.jup.ag/tokens/v2/tag?query=lst";
+export const JUPITER_PRO_LST_URL =
+  "https://api.jup.ag/tokens/v2/tag?query=lst";
 export const JUPITER_LITE_SEARCH_URL =
   "https://lite-api.jup.ag/tokens/v2/search";
 export const JUPITER_PRO_SEARCH_URL =
@@ -62,6 +66,12 @@ export interface JupiterTokenRecord {
   holders: number | null;
   organicScore: number | null;
   topHoldersPct?: number | null;
+  devBalancePct?: number | null;
+  organicVolume24hUsd?: number | null;
+  sellVolume24hUsd?: number | null;
+  numSells24h?: number | null;
+  launchpad?: string | null;
+  graduatedPool?: string | null;
   change1hPct?: number | null;
   change24hPct: number | null;
   volume1hUsd?: number | null;
@@ -136,6 +146,12 @@ function parseJupiterRecord(
     buyVol !== null || sellVol !== null ? (buyVol ?? 0) + (sellVol ?? 0) : null;
   const buys24h = nonNegativeIntOrNull(stats24h?.numBuys);
   const sells24h = nonNegativeIntOrNull(stats24h?.numSells);
+  const buyOrgVol24h = nonNegativeNumberOrNull(stats24h?.buyOrganicVolume);
+  const sellOrgVol24h = nonNegativeNumberOrNull(stats24h?.sellOrganicVolume);
+  const organicVolume24hUsd =
+    buyOrgVol24h !== null || sellOrgVol24h !== null
+      ? (buyOrgVol24h ?? 0) + (sellOrgVol24h ?? 0)
+      : null;
   const trades24h =
     buys24h !== null || sells24h !== null
       ? (buys24h ?? 0) + (sells24h ?? 0)
@@ -173,6 +189,9 @@ function parseJupiterRecord(
         ? false
         : null;
   const topHoldersPct = nonNegativeNumberOrNull(audit?.topHoldersPercentage);
+  const devBalancePct = nonNegativeNumberOrNull(audit?.devBalancePercentage);
+  const launchpad = trimmedStringOrNull(item.launchpad, 64)?.toLowerCase() ?? null;
+  const graduatedPool = trimmedStringOrNull(item.graduatedPool, 64);
 
   const tags = Array.isArray(item.tags)
     ? item.tags.filter((t): t is string => typeof t === "string")
@@ -198,6 +217,13 @@ function parseJupiterRecord(
     organicScore: finiteNumberOrNull(item.organicScore),
     topHoldersPct:
       topHoldersPct !== null && topHoldersPct <= 100 ? topHoldersPct : null,
+    devBalancePct:
+      devBalancePct !== null && devBalancePct <= 100 ? devBalancePct : null,
+    organicVolume24hUsd,
+    sellVolume24hUsd: sellVol,
+    numSells24h: sells24h,
+    launchpad,
+    graduatedPool,
     change1hPct,
     change24hPct,
     volume1hUsd: volume1hUsd !== null && volume1hUsd > 0 ? volume1hUsd : null,
@@ -213,7 +239,7 @@ function parseJupiterRecord(
 }
 
 /**
- * Fetches Jupiter Verified v2 tokens.
+ * Fetches Jupiter Verified v2 tokens + verified Solana LSTs (`tag?query=lst`).
  * Uses https://api.jup.ag/tokens/v2/tag?query=verified with x-api-key when
  * JUPITER_API_KEY is configured, otherwise https://lite-api.jup.ag/tokens/v2/tag?query=verified.
  * Fails closed silently to an empty map on error.
@@ -226,25 +252,48 @@ export async function fetchJupiterVerifiedSource(
   const endpoint =
     options.endpoint ??
     (apiKey ? JUPITER_PRO_VERIFIED_URL : JUPITER_LITE_VERIFIED_URL);
+  const lstEndpoint =
+    options.endpoint === undefined
+      ? apiKey
+        ? JUPITER_PRO_LST_URL
+        : JUPITER_LITE_LST_URL
+      : null;
 
   const headers: Record<string, string> = {};
   if (apiKey) {
     headers["x-api-key"] = apiKey;
   }
 
-  const payload = await fetchJsonWithTimeout(endpoint, {
-    headers,
-    timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
-    fetchImpl: options.fetchImpl,
-  });
+  const [payload, lstPayload] = await Promise.all([
+    fetchJsonWithTimeout(endpoint, {
+      headers,
+      timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
+      fetchImpl: options.fetchImpl,
+    }),
+    lstEndpoint
+      ? fetchJsonWithTimeout(lstEndpoint, {
+          headers,
+          timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
+          fetchImpl: options.fetchImpl,
+        })
+      : Promise.resolve(null),
+  ]);
 
-  if (!Array.isArray(payload)) {
-    return result;
+  if (Array.isArray(payload)) {
+    for (const item of payload) {
+      const rec = parseJupiterRecord(item, false);
+      if (rec) result.set(rec.mint, rec);
+    }
   }
 
-  for (const item of payload) {
-    const rec = parseJupiterRecord(item, false);
-    if (rec) result.set(rec.mint, rec);
+  if (Array.isArray(lstPayload)) {
+    for (const item of lstPayload) {
+      const rec = parseJupiterRecord(item, false);
+      if (rec && !result.has(rec.mint)) {
+        if (!rec.tags.includes("lst")) rec.tags.push("lst");
+        result.set(rec.mint, rec);
+      }
+    }
   }
 
   return result;

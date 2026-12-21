@@ -334,12 +334,17 @@ async function fetchCoinGeckoUncached(
   const listUrl = `${baseUrl}/coins/list?include_platform=true`;
   const marketPage1Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h,7d`;
   const marketPage2Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=2&sparkline=true&price_change_percentage=1h,24h,7d`;
+  const marketPage3Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=3&sparkline=true&price_change_percentage=1h,24h,7d`;
+  const marketPage4Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=4&sparkline=true&price_change_percentage=1h,24h,7d`;
 
-  const [listPayload, page1Payload, page2Payload] = await Promise.all([
-    fetchJsonWithTimeout(listUrl, { headers, timeoutMs, fetchImpl }),
-    fetchJsonWithTimeout(marketPage1Url, { headers, timeoutMs, fetchImpl }),
-    fetchJsonWithTimeout(marketPage2Url, { headers, timeoutMs, fetchImpl }),
-  ]);
+  const [listPayload, page1Payload, page2Payload, page3Payload, page4Payload] =
+    await Promise.all([
+      fetchJsonWithTimeout(listUrl, { headers, timeoutMs, fetchImpl }),
+      fetchJsonWithTimeout(marketPage1Url, { headers, timeoutMs, fetchImpl }),
+      fetchJsonWithTimeout(marketPage2Url, { headers, timeoutMs, fetchImpl }),
+      fetchJsonWithTimeout(marketPage3Url, { headers, timeoutMs, fetchImpl }),
+      fetchJsonWithTimeout(marketPage4Url, { headers, timeoutMs, fetchImpl }),
+    ]);
 
   // Extract coingeckoId <-> Solana mint mapping from coins/list?include_platform=true
   const idToMint = new Map<string, string>();
@@ -371,6 +376,8 @@ async function fetchCoinGeckoUncached(
   const marketItems: unknown[] = [
     ...(Array.isArray(page1Payload) ? page1Payload : []),
     ...(Array.isArray(page2Payload) ? page2Payload : []),
+    ...(Array.isArray(page3Payload) ? page3Payload : []),
+    ...(Array.isArray(page4Payload) ? page4Payload : []),
   ];
 
   for (const item of marketItems) {

@@ -20,9 +20,24 @@ import {
 } from "./solana-rpc.js";
 
 export const JUPITER_LITE_ORGANIC_URL =
-  "https://lite-api.jup.ag/tokens/v2/toporganicscore/24h?limit=50";
+  "https://lite-api.jup.ag/tokens/v2/toporganicscore/24h?limit=100";
 export const JUPITER_PRO_ORGANIC_URL =
-  "https://api.jup.ag/tokens/v2/toporganicscore/24h?limit=50";
+  "https://api.jup.ag/tokens/v2/toporganicscore/24h?limit=100";
+
+const JUPITER_LAUNCHPAD_DISCOVERY_PATHS = [
+  "toporganicscore/24h?limit=100",
+  "toptraded/24h?limit=100",
+  "toptrending/24h?limit=100",
+  "toporganicscore/6h?limit=100",
+] as const;
+
+const GECKOTERMINAL_SOLANA_DISCOVERY_URLS = [
+  "https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&page=1",
+  "https://api.geckoterminal.com/api/v2/networks/solana/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
+] as const;
+
+const JUPITER_LITE_SEARCH_URL = "https://lite-api.jup.ag/tokens/v2/search";
+const JUPITER_PRO_SEARCH_URL = "https://api.jup.ag/tokens/v2/search";
 
 /**
  * Strict allowlist of audited, well-known Solana token launchpad protocols.
@@ -83,12 +98,16 @@ const TRUSTED_LAUNCHPAD_SET = new Set<string>(
 
 export const LAUNCHPAD_SAFETY_THRESHOLDS = {
   minAgeHours: 24,
-  minLiquidityUsd: 50_000,
+  minLiquidityUsd: 25_000,
   minHolders: 1_000,
   minOrganicScore: 70,
   minOrganicVolume24hUsd: 25_000,
+  minSells24h: 10,
+  minTraders24h: 50,
   maxTopHoldersPct: 40,
   maxDevBalancePct: 5,
+  serialDeployerMinMints: 20,
+  serialDeployerMinMigrationRatio: 0.05,
 } as const;
 
 export interface RawLaunchpadCandidate {
@@ -112,6 +131,8 @@ export interface RawLaunchpadCandidate {
   liquidityUsd: number | null;
   volume24hUsd: number | null;
   organicVolume24hUsd: number | null;
+  sellVolume24hUsd?: number | null;
+  numSells24h?: number | null;
   volume1hUsd: number | null;
   trades1h: number | null;
   traders1h: number | null;
@@ -125,11 +146,14 @@ export interface RawLaunchpadCandidate {
   freezeAuthorityDisabled: boolean | null;
   topHoldersPct: number | null;
   devBalancePct: number | null;
+  devMints?: number | null;
+  devMigrations?: number | null;
   tags: string[];
 }
 
 export interface LaunchpadTokenRecord extends RawLaunchpadCandidate {
   rpcVerified: boolean;
+  metadataMutable: boolean | null;
 }
 
 export interface LaunchpadGateResult {
@@ -268,7 +292,24 @@ export function evaluateLaunchpadCandidate(
     reasons.push("low_organic_volume");
   }
 
-  // 9. Top-10 holder & dev wallet concentration caps (anti-rug dump)
+  // 9. Two-sided honeypot sellability check (active selling + trader participation)
+  if (
+    candidate.traders24h === null ||
+    candidate.traders24h < LAUNCHPAD_SAFETY_THRESHOLDS.minTraders24h
+  ) {
+    reasons.push("low_traders_24h");
+  }
+  if (
+    (candidate.sellVolume24hUsd !== undefined &&
+      (candidate.sellVolume24hUsd === null || candidate.sellVolume24hUsd <= 0)) ||
+    (candidate.numSells24h !== undefined &&
+      (candidate.numSells24h === null ||
+        candidate.numSells24h < LAUNCHPAD_SAFETY_THRESHOLDS.minSells24h))
+  ) {
+    reasons.push("honeypot_no_sell_activity");
+  }
+
+  // 10. Top-10 holder & dev wallet concentration caps (anti-rug dump)
   if (
     candidate.topHoldersPct === null ||
     candidate.topHoldersPct > LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct
@@ -282,7 +323,17 @@ export function evaluateLaunchpadCandidate(
     reasons.push("high_dev_balance");
   }
 
-  // 10. Clean identity & price
+  // 11. Serial rugger / spam deployer check
+  if (
+    typeof candidate.devMints === "number" &&
+    candidate.devMints >= LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMints &&
+    (candidate.devMigrations ?? 0) / candidate.devMints <
+      LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMigrationRatio
+  ) {
+    reasons.push("serial_rug_deployer");
+  }
+
+  // 12. Clean identity & price
   if (candidate.priceUsd === null || candidate.logoUrl === null) {
     reasons.push("incomplete_market_or_logo");
   }
@@ -392,6 +443,8 @@ function parseRawLaunchpadCandidate(
     liquidityUsd: nonNegativeNumberOrNull(item.liquidity),
     volume24hUsd,
     organicVolume24hUsd,
+    sellVolume24hUsd: sellVol,
+    numSells24h: numSells24h,
     volume1hUsd,
     trades1h,
     traders1h: nonNegativeIntOrNull(stats1h?.numTraders),
@@ -411,14 +464,17 @@ function parseRawLaunchpadCandidate(
         : null,
     topHoldersPct: nonNegativeNumberOrNull(audit?.topHoldersPercentage),
     devBalancePct: nonNegativeNumberOrNull(audit?.devBalancePercentage),
+    devMints: nonNegativeIntOrNull(audit?.devMints),
+    devMigrations: nonNegativeIntOrNull(audit?.devMigrations),
     tags,
   };
 }
 
 /**
- * Fetches graduated high-organic-score Solana launchpad candidates, runs a
- * batched Solana Mainnet RPC Token-2022 extension inspection on every Token-2022
- * candidate, and applies the 10-point zero-trust anti-rug gate.
+ * Fetches graduated high-organic-score Solana launchpad candidates across
+ * multiple Jupiter v2 discovery feeds + GeckoTerminal Solana trending/top pools,
+ * runs a batched Solana Mainnet RPC inspection (SPL-Token + Token-2022) on every
+ * pre-qualified candidate, and applies the 12-point zero-trust anti-rug gate.
  */
 export async function fetchVerifiedLaunchpadSource(options: {
   apiKey?: string;
@@ -430,30 +486,102 @@ export async function fetchVerifiedLaunchpadSource(options: {
   const admitted = new Map<string, LaunchpadTokenRecord>();
   const rejectionReasons: Record<string, number> = {};
   const now = options.nowMs ?? Date.now();
+  const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
 
   const apiKey = options.apiKey?.trim();
-  const endpoint = apiKey ? JUPITER_PRO_ORGANIC_URL : JUPITER_LITE_ORGANIC_URL;
+  const jupBase = apiKey
+    ? "https://api.jup.ag/tokens/v2"
+    : "https://lite-api.jup.ag/tokens/v2";
   const headers: Record<string, string> = {};
   if (apiKey) headers["x-api-key"] = apiKey;
 
-  const payload = await fetchJsonWithTimeout(endpoint, {
-    headers,
-    timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
-    fetchImpl: options.fetchImpl,
-  });
+  const [jupFeeds, gtFeeds] = await Promise.all([
+    Promise.all(
+      JUPITER_LAUNCHPAD_DISCOVERY_PATHS.map((path) =>
+        fetchJsonWithTimeout(`${jupBase}/${path}`, {
+          headers,
+          timeoutMs,
+          fetchImpl: options.fetchImpl,
+        }),
+      ),
+    ),
+    Promise.all(
+      GECKOTERMINAL_SOLANA_DISCOVERY_URLS.map((url) =>
+        fetchJsonWithTimeout(url, {
+          headers: { accept: "application/json" },
+          timeoutMs: Math.min(timeoutMs, 4_000),
+          fetchImpl: options.fetchImpl,
+        }),
+      ),
+    ),
+  ]);
 
-  if (!Array.isArray(payload)) {
+  const byMint = new Map<string, RawLaunchpadCandidate>();
+  const seenAnyJupMint = new Set<string>();
+  for (const payload of jupFeeds) {
+    if (!Array.isArray(payload)) continue;
+    for (const item of payload) {
+      if (isRecord(item) && typeof item.id === "string") {
+        seenAnyJupMint.add(item.id.trim());
+      }
+      const c = parseRawLaunchpadCandidate(item);
+      if (c && !byMint.has(c.mint)) {
+        byMint.set(c.mint, c);
+      }
+    }
+  }
+
+  // Enrich GeckoTerminal trending/top-volume pool mints not already returned by Jupiter discovery
+  const gtExtraMints: string[] = [];
+  const gtSeen = new Set<string>();
+  for (const gtPayload of gtFeeds) {
+    if (!isRecord(gtPayload) || !Array.isArray(gtPayload.included)) continue;
+    for (const inc of gtPayload.included) {
+      if (!isRecord(inc) || !isRecord(inc.attributes)) continue;
+      const addr =
+        typeof inc.attributes.address === "string"
+          ? inc.attributes.address.trim()
+          : "";
+      if (
+        addr &&
+        isValidSolanaMint(addr) &&
+        !seenAnyJupMint.has(addr) &&
+        !gtSeen.has(addr)
+      ) {
+        gtSeen.add(addr);
+        gtExtraMints.push(addr);
+      }
+    }
+  }
+
+  if (gtExtraMints.length > 0) {
+    const searchBase = apiKey ? JUPITER_PRO_SEARCH_URL : JUPITER_LITE_SEARCH_URL;
+    const chunk = gtExtraMints.slice(0, 80);
+    const enriched = await fetchJsonWithTimeout(
+      `${searchBase}?query=${encodeURIComponent(chunk.join(","))}`,
+      {
+        headers,
+        timeoutMs,
+        fetchImpl: options.fetchImpl,
+      },
+    );
+    if (Array.isArray(enriched)) {
+      for (const item of enriched) {
+        const c = parseRawLaunchpadCandidate(item);
+        if (c && !byMint.has(c.mint)) {
+          byMint.set(c.mint, c);
+        }
+      }
+    }
+  }
+
+  const candidates = Array.from(byMint.values());
+  if (candidates.length === 0) {
     return { admitted, evaluatedCount: 0, rejectedCount: 0, rejectionReasons };
   }
 
-  const candidates: RawLaunchpadCandidate[] = [];
-  for (const item of payload) {
-    const c = parseRawLaunchpadCandidate(item);
-    if (c) candidates.push(c);
-  }
-
-  // Only spend RPC quota on candidates that pass the cheap off-chain pre-checks
-  // (trusted launchpad, graduated, >=24h old, authorities disabled, liquidity/holders/organic ok)
+  // Spend RPC quota on EVERY candidate (both SPL-Token and Token-2022) that passes
+  // the off-chain pre-checks so Solana consensus independently verifies authorities & extensions.
   const rpcCheckMints = candidates
     .filter(
       (c) =>
@@ -462,7 +590,10 @@ export async function fetchVerifiedLaunchpadSource(options: {
         c.mintAuthorityDisabled === true &&
         c.freezeAuthorityDisabled === true &&
         (c.liquidityUsd ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd &&
-        (c.holders ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minHolders,
+        (c.holders ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minHolders &&
+        (c.organicScore ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore &&
+        (c.organicVolume24hUsd ?? 0) >=
+          LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd,
     )
     .map((c) => c.mint);
 
@@ -482,7 +613,8 @@ export async function fetchVerifiedLaunchpadSource(options: {
     if (verdict.admitted) {
       admitted.set(c.mint, {
         ...c,
-        rpcVerified: rpcInfo !== null,
+        rpcVerified: rpcInfo !== null && rpcInfo.exists && rpcInfo.isInitialized,
+        metadataMutable: rpcInfo ? rpcInfo.extensions.metadataMutable : null,
       });
     } else {
       rejectedCount += 1;
