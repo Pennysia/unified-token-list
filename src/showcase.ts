@@ -2175,7 +2175,7 @@ ${SHARED_THEME_CSS}
       font-weight: 500;
       letter-spacing: 0.01em;
       color: var(--muted-head);
-      padding: 11px 12px;
+      padding: 11px 10px;
       border-bottom: 1px solid var(--border-light);
       background: var(--surface);
       white-space: nowrap;
@@ -2183,12 +2183,12 @@ ${SHARED_THEME_CSS}
 
     thead th:first-child,
     td:first-child {
-      padding-left: 16px;
+      padding-left: 14px;
     }
 
     thead th:last-child,
     td:last-child {
-      padding-right: 16px;
+      padding-right: 14px;
     }
 
     thead th.col-num,
@@ -2199,7 +2199,7 @@ ${SHARED_THEME_CSS}
 
     thead th.col-rank,
     td.col-rank {
-      width: 48px;
+      width: 40px;
       padding-right: 6px;
       text-align: left;
       white-space: nowrap;
@@ -2213,7 +2213,13 @@ ${SHARED_THEME_CSS}
 
     thead th.col-name,
     td.col-name {
-      width: 40%;
+      width: 31%;
+      padding-right: 4px;
+    }
+
+    thead th.col-price,
+    td.col-price {
+      padding-left: 8px;
     }
 
     .sort-btn {
@@ -2278,7 +2284,7 @@ ${SHARED_THEME_CSS}
     tbody tr.dir-row:hover td { background: var(--row-hover); }
 
     td {
-      padding: 0 12px;
+      padding: 0 10px;
       vertical-align: middle;
     }
 
@@ -2309,8 +2315,8 @@ ${SHARED_THEME_CSS}
       position: absolute;
       top: calc(50% + 2px);
       left: auto;
-      right: -2px;
-      width: min(calc(100% - 44px), 255px);
+      right: 0;
+      width: min(calc(100% - 44px), 196px);
       height: 44px;
       transform: translateY(-50%);
       display: block;
@@ -2324,8 +2330,8 @@ ${SHARED_THEME_CSS}
         rgba(0, 0, 0, 0.22) 38%,
         rgba(0, 0, 0, 0.78) 52%,
         #000 62%,
-        #000 86%,
-        rgba(0, 0, 0, 0.6) 94%,
+        #000 90%,
+        rgba(0, 0, 0, 0.6) 96%,
         transparent 100%
       );
       mask-image: linear-gradient(
@@ -2335,8 +2341,8 @@ ${SHARED_THEME_CSS}
         rgba(0, 0, 0, 0.22) 38%,
         rgba(0, 0, 0, 0.78) 52%,
         #000 62%,
-        #000 86%,
-        rgba(0, 0, 0, 0.6) 94%,
+        #000 90%,
+        rgba(0, 0, 0, 0.6) 96%,
         transparent 100%
       );
     }
@@ -2475,7 +2481,7 @@ ${SHARED_THEME_CSS}
       border-color: var(--text-extra-high);
     }
 
-    @media (max-width: 1220px) and (min-width: 1081px) {
+    @media (max-width: 1150px) and (min-width: 1081px) {
       .col-holders { display: none; }
     }
 

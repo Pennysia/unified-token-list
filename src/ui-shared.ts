@@ -1453,9 +1453,9 @@ export const SHARED_THEME_CSS = `
 
     /* Shared Page Container (tokens.xyz spacious desktop canvas) */
     .page-shell {
-      max-width: 1360px;
+      max-width: 1480px;
       margin: 0 auto;
-      padding: 0 28px 64px;
+      padding: 0 24px 64px;
     }
 
     /* Avatars */
@@ -1847,9 +1847,9 @@ export const SHARED_THEME_CSS = `
     }
 
     .footer-inner {
-      max-width: 1360px;
+      max-width: 1480px;
       margin: 0 auto;
-      padding: 24px 28px 32px;
+      padding: 24px 24px 32px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
