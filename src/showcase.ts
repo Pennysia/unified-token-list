@@ -1190,7 +1190,7 @@ ${SHARED_THEME_CSS}
       gap: 8px;
       flex: none;
       min-height: 24px;
-      padding: 0 15px 6px;
+      padding: 0 2px 8px;
       background: transparent;
     }
 
@@ -1227,7 +1227,7 @@ ${SHARED_THEME_CSS}
       display: flex;
       flex-direction: column;
       min-width: 0;
-      border: 0;
+      border: 1px solid var(--hl-title-color);
       border-radius: 14px;
       background: var(--bg);
       color: var(--text-extra-high);
