@@ -664,8 +664,7 @@ ${SHARED_THEME_CSS}
       display: flex;
       flex-direction: column;
       min-width: 0;
-      border: 1px solid color-mix(in srgb, var(--border-light) 75%, transparent);
-      border-top-color: transparent;
+      border: 0;
       border-radius: 14px;
       background: var(--bg);
       color: var(--text-extra-high);
@@ -673,12 +672,10 @@ ${SHARED_THEME_CSS}
       overflow: hidden;
       container-type: inline-size;
       container-name: tcard;
-      transition: border-color 180ms ease, box-shadow 180ms ease;
+      transition: box-shadow 180ms ease;
     }
 
     .tc-card:hover {
-      border-color: var(--border-medium);
-      border-top-color: transparent;
       box-shadow: var(--shadow-2);
     }
 
