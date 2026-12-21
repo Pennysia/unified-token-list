@@ -1846,12 +1846,17 @@ async function buildLiveRegistrySnapshot(
   options: GetPrivateRegistryOptions,
 ): Promise<PennysiaPrivateRegistryPayload> {
   const nowMs = options.nowMs ?? Date.now();
-  // Discover multi-venue pools in parallel with primary registries & D1 store
-  const venueDiscoveryPromise = fetchMultiVenueDiscovery({
-    fetchImpl: options.fetchImpl,
-    nowMs,
-    bypassCache: options.bypassCache,
-  });
+  // When D1 (REGISTRY_DB) is bound (production & local D1), multi-venue discovery
+  // and RugCheck/RPC launchpad sweeps run asynchronously inside the */10 * * * *
+  // cron trigger so HTTP cold starts stay fast and free of RugCheck 429 storms.
+  const hasD1Store = Boolean(env.REGISTRY_DB);
+  const venueDiscoveryPromise = hasD1Store
+    ? Promise.resolve(undefined)
+    : fetchMultiVenueDiscovery({
+        fetchImpl: options.fetchImpl,
+        nowMs,
+        bypassCache: options.bypassCache,
+      });
 
   const [
     overrides,
@@ -1920,13 +1925,15 @@ async function buildLiveRegistrySnapshot(
     }
   }
 
-  const launchpads = await fetchVerifiedLaunchpadSource({
-    apiKey: env.JUPITER_API_KEY,
-    rpcUrl: env.SOLANA_RPC_URL,
-    fetchImpl: options.fetchImpl,
-    nowMs,
-    venueDiscovery,
-  });
+  const launchpads = hasD1Store
+    ? undefined
+    : await fetchVerifiedLaunchpadSource({
+        apiKey: env.JUPITER_API_KEY,
+        rpcUrl: env.SOLANA_RPC_URL,
+        fetchImpl: options.fetchImpl,
+        nowMs,
+        venueDiscovery,
+      });
 
   // Stage-2 Enrichment (in parallel):
   // A) Jupiter batch search for curated seed & KV override mints absent from `query=verified`
@@ -2132,10 +2139,30 @@ export async function getPrivateRegistry(
   const kv = env.OVERRIDES_KV;
   const fingerprint = envCacheFingerprint(env);
 
-  const startRefresh = (): Promise<PennysiaPrivateRegistryPayload> => {
+  const awaitExistingInFlight = async (
+    bucket: InFlightBucket,
+  ): Promise<PennysiaPrivateRegistryPayload | null> => {
+    try {
+      return await bucket.promise;
+    } catch {
+      if (kv) {
+        if (kvInFlight.get(kv)?.promise === bucket.promise) {
+          kvInFlight.delete(kv);
+        }
+      } else if (noKvInFlight?.promise === bucket.promise) {
+        noKvInFlight = null;
+      }
+      return null;
+    }
+  };
+
+  const startRefresh = async (
+    attachWaitUntil = true,
+  ): Promise<PennysiaPrivateRegistryPayload> => {
     const existingInFlight = kv ? kvInFlight.get(kv) : noKvInFlight;
     if (useCache && existingInFlight && existingInFlight.fingerprint === fingerprint) {
-      return existingInFlight.promise;
+      const recovered = await awaitExistingInFlight(existingInFlight);
+      if (recovered) return recovered;
     }
 
     const promise = buildLiveRegistrySnapshot(env, options)
@@ -2174,6 +2201,10 @@ export async function getPrivateRegistry(
       }
     }
 
+    if (attachWaitUntil && options.waitUntil) {
+      options.waitUntil(promise.catch(() => {}));
+    }
+
     return promise;
   };
 
@@ -2186,14 +2217,15 @@ export async function getPrivateRegistry(
       }
       // Stale-While-Revalidate: serve cached snapshot immediately while refreshing in background
       if (ageMs >= REGISTRY_CACHE_TTL_MS && ageMs < REGISTRY_STALE_TTL_MS && options.waitUntil) {
-        options.waitUntil(startRefresh().catch(() => {}));
+        options.waitUntil(startRefresh(false).catch(() => {}));
         return cached.snapshot;
       }
     }
 
     const inFlight = kv ? kvInFlight.get(kv) : noKvInFlight;
     if (inFlight && inFlight.fingerprint === fingerprint) {
-      return inFlight.promise;
+      const recovered = await awaitExistingInFlight(inFlight);
+      if (recovered) return recovered;
     }
   }
 

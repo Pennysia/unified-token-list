@@ -33,12 +33,12 @@
       "database_id": "8171b998-0cc9-47b5-bb30-840f26a939b7",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
 
   // Pennysia production custom domain (forks: replace with your own domain or leave commented for *.workers.dev):
-  // "routes": [
-  //   { "pattern": "tokens.pennysia.com", "custom_domain": true }
-  // ],
+  "routes": [
+    { "pattern": "tokens.pennysia.com", "custom_domain": true }
+  ]
 
   // Optional Cloudflare KV namespace for live operator overrides without redeployment
   // (enables GET/POST/DELETE /private/v1/overrides):

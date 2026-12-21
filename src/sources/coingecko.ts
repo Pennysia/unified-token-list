@@ -504,7 +504,15 @@ export async function fetchCoinGeckoSource(
   }
 
   if (useCache && inFlightCoinGeckoFetch && inFlightFingerprint === fingerprint) {
-    return inFlightCoinGeckoFetch;
+    const pending = inFlightCoinGeckoFetch;
+    try {
+      return await pending;
+    } catch {
+      if (inFlightCoinGeckoFetch === pending) {
+        inFlightCoinGeckoFetch = null;
+        inFlightFingerprint = null;
+      }
+    }
   }
 
   const promise = fetchCoinGeckoUncached(options)

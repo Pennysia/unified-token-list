@@ -5111,4 +5111,48 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(homeHtml).toContain('data-tab="commodities"');
     expect(homeHtml).toContain(">Commodities</button>");
   });
+
+  it("recovers cleanly when an in-flight cross-request registry promise rejects and calls waitUntil on cold refresh", async () => {
+    clearAllRegistryCaches();
+    const { kv } = createMemoryKv();
+    const env = makeEnv({ OVERRIDES_KV: kv });
+
+    let callCount = 0;
+    let rejectFirst!: (err: Error) => void;
+    const origFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+      const url = typeof args[0] === "string" ? args[0] : args[0].toString();
+      if (callCount === 0 && url.includes("jup.ag")) {
+        callCount += 1;
+        return new Promise<Response>((_res, rej) => {
+          rejectFirst = rej;
+        });
+      }
+      return new Response("Offline", { status: 503 });
+    });
+
+    try {
+      const waitUntilPromises: Array<Promise<unknown>> = [];
+      const first = getPrivateRegistry(env, {
+        waitUntil: (p) => waitUntilPromises.push(p),
+      });
+      expect(waitUntilPromises.length).toBeGreaterThanOrEqual(1);
+
+      // Start second caller while first is in flight
+      const second = getPrivateRegistry(env);
+
+      // Simulate Cloudflare aborting the first request's promise
+      rejectFirst(new Error("This promise was created by a request that has since ended"));
+
+      const [r1, r2] = await Promise.all([first, second]);
+      expect(r1.tokens.length).toBeGreaterThan(0);
+      expect(r2.tokens.length).toBeGreaterThan(0);
+      // Confirm cached & healthy on subsequent call
+      const r3 = await getPrivateRegistry(env);
+      expect(r3.tokens.length).toBeGreaterThan(0);
+    } finally {
+      vi.stubGlobal("fetch", origFetch);
+      clearAllRegistryCaches();
+    }
+  });
 });
