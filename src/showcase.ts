@@ -3034,6 +3034,19 @@ ${rowsHtml}
         }
       }
 
+      function scrollCatTabIntoView(tabEl, smooth) {
+        if (!catTabsWrap || !tabEl) return;
+        const targetLeft =
+          tabEl === tabs[0]
+            ? 0
+            : Math.max(0, tabEl.offsetLeft - (catTabsWrap.clientWidth - tabEl.offsetWidth) / 2);
+        if (smooth) {
+          catTabsWrap.scrollTo({ left: targetLeft, behavior: "smooth" });
+        } else {
+          catTabsWrap.scrollLeft = targetLeft;
+        }
+      }
+
       const tabLabels = new Map();
       for (const b of tabs) {
         const id = b.getAttribute("data-tab") || "";
@@ -3387,21 +3400,28 @@ ${rowsHtml}
       }
 
       function resetAllFilters() {
+        const tabChanged = activeTab !== "all";
         activeTab = "all";
         activeIssuer = "all";
         activeSource = "all";
         activeHours = "all";
         activeSettlement = "all";
-        syncFilterButtonStates();
+        syncFilterButtonStates(tabChanged);
+        if (tabChanged && tabs[0]) scrollCatTabIntoView(tabs[0], true);
         syncUrlState();
         recompute(true);
       }
 
-      function syncFilterButtonStates() {
+      function syncFilterButtonStates(animatePill) {
+        let activeTabEl = null;
         for (const b of tabs) {
           const isAct = b.getAttribute("data-tab") === activeTab;
           b.classList.toggle("is-active", isAct);
           b.setAttribute("aria-pressed", isAct ? "true" : "false");
+          if (isAct) activeTabEl = b;
+        }
+        if (activeTabEl) {
+          updateCatPill(activeTabEl, Boolean(animatePill));
         }
         for (const b of sourceBtns) {
           const isAct = b.getAttribute("data-source") === activeSource;
@@ -3496,8 +3516,14 @@ ${rowsHtml}
           btn.appendChild(el("span", "", ch.label));
           btn.appendChild(el("span", "active-chip-x", "\u00d7"));
           btn.addEventListener("click", () => {
+            const prevTab = activeTab;
             ch.clear();
-            syncFilterButtonStates();
+            const tabChanged = activeTab !== prevTab;
+            syncFilterButtonStates(tabChanged);
+            if (tabChanged) {
+              const nextTabEl = tabs.find((b) => b.getAttribute("data-tab") === activeTab) || tabs[0];
+              if (nextTabEl) scrollCatTabIntoView(nextTabEl, true);
+            }
             syncUrlState();
             recompute(true);
           });
@@ -3686,12 +3712,8 @@ ${rowsHtml}
       for (const tab of tabs) {
         tab.addEventListener("click", () => {
           activeTab = tab.getAttribute("data-tab") || "all";
-          syncFilterButtonStates();
-          updateCatPill(tab, true);
-          if (catTabsWrap) {
-            const targetLeft = tab.offsetLeft - (catTabsWrap.clientWidth - tab.offsetWidth) / 2;
-            catTabsWrap.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
-          }
+          syncFilterButtonStates(true);
+          scrollCatTabIntoView(tab, true);
           syncUrlState();
           recompute(true);
         });
