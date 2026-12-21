@@ -1496,7 +1496,7 @@ ${SHARED_THEME_CSS}
       grid-template-columns: 0px minmax(0, 1fr);
       gap: 0px;
       align-items: start;
-      transition: grid-template-columns 340ms cubic-bezier(0.22, 1, 0.36, 1), gap 340ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition: grid-template-columns 580ms cubic-bezier(0.16, 1, 0.3, 1), gap 580ms cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     .directory-layout.is-sidebar-visible {
@@ -1525,10 +1525,10 @@ ${SHARED_THEME_CSS}
       padding: 4px 0 16px;
       min-width: 0;
       opacity: 0;
-      transform: translateX(-14px);
+      transform: translateX(-16px);
       pointer-events: none;
       visibility: hidden;
-      transition: opacity 200ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 280ms;
+      transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1), transform 540ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 540ms;
     }
 
     .directory-layout.is-sidebar-visible .dir-sidebar {
@@ -1536,7 +1536,7 @@ ${SHARED_THEME_CSS}
       transform: translateX(0);
       pointer-events: auto;
       visibility: visible;
-      transition: opacity 260ms ease 60ms, transform 320ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+      transition: opacity 480ms cubic-bezier(0.16, 1, 0.3, 1) 90ms, transform 580ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0s;
     }
 
     .dir-sidebar-inner {
@@ -1605,26 +1605,36 @@ ${SHARED_THEME_CSS}
       padding: 2px 4px;
     }
 
-    .cat-tabs-shell.can-scroll-right .cat-tabs {
-      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 42px), transparent 100%);
-      mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 42px), transparent 100%);
+    .cat-scroll-fade {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      z-index: 3;
+      width: 54px;
+      display: flex;
+      align-items: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 220ms ease;
     }
 
-    .cat-tabs-shell.can-scroll-left .cat-tabs {
-      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 42px, #000 100%);
-      mask-image: linear-gradient(90deg, transparent 0%, #000 42px, #000 100%);
+    .cat-scroll-fade-prev {
+      left: 0;
+      justify-content: flex-start;
+      background: linear-gradient(to right, var(--bg) 58%, transparent);
     }
 
-    .cat-tabs-shell.can-scroll-left.can-scroll-right .cat-tabs {
-      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 42px, #000 calc(100% - 42px), transparent 100%);
-      mask-image: linear-gradient(90deg, transparent 0%, #000 42px, #000 calc(100% - 42px), transparent 100%);
+    .cat-scroll-fade-next {
+      right: 0;
+      justify-content: flex-end;
+      background: linear-gradient(to left, var(--bg) 58%, transparent);
     }
+
+    .cat-tabs-shell.can-scroll-left .cat-scroll-fade-prev { opacity: 1; }
+    .cat-tabs-shell.can-scroll-right .cat-scroll-fade-next { opacity: 1; }
 
     .cat-scroll-btn {
-      position: absolute;
-      top: 50%;
-      transform: translateY(-50%);
-      z-index: 3;
+      pointer-events: none;
       width: 30px;
       height: 30px;
       border-radius: 9999px;
@@ -1633,21 +1643,22 @@ ${SHARED_THEME_CSS}
       justify-content: center;
       border: 1px solid var(--border-medium);
       background: var(--card);
-      color: var(--text-high);
-      box-shadow: var(--shadow-1);
+      color: var(--text-extra-high);
+      box-shadow: var(--shadow-2);
       cursor: pointer;
       padding: 0;
-      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+      transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
     }
 
-    .cat-scroll-btn[hidden] { display: none; }
-    .cat-scroll-prev { left: 0; }
-    .cat-scroll-next { right: 0; }
+    .cat-tabs-shell.can-scroll-left .cat-scroll-prev,
+    .cat-tabs-shell.can-scroll-right .cat-scroll-next {
+      pointer-events: auto;
+    }
 
     .cat-scroll-btn:hover {
-      background: var(--surface);
+      background: var(--surface-hover);
+      border-color: var(--text-low);
       color: var(--text-extra-high);
-      border-color: var(--border-strong);
     }
 
     .cat-scroll-btn:focus-visible {
@@ -1807,7 +1818,7 @@ ${SHARED_THEME_CSS}
       border-right: 1.5px solid currentColor;
       border-bottom: 1.5px solid currentColor;
       transform: rotate(-45deg);
-      transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+      transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .side-group.is-open .side-group-chev {
@@ -1818,7 +1829,7 @@ ${SHARED_THEME_CSS}
       display: grid;
       grid-template-rows: 0fr;
       opacity: 0;
-      transition: grid-template-rows 240ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
+      transition: grid-template-rows 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
     }
 
     .side-group.is-open .side-group-body {
@@ -1918,7 +1929,7 @@ ${SHARED_THEME_CSS}
       pointer-events: none;
       z-index: 0;
       will-change: transform;
-      transition: transform 240ms cubic-bezier(0.2, 0, 0, 1);
+      transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .side-seg[data-active-idx="0"] .side-seg-thumb { transform: translateX(0); }
@@ -2822,16 +2833,20 @@ ${SHARED_THEME_CSS}
             <span class="filter-badge" id="active-filter-badge" hidden>0</span>
           </button>
           <div class="cat-tabs-shell" id="cat-tabs-shell">
-            <button type="button" class="cat-scroll-btn cat-scroll-prev" id="cat-scroll-prev" aria-label="Scroll categories left" hidden>
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
+            <div class="cat-scroll-fade cat-scroll-fade-prev" id="cat-scroll-fade-prev">
+              <button type="button" class="cat-scroll-btn cat-scroll-prev" id="cat-scroll-prev" aria-label="Scroll categories left" tabindex="-1" disabled>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
             <div class="cat-tabs" id="cat-tabs" role="group" aria-label="Token categories">
               <span class="cat-tab-pill" id="cat-tab-pill" aria-hidden="true"></span>
               ${tabsHtml}
             </div>
-            <button type="button" class="cat-scroll-btn cat-scroll-next" id="cat-scroll-next" aria-label="Scroll categories right" hidden>
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
+            <div class="cat-scroll-fade cat-scroll-fade-next" id="cat-scroll-fade-next">
+              <button type="button" class="cat-scroll-btn cat-scroll-next" id="cat-scroll-next" aria-label="Scroll categories right" tabindex="-1" disabled>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
           </div>
         </div>
         <div class="active-chips" id="active-filter-chips" hidden aria-label="Active filters"></div>
@@ -3765,8 +3780,10 @@ ${rowsHtml}
         const canRight = catTabsWrap.scrollLeft + catTabsWrap.clientWidth < catTabsWrap.scrollWidth - 2;
         catTabsShell.classList.toggle("can-scroll-left", canLeft);
         catTabsShell.classList.toggle("can-scroll-right", canRight);
-        catScrollPrev.hidden = !canLeft;
-        catScrollNext.hidden = !canRight;
+        catScrollPrev.disabled = !canLeft;
+        catScrollPrev.tabIndex = canLeft ? 0 : -1;
+        catScrollNext.disabled = !canRight;
+        catScrollNext.tabIndex = canRight ? 0 : -1;
       }
 
       if (catTabsWrap) {
