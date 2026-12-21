@@ -2157,8 +2157,13 @@ ${SHARED_THEME_CSS}
 
     .table-scroll {
       width: 100%;
-      overflow-x: clip;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
     }
+
+    .table-scroll::-webkit-scrollbar { display: none; }
 
     table {
       width: 100%;
@@ -2214,6 +2219,7 @@ ${SHARED_THEME_CSS}
     thead th.col-name,
     td.col-name {
       width: 31%;
+      min-width: 250px;
       padding-right: 4px;
     }
 
@@ -2481,14 +2487,6 @@ ${SHARED_THEME_CSS}
       border-color: var(--text-extra-high);
     }
 
-    @media (max-width: 1150px) and (min-width: 1081px) {
-      .col-holders { display: none; }
-    }
-
-    @media (max-width: 1120px) and (min-width: 1081px) {
-      .col-liq { display: none; }
-    }
-
     @media (max-width: 1080px) {
       .highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .col-holders { display: none; }
@@ -2589,6 +2587,7 @@ ${SHARED_THEME_CSS}
       thead th.col-name,
       td.col-name {
         width: auto;
+        min-width: 0;
         padding-left: 12px;
       }
       thead th.col-price,
