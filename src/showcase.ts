@@ -1843,8 +1843,7 @@ ${SHARED_THEME_CSS}
       .cat-tabs {
         padding-right: 18px;
       }
-      .count-sources { display: none; }
-      .count-caption { font-size: 12.5px; }
+      .count-caption { display: none; }
       table {
         table-layout: fixed;
         width: 100%;
