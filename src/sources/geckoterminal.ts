@@ -1,4 +1,4 @@
-import { isValidSolanaMint, type SolanaPoolMarket } from "../types.js";
+import { isSafeHttpsUrl, isValidSolanaMint, type SolanaPoolMarket } from "../types.js";
 import {
   fetchJsonWithTimeout,
   finiteNumberOrNull,
@@ -126,7 +126,7 @@ export async function fetchSolanaTokenPools(
     }
   }
 
-  const url = `${GECKOTERMINAL_POOLS_BASE}/${encodeURIComponent(mint)}/pools?sort=h24_volume_usd_desc&page=1`;
+  const url = `${GECKOTERMINAL_POOLS_BASE}/${encodeURIComponent(mint)}/pools?include=base_token,quote_token&sort=h24_volume_usd_desc&page=1`;
   const payload = await fetchJsonWithTimeout(url, {
     timeoutMs: options.timeoutMs ?? POOLS_TIMEOUT_MS,
     fetchImpl: options.fetchImpl,
@@ -135,6 +135,38 @@ export async function fetchSolanaTokenPools(
   if (!isRecord(payload) || !Array.isArray(payload.data)) {
     return [];
   }
+
+  // Parse included token metadata strictly in memory (zero KV/D1/disk persistence)
+  const includedTokens = new Map<
+    string,
+    { symbol: string | null; logoUrl: string | null }
+  >();
+  if (Array.isArray(payload.included)) {
+    for (const inc of payload.included) {
+      if (!isRecord(inc) || typeof inc.id !== "string") continue;
+      const incAttrs = isRecord(inc.attributes) ? inc.attributes : null;
+      if (!incAttrs) continue;
+      const symbol =
+        typeof incAttrs.symbol === "string" && incAttrs.symbol.trim().length > 0
+          ? incAttrs.symbol.trim().slice(0, 24)
+          : null;
+      const rawImg =
+        typeof incAttrs.image_url === "string" ? incAttrs.image_url.trim() : "";
+      const logoUrl =
+        rawImg &&
+        !rawImg.toLowerCase().includes("missing.png") &&
+        isSafeHttpsUrl(rawImg)
+          ? rawImg
+          : null;
+      includedTokens.set(inc.id.trim(), { symbol, logoUrl });
+    }
+  }
+
+  const parseRelMint = (relId: string | null): string | null => {
+    if (!relId) return null;
+    const raw = relId.startsWith("solana_") ? relId.slice(7) : relId;
+    return isValidSolanaMint(raw) ? raw : null;
+  };
 
   const seen = new Set<string>();
   const pools: SolanaPoolMarket[] = [];
@@ -184,6 +216,24 @@ export async function fetchSolanaTokenPools(
         ? item.relationships.dex.data.id.trim()
         : "solana-dex";
 
+    const baseRelId =
+      isRecord(item.relationships) &&
+      isRecord(item.relationships.base_token) &&
+      isRecord(item.relationships.base_token.data) &&
+      typeof item.relationships.base_token.data.id === "string"
+        ? item.relationships.base_token.data.id.trim()
+        : null;
+    const quoteRelId =
+      isRecord(item.relationships) &&
+      isRecord(item.relationships.quote_token) &&
+      isRecord(item.relationships.quote_token.data) &&
+      typeof item.relationships.quote_token.data.id === "string"
+        ? item.relationships.quote_token.data.id.trim()
+        : null;
+
+    const baseInc = baseRelId ? includedTokens.get(baseRelId) : undefined;
+    const quoteInc = quoteRelId ? includedTokens.get(quoteRelId) : undefined;
+
     seen.add(poolAddress);
     pools.push({
       poolAddress,
@@ -194,6 +244,12 @@ export async function fetchSolanaTokenPools(
       volume24hUsd,
       trades24h,
       priceChange24hPct,
+      baseMint: parseRelMint(baseRelId),
+      quoteMint: parseRelMint(quoteRelId),
+      baseSymbol: baseInc?.symbol ?? null,
+      quoteSymbol: quoteInc?.symbol ?? null,
+      baseLogoUrl: baseInc?.logoUrl ?? null,
+      quoteLogoUrl: quoteInc?.logoUrl ?? null,
     });
   }
 

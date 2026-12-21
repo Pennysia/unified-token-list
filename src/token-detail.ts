@@ -90,10 +90,10 @@ const GOLD_SYMBOLS = new Set(["PAXG", "XAUT", "KAU", "GLDX", "GLDON"]);
 const SILVER_SYMBOLS = new Set(["SLVX", "KAG", "SLVON"]);
 
 const INSTITUTIONAL_YIELD_RE =
-  /\b(buidl|usyc|ustb|jaaa|acred|vbill|prime|onyc|wylds|usdy|ousg)\b/i;
+  /\b(buidl|usyc|ustb|jaaa|acred|vbill|prime|onyc|wylds|usdy|ousg|pst|reusd|apxusd)\b/i;
 
 const FIAT_CODES: ReadonlyArray<{ code: string; name: string; re: RegExp }> = [
-  { code: "EUR", name: "Euro", re: /\b(eurc|eurcv|veur|eura|euroe|eurs|eurt|eur)\b|euro/i },
+  { code: "EUR", name: "Euro", re: /\b(eurc|eurcv|europ|veur|eura|euroe|eurs|eurt|eur)\b|euro/i },
   { code: "GBP", name: "British Pound", re: /\b(gbpt|vgbp|gbpc|gbp)\b|british pound|pound sterling/i },
   { code: "JPY", name: "Japanese Yen", re: /\b(jpyc|gyen|jpy)\b|japanese yen|\byen\b/i },
   { code: "CHF", name: "Swiss Franc", re: /\b(vchf|zchf|chfa|chf)\b|swiss franc/i },
@@ -108,11 +108,54 @@ const FIAT_CODES: ReadonlyArray<{ code: string; name: string; re: RegExp }> = [
   { code: "USD", name: "US Dollar", re: /\b(usdc|usdt|usds|usdg|pyusd|usd1|usde|fdusd|ausd|usd\*|usdp|tusd|dai|usd)\b|us dollar|u\.s\. dollar/i },
 ];
 
+const YIELD_STABLE_NAME_RE =
+  /\b(staked|yield|strategy|syrup|vault|treasury|t-bill|money market|liquidity fund|reinsurance)\b/i;
+
+const YIELD_STABLE_SYM_RE = /^(sUSD|stUSD|syrupUSD|sEUR|stEUR)/i;
+
+const LEVERAGED_NAME_RE = /\b(leveraged|2x|3x|short|inverse|bull|bear)\b/i;
+const LEVERAGED_SYM_RE = /(2l|2s|3l|3s)$/i;
+
+const BRIDGE_WRAPPER_NAME_RE =
+  /wormhole|portal|bridged|wrapped|sunrise|layerzero|allbridge|debridge/i;
+
+function isLeveragedOrDerivative(token: RegistryToken): boolean {
+  return (
+    LEVERAGED_NAME_RE.test(token.name) ||
+    LEVERAGED_SYM_RE.test(token.symbol.trim())
+  );
+}
+
+function isTrueSolLst(token: RegistryToken): boolean {
+  if (token.mint === SOL_NATIVE_MINT) return true;
+  if (!token.lists.includes("lsts")) return false;
+  if (isLeveragedOrDerivative(token)) return false;
+  return /^[a-z0-9]{1,10}sol$/i.test(token.symbol.trim());
+}
+
 function isYieldOrInstitutionalFund(token: RegistryToken): boolean {
   if (token.settlementMode === "mint-redeem") return true;
   return (
     INSTITUTIONAL_YIELD_RE.test(token.symbol) ||
-    INSTITUTIONAL_YIELD_RE.test(token.name)
+    INSTITUTIONAL_YIELD_RE.test(token.name) ||
+    YIELD_STABLE_NAME_RE.test(token.name) ||
+    YIELD_STABLE_SYM_RE.test(token.symbol.trim())
+  );
+}
+
+function normalizeWrapperBaseName(name: string): string {
+  return name
+    .replace(/\((?:wormhole|portal|allbridge|sunrise|solana|layerzero|debridge)\)/gi, "")
+    .replace(/^\s*(?:wrapped|bridged)\s+/i, "")
+    .replace(/\s+(?:token|tok)\s*$/i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function isBridgedOrWrappedToken(token: RegistryToken): boolean {
+  return (
+    token.origin?.category === "bridged-asset" ||
+    BRIDGE_WRAPPER_NAME_RE.test(token.name)
   );
 }
 
@@ -135,8 +178,17 @@ function normalizeStockBaseTicker(symbol: string): string {
   if (/\.US$/i.test(s) && s.length > 3) s = s.slice(0, -3);
   if (s.endsWith("x") && s.length > 2) return s.slice(0, -1).toUpperCase();
   if (s.endsWith("on") && s.length > 3) return s.slice(0, -2).toUpperCase();
-  if (s.endsWith("X") && s.length > 2) return s.slice(0, -1).toUpperCase();
   return s.toUpperCase();
+}
+
+function parsePoolPairSymbols(pairName: string): [string, string] {
+  const parts = pairName.split("/").map((p) =>
+    p
+      .replace(/\s+\d+(?:\.\d+)?%\s*$/, "")
+      .trim()
+      .slice(0, 18),
+  );
+  return [parts[0] || "?", parts[1] || "?"];
 }
 
 function selectRelatedVariants(
@@ -152,19 +204,13 @@ function selectRelatedVariants(
   );
   const upperSym = token.symbol.toUpperCase();
 
-  // 1. SOL + Liquid Staked SOL family
-  if (token.mint === SOL_NATIVE_MINT || token.lists.includes("lsts")) {
-    const solFamily = others
-      .filter(
-        (t) => t.mint === SOL_NATIVE_MINT || t.lists.includes("lsts"),
-      )
-      .slice(0, 6);
-    if (solFamily.length > 0) {
-      return { title: "Solana Variants & LSTs", items: solFamily };
-    }
+  // 1. SOL + True Single-Asset Liquid Staked SOL family (excludes INF basket, xSHIN, LST, leveraged)
+  if (isTrueSolLst(token)) {
+    const solFamily = others.filter((t) => isTrueSolLst(t)).slice(0, 6);
+    return { title: "Solana Variants & LSTs", items: solFamily };
   }
 
-  // 2. Same-Fiat Payment Currency Variants (excludes institutional/yield RWA funds and cross-currency tokens)
+  // 2. Same-Fiat Payment Currency Variants (excludes institutional/yield/staked/vault funds)
   const fiat = detectFiatCurrency(token);
   if (fiat) {
     const sameFiat = others
@@ -173,72 +219,100 @@ function selectRelatedVariants(
         return otherFiat !== null && otherFiat.code === fiat.code;
       })
       .slice(0, 6);
-    if (sameFiat.length > 0) {
-      return {
-        title: `${fiat.name} (${fiat.code}) Variants`,
-        items: sameFiat,
-      };
-    }
-    return { title: `${fiat.name} (${fiat.code}) Variants`, items: [] };
+    return {
+      title: `${fiat.name} (${fiat.code}) Variants`,
+      items: sameFiat,
+    };
   }
 
-  // 3. Same-Commodity Variants (Gold / Silver)
-  if (GOLD_SYMBOLS.has(upperSym)) {
+  // 3. Same-Commodity Variants (Gold / Silver, excluding leveraged derivatives)
+  if (GOLD_SYMBOLS.has(upperSym) && !isLeveragedOrDerivative(token)) {
     const golds = others
-      .filter((t) => GOLD_SYMBOLS.has(t.symbol.toUpperCase()))
+      .filter(
+        (t) =>
+          GOLD_SYMBOLS.has(t.symbol.toUpperCase()) &&
+          !isLeveragedOrDerivative(t),
+      )
       .slice(0, 6);
-    if (golds.length > 0) {
-      return { title: "Gold Variants on Solana", items: golds };
-    }
+    return { title: "Gold Variants on Solana", items: golds };
   }
-  if (SILVER_SYMBOLS.has(upperSym)) {
+  if (SILVER_SYMBOLS.has(upperSym) && !isLeveragedOrDerivative(token)) {
     const silvers = others
-      .filter((t) => SILVER_SYMBOLS.has(t.symbol.toUpperCase()))
+      .filter(
+        (t) =>
+          SILVER_SYMBOLS.has(t.symbol.toUpperCase()) &&
+          !isLeveragedOrDerivative(t),
+      )
       .slice(0, 6);
-    if (silvers.length > 0) {
-      return { title: "Silver Variants on Solana", items: silvers };
-    }
+    return { title: "Silver Variants on Solana", items: silvers };
   }
 
-  // 4. Bitcoin family
-  if (BTC_SYMBOLS.has(upperSym)) {
+  // 4. Bitcoin family (1:1 spot BTC only, excluding leveraged BTC)
+  if (BTC_SYMBOLS.has(upperSym) && !isLeveragedOrDerivative(token)) {
     const btcs = others
-      .filter((t) => BTC_SYMBOLS.has(t.symbol.toUpperCase()))
+      .filter(
+        (t) =>
+          BTC_SYMBOLS.has(t.symbol.toUpperCase()) &&
+          !isLeveragedOrDerivative(t),
+      )
       .slice(0, 6);
-    if (btcs.length > 0) {
-      return { title: "Bitcoin Variants on Solana", items: btcs };
-    }
+    return { title: "Bitcoin Variants on Solana", items: btcs };
   }
 
-  // 5. Ethereum family
-  if (ETH_SYMBOLS.has(upperSym)) {
+  // 5. Ethereum family (1:1 spot/staked ETH only, excluding leveraged ETH)
+  if (ETH_SYMBOLS.has(upperSym) && !isLeveragedOrDerivative(token)) {
     const eths = others
-      .filter((t) => ETH_SYMBOLS.has(t.symbol.toUpperCase()))
+      .filter(
+        (t) =>
+          ETH_SYMBOLS.has(t.symbol.toUpperCase()) &&
+          !isLeveragedOrDerivative(t),
+      )
       .slice(0, 6);
-    if (eths.length > 0) {
-      return { title: "Ethereum Variants on Solana", items: eths };
-    }
+    return { title: "Ethereum Variants on Solana", items: eths };
   }
 
-  // 6. Same-ticker tokenized stocks/ETFs ONLY (e.g., NVDA / NVDAx / NVDAon / NVDA.US)
+  // 6. Same-ticker tokenized stocks/ETFs ONLY (e.g., NVDA / NVDAx / NVDAon / NVDA.US; no uppercase X strip, no leveraged)
   if (token.lists.includes("stocks")) {
+    if (isLeveragedOrDerivative(token)) {
+      return { title: "Related Variants", items: [] };
+    }
     const base = normalizeStockBaseTicker(token.symbol);
     const sameStock = others
       .filter(
         (t) =>
           t.lists.includes("stocks") &&
+          !isLeveragedOrDerivative(t) &&
           normalizeStockBaseTicker(t.symbol) === base,
       )
       .slice(0, 6);
-    if (sameStock.length > 0) {
-      return { title: `${base} Tokenized Variants`, items: sameStock };
-    }
-    return { title: `${base} Tokenized Variants`, items: [] };
+    return { title: `${base} Tokenized Variants`, items: sameStock };
   }
 
-  // 7. Exact same-symbol bridge/wrapper variants only (never force-fill with unrelated peers)
+  // 7. Exact same-symbol bridge/wrapper variants ONLY (never memes, stocks, RWAs, or LSTs)
+  if (
+    token.lists.some(
+      (l) => l === "memes" || l === "stocks" || l === "rwas" || l === "lsts",
+    )
+  ) {
+    return { title: "Related Variants", items: [] };
+  }
+  const baseName = normalizeWrapperBaseName(token.name);
+  if (!baseName) {
+    return { title: "Related Variants", items: [] };
+  }
   const sameSymbol = others
-    .filter((t) => t.symbol.toUpperCase() === upperSym)
+    .filter((t) => {
+      if (t.symbol.toUpperCase() !== upperSym) return false;
+      if (
+        t.lists.some(
+          (l) => l === "memes" || l === "stocks" || l === "rwas" || l === "lsts",
+        )
+      ) {
+        return false;
+      }
+      if (normalizeWrapperBaseName(t.name) !== baseName) return false;
+      return isBridgedOrWrappedToken(token) || isBridgedOrWrappedToken(t);
+    })
     .slice(0, 6);
   if (sameSymbol.length > 0) {
     return { title: `${token.symbol} Variants on Solana`, items: sameSymbol };
@@ -1026,6 +1100,33 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const aboutText = escapeHtml(rawAbout);
   const isLongAbout = rawAbout.length > 340;
 
+  // In-memory logo index for stacked DEX pool pair icons (zero persistence)
+  const poolLogoByMint = new Map<string, string>();
+  const poolLogoByUpperSym = new Map<string, string>();
+  for (const t of [token, ...(input.searchTokens ?? [])]) {
+    const safeLg = t.logoUrl && isSafeHttpsUrl(t.logoUrl) ? t.logoUrl : null;
+    if (!safeLg) continue;
+    if (!poolLogoByMint.has(t.mint)) poolLogoByMint.set(t.mint, safeLg);
+    const symKey = t.symbol.trim().toUpperCase();
+    if (symKey && !poolLogoByUpperSym.has(symKey)) {
+      poolLogoByUpperSym.set(symKey, safeLg);
+    }
+  }
+
+  const renderPoolTokenIco = (
+    logoUrl: string | null,
+    symbol: string,
+    roleClass: string,
+  ): string => {
+    const mono = escapeHtml(
+      symbol.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "?",
+    );
+    if (logoUrl && isSafeHttpsUrl(logoUrl)) {
+      return `<span class="pool-tok-ico ${roleClass}" data-avatar><img class="tok-img" src="${escapeHtml(logoUrl)}" alt="" width="24" height="24" loading="lazy" decoding="async" referrerpolicy="no-referrer" aria-hidden="true" /><span class="tok-mono" hidden>${mono}</span></span>`;
+    }
+    return `<span class="pool-tok-ico ${roleClass}"><span class="tok-mono">${mono}</span></span>`;
+  };
+
   // Build Solana Markets table HTML (when live GeckoTerminal pools exist)
   const marketsSectionHtml =
     pools.length > 0
@@ -1052,11 +1153,36 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
                       const poolUrl = escapeHtml(
                         `https://solscan.io/account/${encodeURIComponent(p.poolAddress)}`,
                       );
+                      const [parsedBaseSym, parsedQuoteSym] = parsePoolPairSymbols(
+                        p.pairName,
+                      );
+                      const baseSym = p.baseSymbol || parsedBaseSym;
+                      const quoteSym = p.quoteSymbol || parsedQuoteSym;
+                      const baseLogo =
+                        (p.baseMint ? poolLogoByMint.get(p.baseMint) : null) ??
+                        (p.baseLogoUrl && isSafeHttpsUrl(p.baseLogoUrl)
+                          ? p.baseLogoUrl
+                          : null) ??
+                        poolLogoByUpperSym.get(baseSym.trim().toUpperCase()) ??
+                        null;
+                      const quoteLogo =
+                        (p.quoteMint ? poolLogoByMint.get(p.quoteMint) : null) ??
+                        (p.quoteLogoUrl && isSafeHttpsUrl(p.quoteLogoUrl)
+                          ? p.quoteLogoUrl
+                          : null) ??
+                        poolLogoByUpperSym.get(quoteSym.trim().toUpperCase()) ??
+                        null;
                       return `<tr>
                         <td>
                           <a class="pool-link" href="${poolUrl}" target="_blank" rel="noopener noreferrer">
-                            <span class="pool-pair">${escapeHtml(p.pairName)}</span>
-                            <span class="pool-addr">${escapeHtml(shortenMint(p.poolAddress))} &#8599;<span class="pool-dex-inline"> &middot; ${escapeHtml(p.dexLabel)}</span></span>
+                            <span class="pool-pair-logos" aria-hidden="true">
+                              ${renderPoolTokenIco(baseLogo, baseSym, "pool-tok-base")}
+                              ${renderPoolTokenIco(quoteLogo, quoteSym, "pool-tok-quote")}
+                            </span>
+                            <span class="pool-link-text">
+                              <span class="pool-pair">${escapeHtml(p.pairName)}</span>
+                              <span class="pool-addr">${escapeHtml(shortenMint(p.poolAddress))} &#8599;<span class="pool-dex-inline"> &middot; ${escapeHtml(p.dexLabel)}</span></span>
+                            </span>
                           </a>
                         </td>
                         <td class="col-dex"><span class="dex-pill">${escapeHtml(p.dexLabel)}</span></td>
@@ -1628,10 +1754,61 @@ ${SHARED_THEME_CSS}
 
     .pool-link {
       display: flex;
-      flex-direction: column;
-      gap: 2px;
+      align-items: center;
+      gap: 10px;
       text-decoration: none;
       color: var(--text-extra-high);
+    }
+
+    .pool-link-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .pool-pair-logos {
+      display: inline-flex;
+      align-items: center;
+      flex: 0 0 auto;
+    }
+
+    .pool-tok-ico {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      overflow: hidden;
+      background: var(--surface);
+      border: 2px solid var(--card);
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 24px;
+    }
+
+    .pool-tok-base {
+      z-index: 2;
+    }
+
+    .pool-tok-quote {
+      z-index: 1;
+      margin-left: -8px;
+    }
+
+    .pool-tok-ico .tok-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .pool-tok-ico .tok-mono {
+      font-size: 9px;
+      font-weight: 600;
+      color: var(--text-medium);
+      line-height: 1;
     }
 
     .pool-pair {
@@ -2211,6 +2388,18 @@ ${SHARED_THEME_CSS}
       flex: 0 0 22px;
     }
 
+    .venue-ico-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--text-high);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 24px;
+    }
+
     .venue-name {
       font-size: 13.5px;
       font-weight: 600;
@@ -2287,6 +2476,12 @@ ${SHARED_THEME_CSS}
       font-size: 11.5px;
       color: var(--text-high);
       word-break: break-all;
+    }
+
+    .about-section {
+      border: none;
+      background: transparent;
+      padding: 4px 2px 0;
     }
 
     .about-title {
@@ -2389,8 +2584,11 @@ ${SHARED_THEME_CSS}
       </div>
       <div class="id-icon-links">
         <a class="icon-circle-btn" href="${solscanHref}" target="_blank" rel="noopener noreferrer" title="View on Solscan" aria-label="View on Solscan">
-          <svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true">
-            <path d="M5.5 12.5L12.5 5.5M7 5.5H12.5V11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="2.6" fill="currentColor"/>
+            <path d="M12 6.5a5.5 5.5 0 1 1-4.76 2.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M12 3a9 9 0 1 1-7.8 4.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+            <circle cx="6.2" cy="5.6" r="1.15" fill="currentColor"/>
           </svg>
         </a>
         ${
@@ -2407,8 +2605,8 @@ ${SHARED_THEME_CSS}
         ${
           twitterHref
             ? `<a class="icon-circle-btn" href="${twitterHref}" target="_blank" rel="noopener noreferrer" title="X (Twitter)" aria-label="Official X account">
-          <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true">
-            <path d="M3.5 3.5L14.5 14.5M14.5 3.5L3.5 14.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
           </svg>
         </a>`
             : ""
@@ -2589,7 +2787,14 @@ ${SHARED_THEME_CSS}
               </a>
               <a class="venue-item" href="${solscanHref}" target="_blank" rel="noopener noreferrer">
                 <span class="venue-left">
-                  <span class="venue-num">2</span>
+                  <span class="venue-ico-badge" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
+                      <circle cx="12" cy="12" r="2.6" fill="currentColor"/>
+                      <path d="M12 6.5a5.5 5.5 0 1 1-4.76 2.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                      <path d="M12 3a9 9 0 1 1-7.8 4.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+                      <circle cx="6.2" cy="5.6" r="1.15" fill="currentColor"/>
+                    </svg>
+                  </span>
                   <span>
                     <div class="venue-name">Solscan</div>
                     <div class="venue-sub">Mint account</div>
@@ -2642,7 +2847,7 @@ ${SHARED_THEME_CSS}
           </div>
         </div>
 
-        <div class="side-card">
+        <section class="about-section" aria-label="About ${safeName}">
           <h2 class="about-title">About ${safeName}</h2>
           <p id="about-body-text" class="about-body${isLongAbout ? " is-clamped" : ""}">${aboutText}</p>
           ${
@@ -2650,7 +2855,7 @@ ${SHARED_THEME_CSS}
               ? `<button type="button" class="about-toggle-btn" id="about-toggle-btn" aria-expanded="false">Read more</button>`
               : ""
           }
-        </div>
+        </section>
       </aside>
     </div>
   </div>

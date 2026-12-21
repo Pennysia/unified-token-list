@@ -212,6 +212,12 @@ export interface SolanaPoolMarket {
   volume24hUsd: number | null;
   trades24h: number | null;
   priceChange24hPct: number | null;
+  baseMint?: string | null;
+  quoteMint?: string | null;
+  baseSymbol?: string | null;
+  quoteSymbol?: string | null;
+  baseLogoUrl?: string | null;
+  quoteLogoUrl?: string | null;
 }
 
 export interface TokenProfileDetails {

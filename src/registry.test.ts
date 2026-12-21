@@ -1803,8 +1803,14 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("CoinGecko");
     expect(html).toContain("Solana Markets");
     expect(html).toContain("SOL / USDC");
+    expect(html).toContain("pool-pair-logos");
+    expect(html).toContain("pool-tok-base");
+    expect(html).toContain("pool-tok-quote");
     expect(html).toContain("Orca");
     expect(html).toContain("Solana Variants &amp; LSTs");
+    expect(html).toContain("M18.244 2.25h3.308");
+    expect(html).toContain("venue-ico-badge");
+    expect(html).toContain('class="about-section"');
     expect(html).toContain("About Solana");
     expect(html).toContain("high-throughput Layer 1 blockchain");
     expect(html).toContain("https://solana.com");
@@ -3723,6 +3729,138 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
       });
       expect(soloHtml).not.toContain('id="variants-section"');
     }
+
+    // Strict accuracy checks: INF excluded from SOL LSTs, COPX != COPon, CAKE crypto != CAKE stock, xBTC leveraged != WBTC, sUSDe/syrupUSDC excluded from USDC
+    const solTok = makeTok({
+      mint: SOL_MINT,
+      symbol: "SOL",
+      name: "Solana",
+      lists: ["majors", "lsts"],
+    });
+    const jitoSolTok = makeTok({
+      mint: "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+      symbol: "JitoSOL",
+      name: "Jito Staked SOL",
+      lists: ["lsts"],
+    });
+    const infTok = makeTok({
+      mint: "5oVNBeEEQvYi1cX3ir8Dx5n1P7pdxydbGF2X4TxVusJm",
+      symbol: "INF",
+      name: "Sanctum Infinity",
+      lists: ["lsts"],
+    });
+    const copxTok = makeTok({
+      mint: "COPX11111111111111111111111111111111111111",
+      symbol: "COPX",
+      name: "Global X Copper Miners ETF",
+      lists: ["rwas", "stocks"],
+    });
+    const coponTok = makeTok({
+      mint: "COPo11111111111111111111111111111111111111",
+      symbol: "COPon",
+      name: "ConocoPhillips (Ondo Tokenized)",
+      lists: ["rwas", "stocks"],
+    });
+    const cakeDefiTok = makeTok({
+      mint: "CAKD11111111111111111111111111111111111111",
+      symbol: "Cake",
+      name: "PancakeSwap Token",
+      lists: ["defi"],
+    });
+    const cakeStockTok = makeTok({
+      mint: "CAKS11111111111111111111111111111111111111",
+      symbol: "CAKE",
+      name: "The Cheesecake Factory - Backpack Securities",
+      lists: ["rwas", "stocks"],
+    });
+    const wbtcTok = makeTok({
+      mint: "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh",
+      symbol: "WBTC",
+      name: "Wrapped BTC (Wormhole)",
+      lists: ["majors"],
+    });
+    const xbtcLevTok = makeTok({
+      mint: "XBTCL1111111111111111111111111111111111111",
+      symbol: "xBTC",
+      name: "Hylo Leveraged BTC",
+      lists: ["majors"],
+    });
+    const susdeTok = makeTok({
+      mint: "SUSDE1111111111111111111111111111111111111",
+      symbol: "sUSDe",
+      name: "Staked USDe",
+      lists: ["stablecoins"],
+    });
+    const syrupTok = makeTok({
+      mint: "SYRUP1111111111111111111111111111111111111",
+      symbol: "syrupUSDC",
+      name: "Syrup USDC",
+      lists: ["stablecoins"],
+    });
+    const strictCatalog = [
+      ...(catalog ?? []),
+      solTok,
+      jitoSolTok,
+      infTok,
+      copxTok,
+      coponTok,
+      cakeDefiTok,
+      cakeStockTok,
+      wbtcTok,
+      xbtcLevTok,
+      susdeTok,
+      syrupTok,
+    ] as unknown as Parameters<typeof renderTokenDetailHtml>[0]["searchTokens"];
+
+    const solStrictHtml = renderTokenDetailHtml({
+      token: solTok as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: strictCatalog,
+      updatedAt: nowMs,
+      nonce: "ns1",
+    });
+    expect(solStrictHtml).toContain('<span class="variant-name">JitoSOL</span>');
+    expect(solStrictHtml).not.toContain('<span class="variant-name">INF</span>');
+
+    const infStrictHtml = renderTokenDetailHtml({
+      token: infTok as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: strictCatalog,
+      updatedAt: nowMs,
+      nonce: "ns2",
+    });
+    expect(infStrictHtml).not.toContain('id="variants-section"');
+
+    const copxStrictHtml = renderTokenDetailHtml({
+      token: copxTok as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: strictCatalog,
+      updatedAt: nowMs,
+      nonce: "ns3",
+    });
+    expect(copxStrictHtml).not.toContain('<span class="variant-name">COPon</span>');
+
+    const cakeStrictHtml = renderTokenDetailHtml({
+      token: cakeDefiTok as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: strictCatalog,
+      updatedAt: nowMs,
+      nonce: "ns4",
+    });
+    expect(cakeStrictHtml).not.toContain('id="variants-section"');
+
+    const wbtcStrictHtml = renderTokenDetailHtml({
+      token: wbtcTok as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: strictCatalog,
+      updatedAt: nowMs,
+      nonce: "ns5",
+    });
+    expect(wbtcStrictHtml).not.toContain('<span class="variant-name">xBTC</span>');
+
+    const usdcStrictHtml = renderTokenDetailHtml({
+      token: usdc as unknown as Parameters<typeof renderTokenDetailHtml>[0]["token"],
+      searchTokens: strictCatalog,
+      updatedAt: nowMs,
+      nonce: "ns6",
+    });
+    expect(usdcStrictHtml).not.toContain('<span class="variant-name">sUSDe</span>');
+    expect(usdcStrictHtml).not.toContain('<span class="variant-name">syrupUSDC</span>');
 
     // 3. Null Stats cells & null Security rows omitted; observed 7D change derived from sparkline; Backpack/Sunrise attestations shown
     const spark30 = Array.from({ length: 30 }, (_, i) => (i === 29 ? 1.1 : 1.0));
