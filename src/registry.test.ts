@@ -29,6 +29,14 @@ import {
   JUPITER_LITE_VERIFIED_URL,
   JUPITER_PRO_VERIFIED_URL,
 } from "./sources/jupiter.js";
+import {
+  evaluateLaunchpadCandidate,
+  type RawLaunchpadCandidate,
+} from "./sources/launchpads.js";
+import { fetchOrcaWhitelistedSource } from "./sources/orca.js";
+import { fetchRaydiumMintListSource } from "./sources/raydium.js";
+import { fetchSanctumLstSource } from "./sources/sanctum.js";
+import { parseOnChainMintAccount } from "./sources/solana-rpc.js";
 import { formatPriceUsd } from "./ui-shared.js";
 import {
   fetchTokensXyzSource,
@@ -1920,5 +1928,317 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(detailHtml).toContain(
       "&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;",
     );
+  });
+});
+
+describe("automated filtration framework, new Solana sources, launchpad anti-rug & /methodology", () => {
+  it("fetches Sanctum LSTs, Raydium official list + blacklist, and Orca whitelisted tokens safely", async () => {
+    const sanctum = await fetchSanctumLstSource({
+      fetchImpl: async () =>
+        Response.json({
+          lsts: [
+            {
+              mint: LIVE_NEW_MINT,
+              symbol: "testSOL",
+              name: "Test Staked SOL",
+              decimals: 9,
+              token_program: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              logo_uri: "https://cdn.example.com/testsol.png",
+              pool: { program: "SanctumSpl", pool: SOL_MINT },
+            },
+          ],
+        }),
+    });
+    expect(sanctum.size).toBe(1);
+    expect(sanctum.get(LIVE_NEW_MINT)?.poolProgram).toBe("SanctumSpl");
+
+    const raydium = await fetchRaydiumMintListSource({
+      fetchImpl: async () =>
+        Response.json({
+          success: true,
+          data: {
+            blacklist: [SCAM_MINT],
+            mintList: [
+              {
+                address: LIVE_NEW_MINT,
+                symbol: "RAYOK",
+                name: "Raydium Curated Token",
+                decimals: 6,
+                programId: TOKEN_2022_PROGRAM_ID,
+                logoURI: "https://cdn.example.com/rayok.png",
+                tags: ["hasFreeze"],
+              },
+              {
+                address: SCAM_MINT,
+                symbol: "BAD",
+                name: "Blacklisted Mint",
+                decimals: 6,
+                programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              },
+            ],
+          },
+        }),
+    });
+    expect(raydium.blacklist.has(SCAM_MINT)).toBe(true);
+    expect(raydium.mints.has(SCAM_MINT)).toBe(false);
+    expect(raydium.mints.get(LIVE_NEW_MINT)?.hasFreezeTag).toBe(true);
+
+    const orca = await fetchOrcaWhitelistedSource({
+      fetchImpl: async () =>
+        Response.json({
+          tokens: [
+            {
+              mint: LIVE_NEW_MINT,
+              symbol: "ORCOK",
+              name: "Orca Whitelisted",
+              decimals: 6,
+              whitelisted: true,
+              poolToken: false,
+              token2022: false,
+              coingeckoId: "orca-whitelisted",
+            },
+            {
+              mint: JUP_ONLY_MINT,
+              symbol: "LP",
+              name: "Orca LP Receipt",
+              decimals: 6,
+              whitelisted: true,
+              poolToken: true,
+            },
+            {
+              mint: CG_ONLY_MINT,
+              symbol: "UNW",
+              name: "Not Whitelisted",
+              decimals: 6,
+              whitelisted: false,
+              poolToken: false,
+            },
+          ],
+        }),
+    });
+    expect(orca.size).toBe(1);
+    expect(orca.get(LIVE_NEW_MINT)?.coingeckoId).toBe("orca-whitelisted");
+  });
+
+  it("inspects Solana Token-2022 extensions on-chain and enforces 10-point zero-trust launchpad anti-rug gates", () => {
+    const cleanT22 = parseOnChainMintAccount(LIVE_NEW_MINT, {
+      owner: TOKEN_2022_PROGRAM_ID,
+      data: {
+        parsed: {
+          info: {
+            decimals: 6,
+            isInitialized: true,
+            mintAuthority: null,
+            freezeAuthority: null,
+            extensions: [
+              { extension: "metadataPointer", state: { authority: null } },
+              { extension: "tokenMetadata", state: { updateAuthority: null } },
+            ],
+          },
+        },
+      },
+    });
+    expect(cleanT22.criticalFlags).toEqual([]);
+
+    const honeypotT22 = parseOnChainMintAccount(SCAM_MINT, {
+      owner: TOKEN_2022_PROGRAM_ID,
+      data: {
+        parsed: {
+          info: {
+            decimals: 6,
+            isInitialized: true,
+            mintAuthority: null,
+            freezeAuthority: null,
+            extensions: [
+              { extension: "permanentDelegate", state: { delegate: SOL_MINT } },
+              {
+                extension: "transferHook",
+                state: { authority: SOL_MINT, programId: null },
+              },
+              {
+                extension: "transferFeeConfig",
+                state: {
+                  transferFeeConfigAuthority: SOL_MINT,
+                  newerTransferFee: { transferFeeBasisPoints: 0 },
+                  olderTransferFee: { transferFeeBasisPoints: 0 },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(honeypotT22.criticalFlags).toContain("token2022_permanent_delegate");
+    expect(honeypotT22.criticalFlags).toContain(
+      "token2022_transfer_hook_authority",
+    );
+    expect(honeypotT22.criticalFlags).toContain("token2022_mutable_transfer_fee");
+
+    const nowMs = 1_800_000_000_000;
+    const baseCandidate: RawLaunchpadCandidate = {
+      mint: LIVE_NEW_MINT,
+      symbol: "INSTAR",
+      name: "Instar Robotics",
+      decimals: 6,
+      program: "token-2022",
+      logoUrl: "https://cdn.example.com/instar.png",
+      website: "https://instar.example.com",
+      twitter: null,
+      telegram: null,
+      launchpad: "pump.fun",
+      graduatedPool: "EpqFnqfWKbn2d3knHJAHSCi5do8t2pcYHXTHtjRXWGfw",
+      createdAtMs: nowMs - 48 * 3600 * 1000,
+      priceUsd: 0.001,
+      change1hPct: 2.1,
+      change24hPct: 12.4,
+      marketCapUsd: 1_000_000,
+      fdvUsd: 1_000_000,
+      liquidityUsd: 90_000,
+      volume24hUsd: 800_000,
+      organicVolume24hUsd: 120_000,
+      volume1hUsd: 40_000,
+      trades1h: 200,
+      traders1h: 90,
+      trades24h: 4000,
+      traders24h: 1500,
+      holders: 4500,
+      circulatingSupply: 1_000_000_000,
+      totalSupply: 1_000_000_000,
+      organicScore: 84,
+      mintAuthorityDisabled: true,
+      freezeAuthorityDisabled: true,
+      topHoldersPct: 23,
+      devBalancePct: 0.1,
+      tags: ["token-2022"],
+    };
+
+    // Clean Token-2022 graduated mint WITH RPC verification passes
+    expect(evaluateLaunchpadCandidate(baseCandidate, cleanT22, nowMs).admitted).toBe(
+      true,
+    );
+    // Token-2022 WITHOUT RPC verification FAILS CLOSED
+    expect(
+      evaluateLaunchpadCandidate(baseCandidate, null, nowMs).reasons,
+    ).toContain("token2022_rpc_unverified");
+    // Token-2022 honeypot extensions REJECTED
+    expect(
+      evaluateLaunchpadCandidate(baseCandidate, honeypotT22, nowMs).admitted,
+    ).toBe(false);
+    // Untrusted launchpad program REJECTED
+    expect(
+      evaluateLaunchpadCandidate(
+        { ...baseCandidate, launchpad: "evil-rug-pad" },
+        cleanT22,
+        nowMs,
+      ).reasons,
+    ).toContain("untrusted_launchpad_program");
+    // Ungraduated bonding curve REJECTED
+    expect(
+      evaluateLaunchpadCandidate(
+        { ...baseCandidate, graduatedPool: null },
+        cleanT22,
+        nowMs,
+      ).reasons,
+    ).toContain("ungraduated_bonding_curve");
+    // Dev holding >5% supply REJECTED
+    expect(
+      evaluateLaunchpadCandidate(
+        { ...baseCandidate, devBalancePct: 10.5 },
+        cleanT22,
+        nowMs,
+      ).reasons,
+    ).toContain("high_dev_balance");
+  });
+
+  it("blocks symbol impersonators & Raydium-blacklisted mints and renders GET /methodology with strict CSP", async () => {
+    const fakeSolMint = LIVE_NEW_MINT;
+    const blacklistedMint = SCAM_MINT;
+
+    const snapshot = buildRegistrySnapshot({
+      jupiter: new Map([
+        [
+          fakeSolMint,
+          {
+            mint: fakeSolMint,
+            symbol: "SOL", // Impersonating protected canonical SOL symbol!
+            name: "Fake Wrapped SOL",
+            decimals: 9,
+            program: "spl-token",
+            logoUrl: "https://cdn.example.com/fakesol.png",
+            website: null,
+            priceUsd: 70,
+            marketCapUsd: 10_000_000,
+            fdvUsd: 10_000_000,
+            liquidityUsd: 100_000,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 1500,
+            organicScore: 70,
+            change24hPct: 1,
+            volume24hUsd: 50_000,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: ["verified"],
+          },
+        ],
+        [
+          blacklistedMint,
+          {
+            mint: blacklistedMint,
+            symbol: "RUGME",
+            name: "Raydium Blacklisted",
+            decimals: 6,
+            program: "spl-token",
+            logoUrl: "https://cdn.example.com/rug.png",
+            website: null,
+            priceUsd: 0.5,
+            marketCapUsd: 5_000_000,
+            fdvUsd: 5_000_000,
+            liquidityUsd: 50_000,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 800,
+            organicScore: 50,
+            change24hPct: 0,
+            volume24hUsd: 20_000,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: ["verified"],
+          },
+        ],
+      ]),
+      raydium: {
+        mints: new Map(),
+        blacklist: new Set([blacklistedMint]),
+      },
+    });
+
+    expect(snapshot.tokens.find((t) => t.mint === fakeSolMint)).toBeUndefined();
+    expect(snapshot.tokens.find((t) => t.mint === blacklistedMint)).toBeUndefined();
+    expect(snapshot.pipeline?.symbolImpersonationsBlocked).toBe(1);
+    expect(snapshot.pipeline?.blocked).toBeGreaterThanOrEqual(1);
+
+    // GET /methodology renders live funnel stats, sources, launchpad gates, and strict rotating nonce CSP
+    const env = makeEnv({ TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY });
+    const res = await handleRequest(
+      new Request("https://tokens.pennysia.com/methodology"),
+      env,
+      { fetchImpl: createMultiSourceFixtureFetch() },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    const csp = res.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("connect-src 'none'");
+    expect(csp).not.toContain("unsafe-inline");
+    const html = await res.text();
+    const htmlNoScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(htmlNoScripts).not.toMatch(/\sstyle\s*=/i);
+    expect(htmlNoScripts).not.toMatch(/\son[a-z]+\s*=/i);
+    expect(html).toContain("Zero-Trust Solana Token Filtration Framework");
+    expect(html).toContain("Solana Launchpad Safety");
+    expect(html).toContain("Automated Re-Verification Cadence");
+    expect(html).toContain("Pump.fun");
+    expect(html).toContain("Raydium LaunchLab");
+    expect(html).toContain("Meteora DBC");
   });
 });

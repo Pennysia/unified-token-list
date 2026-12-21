@@ -6,6 +6,13 @@ import {
   sanitizeJupiterMarketMetrics,
 } from "./classifier.js";
 import {
+  buildProtectedSymbolMap,
+  computePriceDivergencePct,
+  computeTrustTier,
+  createEmptyPipelineStats,
+  isSymbolImpersonation,
+} from "./filtration.js";
+import {
   clearCoinGeckoCache,
   type CoinGeckoMarketRecord,
   type CoinGeckoSourceData,
@@ -20,6 +27,23 @@ import {
   fetchJupiterVerifiedSource,
   type JupiterTokenRecord,
 } from "./sources/jupiter.js";
+import {
+  fetchVerifiedLaunchpadSource,
+  type LaunchpadSourceResult,
+} from "./sources/launchpads.js";
+import {
+  fetchOrcaWhitelistedSource,
+  type OrcaTokenRecord,
+} from "./sources/orca.js";
+import {
+  fetchRaydiumMintListSource,
+  type RaydiumSourceData,
+} from "./sources/raydium.js";
+import {
+  fetchSanctumLstSource,
+  type SanctumLstRecord,
+} from "./sources/sanctum.js";
+import { clearSolanaRpcCache } from "./sources/solana-rpc.js";
 import {
   fetchTokensXyzSource,
   type TokensXyzTokenRecord,
@@ -289,6 +313,10 @@ export interface BuildRegistryOptions {
   tokensXyz?: ReadonlyMap<string, TokensXyzTokenRecord>;
   jupiter?: ReadonlyMap<string, JupiterTokenRecord>;
   jupiterSparklines?: ReadonlyMap<string, readonly number[]>;
+  sanctum?: ReadonlyMap<string, SanctumLstRecord>;
+  raydium?: RaydiumSourceData;
+  orca?: ReadonlyMap<string, OrcaTokenRecord>;
+  launchpads?: LaunchpadSourceResult;
   coingecko?: CoinGeckoSourceData;
   nowMs?: number;
 }
@@ -375,7 +403,31 @@ export function buildRegistrySnapshot(
   const tokensXyz = options.tokensXyz;
   const jupiter = options.jupiter;
   const jupiterSparklines = options.jupiterSparklines;
+  const sanctum = options.sanctum;
+  const raydium = options.raydium;
+  const orca = options.orca;
+  const launchpads = options.launchpads;
   const coingecko = options.coingecko;
+
+  const pipeline = createEmptyPipelineStats();
+  pipeline.sourceCounts = {
+    pennysia: seed.length,
+    "tokens.xyz": tokensXyz?.size ?? 0,
+    jupiter: jupiter?.size ?? 0,
+    sanctum: sanctum?.size ?? 0,
+    raydium: raydium?.mints.size ?? 0,
+    orca: orca?.size ?? 0,
+    launchpads: launchpads?.admitted.size ?? 0,
+    coingecko: coingecko ? Math.max(coingecko.byMint.size, coingecko.byId.size) : 0,
+  };
+  if (launchpads) {
+    pipeline.launchpadEvaluated = launchpads.evaluatedCount;
+    pipeline.launchpadRejected = launchpads.rejectedCount;
+    pipeline.launchpadAdmitted = launchpads.admitted.size;
+    pipeline.launchpadRejectionReasons = { ...launchpads.rejectionReasons };
+  }
+
+  const protectedSymbols = buildProtectedSymbolMap(seed);
 
   const seedByMint = new Map<string, CuratedSeedToken>();
   const seedOrder = new Map<string, number>();
@@ -399,10 +451,12 @@ export function buildRegistrySnapshot(
     }
   }
 
-  // Collect candidate mints ONLY from curated/verified authorities:
-  // Pennysia curated seed, KV overrides, Solana Foundation tokens.xyz, and Jupiter Verified.
-  // CoinGecko enriches these verified mints with live market intelligence & sparklines
-  // without ever injecting unverified CoinGecko-only / ghost-bridged / spam mints.
+  // Collect candidate mints ONLY from curated/verified admission authorities &
+  // 10-point RPC-verified graduated launchpad tokens:
+  // Pennysia seed, KV overrides, tokens.xyz, Jupiter Verified, Sanctum LSTs,
+  // Raydium Official Mint List, and verified Launchpads.
+  // Orca Whitelisted & CoinGecko corroborate and enrich admitted mints without
+  // injecting dormant or unverified mints.
   const allMints = new Set<string>();
   for (const mint of seedByMint.keys()) allMints.add(mint);
   for (const mint of overrideByMint.keys()) allMints.add(mint);
@@ -412,6 +466,16 @@ export function buildRegistrySnapshot(
   if (jupiter) {
     for (const mint of jupiter.keys()) allMints.add(mint);
   }
+  if (sanctum) {
+    for (const mint of sanctum.keys()) allMints.add(mint);
+  }
+  if (raydium) {
+    for (const mint of raydium.mints.keys()) allMints.add(mint);
+  }
+  if (launchpads) {
+    for (const mint of launchpads.admitted.keys()) allMints.add(mint);
+  }
+  pipeline.rawCandidates = allMints.size;
 
   const blockedSet = new Set<string>();
   const staticBlockedMints = new Set<string>(
@@ -429,22 +493,32 @@ export function buildRegistrySnapshot(
   for (const mint of allMints) {
     const override = overrideByMint.get(mint);
     const seedItem = seedByMint.get(mint);
+    const isCoreCurated = Boolean(override || seedItem);
 
-    // Layer 1: Blocked takes absolute precedence (KV override > static data/blocked.json > seed)
+    // Stage 1: Hard Blocklist & Kill-Switch (KV override > static data/blocked.json > Raydium blacklist)
     if (
       override?.status === "blocked" ||
       seedItem?.status === "blocked" ||
-      (staticBlockedMints.has(mint) && !override)
+      (staticBlockedMints.has(mint) && !override) ||
+      (!isCoreCurated && Boolean(raydium?.blacklist.has(mint)))
     ) {
       blockedSet.add(mint);
+      pipeline.blocked += 1;
       continue;
     }
 
     const txyz = tokensXyz?.get(mint);
     const jup = jupiter?.get(mint);
+    const sanc = sanctum?.get(mint);
+    const ray = raydium?.mints.get(mint);
+    const orc = orca?.get(mint);
+    const lp = launchpads?.admitted.get(mint);
     const cg = resolveCoingeckoMatch(
       mint,
-      override?.coingeckoId ?? seedItem?.coingeckoId ?? txyz?.coingeckoId,
+      override?.coingeckoId ??
+        seedItem?.coingeckoId ??
+        txyz?.coingeckoId ??
+        orc?.coingeckoId,
       coingecko,
     );
 
@@ -453,18 +527,27 @@ export function buildRegistrySnapshot(
       override?.symbol ??
       seedItem?.symbol ??
       txyz?.symbol ??
+      sanc?.symbol ??
       jup?.symbol ??
+      ray?.symbol ??
+      orc?.symbol ??
+      lp?.symbol ??
       cg?.symbol ??
       null;
     const name =
       override?.name ??
       seedItem?.name ??
       txyz?.name ??
+      sanc?.name ??
       jup?.name ??
+      ray?.name ??
+      orc?.name ??
+      lp?.name ??
       cg?.name ??
       null;
 
     if (!symbol || !name) {
+      pipeline.dustOrUnpricedPruned += 1;
       continue;
     }
 
@@ -472,21 +555,34 @@ export function buildRegistrySnapshot(
       override?.decimals ??
       seedItem?.decimals ??
       jup?.decimals ??
+      sanc?.decimals ??
+      ray?.decimals ??
       txyz?.decimals ??
+      orc?.decimals ??
+      lp?.decimals ??
       null;
 
     const program: TokenProgram =
       override?.program ??
       seedItem?.program ??
       jup?.program ??
+      sanc?.program ??
+      ray?.program ??
       txyz?.program ??
+      orc?.program ??
+      lp?.program ??
       "spl-token";
 
     const advisory: TokenAdvisory =
       txyz?.advisory === "flagged" ? "flagged" : "none";
 
+    const isLaunchpadOnly = Boolean(
+      lp && !isCoreCurated && !txyz && !jup && !sanc && !ray,
+    );
+
     // Status precedence:
-    //   KV Override > Pennysia seed > (advisory flagged -> listed) > tokens.xyz/Jupiter (verified) > CoinGecko (listed)
+    //   KV Override > Pennysia seed > (advisory flagged -> listed) >
+    //   tokens.xyz / Jupiter / Sanctum / Raydium (verified) > Launchpad-graduated (listed)
     let status: TokenStatus;
     if (override) {
       status = override.status;
@@ -494,7 +590,7 @@ export function buildRegistrySnapshot(
       status = seedItem.status;
     } else if (advisory === "flagged") {
       status = "listed";
-    } else if (txyz || jup) {
+    } else if (txyz || jup || sanc || ray) {
       status = "verified";
     } else {
       status = "listed";
@@ -505,8 +601,37 @@ export function buildRegistrySnapshot(
       ? classifyJupiterTags(jup.tags, symbol, name)
       : { lists: [], excluded: false };
 
-    const isCoreCurated = Boolean(override || seedItem);
     if (!isCoreCurated && jupClass.excluded) {
+      pipeline.deprecatedExcluded += 1;
+      continue;
+    }
+
+    // Sources provenance
+    const sources: string[] = [];
+    if (override) sources.push("kv-override");
+    if (seedItem) sources.push("pennysia");
+    if (txyz) sources.push("tokens.xyz");
+    if (jup) sources.push("jupiter");
+    if (sanc) sources.push("sanctum");
+    if (ray) sources.push("raydium");
+    if (orc) sources.push("orca");
+    if (lp) sources.push("launchpads");
+    if (cg) sources.push("coingecko");
+
+    // Stage 3: Protected Blue-Chip Symbol Impersonation Guard
+    const admissionSourceCount = [txyz, jup, sanc, ray, orc].filter(Boolean).length;
+    if (
+      isSymbolImpersonation({
+        mint,
+        symbol,
+        isCoreCurated,
+        hasTokensXyz: Boolean(txyz),
+        isLaunchpadOnly,
+        admissionSourceCount,
+        protectedSymbols,
+      })
+    ) {
+      pipeline.symbolImpersonationsBlocked += 1;
       continue;
     }
 
@@ -515,26 +640,39 @@ export function buildRegistrySnapshot(
       : mergeCuratedLists(
           seedItem?.lists,
           txyz?.lists,
+          sanc ? (["lsts"] as const) : undefined,
           jupClass.lists.length > 0 ? jupClass.lists : undefined,
         );
 
-    // Stale CoinGecko price guard: if CoinGecko has no active sparkline (frozen/inactive CG feed,
-    // e.g. dSOL at $128.92 vs live on-chain $73.36) while Jupiter has live liquid DEX pricing that
-    // diverges by > 20%, trust Jupiter's live on-chain price & market cap over the stale CG value.
+    // Stage 5: Cross-Source Price Consensus & Stale CoinGecko Guard
+    const onChainPriceUsd = jup?.priceUsd ?? lp?.priceUsd ?? null;
+    const onChainLiquidityUsd = jup?.liquidityUsd ?? lp?.liquidityUsd ?? null;
+    const onChainVolume24hUsd = jup?.volume24hUsd ?? lp?.volume24hUsd ?? null;
     const jupHasLiquidPrice =
-      jup?.priceUsd !== null &&
-      jup?.priceUsd !== undefined &&
-      ((jup.liquidityUsd ?? 0) >= 10_000 || (jup.volume24hUsd ?? 0) >= 5_000);
+      onChainPriceUsd !== null &&
+      ((onChainLiquidityUsd ?? 0) >= 10_000 || (onChainVolume24hUsd ?? 0) >= 5_000);
     const cgPriceStale =
       cg?.priceUsd !== null &&
       cg?.priceUsd !== undefined &&
       cg.sparkline7d === null &&
       jupHasLiquidPrice &&
-      Math.abs(cg.priceUsd - jup.priceUsd!) / jup.priceUsd! > 0.2;
+      Math.abs(cg.priceUsd - onChainPriceUsd!) / onChainPriceUsd! > 0.2;
+
+    if (cgPriceStale) {
+      pipeline.stalePricesOverridden += 1;
+    }
+
+    const priceDivergencePct =
+      !cgPriceStale && jupHasLiquidPrice
+        ? computePriceDivergencePct(cg?.priceUsd ?? null, onChainPriceUsd, 15)
+        : null;
+    if (priceDivergencePct !== null) {
+      pipeline.priceDivergenceWarnings += 1;
+    }
 
     const observedPriceUsd = cgPriceStale
-      ? jup.priceUsd!
-      : (cg?.priceUsd ?? txyz?.priceUsd ?? jup?.priceUsd ?? null);
+      ? onChainPriceUsd!
+      : (cg?.priceUsd ?? txyz?.priceUsd ?? onChainPriceUsd ?? null);
     const lists: CuratedListId[] =
       preliminaryLists.length > 0 || override?.lists !== undefined
         ? preliminaryLists
@@ -544,17 +682,9 @@ export function buildRegistrySnapshot(
               symbol,
               name,
               priceUsd: observedPriceUsd,
-              jupTags: jup?.tags,
+              jupTags: jup?.tags ?? lp?.tags,
             }),
           );
-
-    // Sources provenance
-    const sources: string[] = [];
-    if (override) sources.push("kv-override");
-    if (seedItem) sources.push("pennysia");
-    if (txyz) sources.push("tokens.xyz");
-    if (jup) sources.push("jupiter");
-    if (cg) sources.push("coingecko");
 
     // Metadata
     const logoUrl =
@@ -562,8 +692,12 @@ export function buildRegistrySnapshot(
         ? override.logoUrl
         : (seedItem?.logoUrl ??
           txyz?.logoUrl ??
+          sanc?.logoUrl ??
           cg?.logoUrl ??
           jup?.logoUrl ??
+          ray?.logoUrl ??
+          orc?.logoUrl ??
+          lp?.logoUrl ??
           null);
 
     const coingeckoId =
@@ -572,13 +706,14 @@ export function buildRegistrySnapshot(
         : (seedItem?.coingeckoId ??
           cg?.coingeckoId ??
           txyz?.coingeckoId ??
+          orc?.coingeckoId ??
           coingecko?.mintToId?.get(mint) ??
           null);
 
     const website =
       override?.website !== undefined
         ? override.website
-        : (seedItem?.website ?? txyz?.website ?? jup?.website ?? null);
+        : (seedItem?.website ?? txyz?.website ?? jup?.website ?? lp?.website ?? null);
 
     const notes =
       override?.notes !== undefined
@@ -586,25 +721,26 @@ export function buildRegistrySnapshot(
         : (seedItem?.notes ?? null);
 
     const risk: TokenRisk = {
-      mintAuthorityRevoked: jup?.mintAuthorityRevoked ?? null,
-      freezeAuthorityRevoked: jup?.freezeAuthorityRevoked ?? null,
-      organicScore: jup?.organicScore ?? null,
-      topHoldersPct: jup?.topHoldersPct ?? null,
+      mintAuthorityRevoked:
+        jup?.mintAuthorityRevoked ?? lp?.mintAuthorityDisabled ?? null,
+      freezeAuthorityRevoked:
+        jup?.freezeAuthorityRevoked ?? lp?.freezeAuthorityDisabled ?? null,
+      organicScore: jup?.organicScore ?? lp?.organicScore ?? null,
+      topHoldersPct: jup?.topHoldersPct ?? lp?.topHoldersPct ?? null,
     };
 
-    // Fail-closed metric sanity checks on Jupiter & tokens.xyz DEX stats (stocks,
-    // uncorroborated pre-minted mcap outliers like tSAT/CLSKx, spoofed wash volume / liquidity).
+    // Stage 4: Anti-Spoofing & Wash-Trading Metric Sanity Checks
     const isStockLike = lists.includes("stocks");
     const safeJup = sanitizeJupiterMarketMetrics({
       isStockLike,
       isCoreCurated,
       hasTokensXyz: Boolean(txyz),
       cgMarketCapUsd: cg?.marketCapUsd ?? null,
-      jupMarketCapUsd: jup?.marketCapUsd ?? null,
-      jupFdvUsd: jup?.fdvUsd ?? null,
-      jupVolume24hUsd: jup?.volume24hUsd ?? null,
-      jupVolume1hUsd: jup?.volume1hUsd ?? null,
-      jupLiquidityUsd: jup?.liquidityUsd ?? null,
+      jupMarketCapUsd: jup?.marketCapUsd ?? lp?.marketCapUsd ?? null,
+      jupFdvUsd: jup?.fdvUsd ?? lp?.fdvUsd ?? null,
+      jupVolume24hUsd: jup?.volume24hUsd ?? lp?.volume24hUsd ?? null,
+      jupVolume1hUsd: jup?.volume1hUsd ?? lp?.volume1hUsd ?? null,
+      jupLiquidityUsd: jup?.liquidityUsd ?? lp?.liquidityUsd ?? null,
     });
 
     const observedLiquidityUsd = safeJup.liquidityUsd ?? txyz?.liquidityUsd ?? null;
@@ -625,8 +761,12 @@ export function buildRegistrySnapshot(
     // Derive exact observed 24h % change from real 7D sparkline trailing 24h observations
     // (CoinGecko or Jupiter Datapi on-chain candles) ONLY when upstream omitted change24hPct.
     let derivedChange24hPct: number | null = cgPriceStale
-      ? (jup?.change24hPct ?? null)
-      : (cg?.change24hPct ?? txyz?.change24hPct ?? jup?.change24hPct ?? null);
+      ? (jup?.change24hPct ?? lp?.change24hPct ?? null)
+      : (cg?.change24hPct ??
+        txyz?.change24hPct ??
+        jup?.change24hPct ??
+        lp?.change24hPct ??
+        null);
     const realSpark7d = cg?.sparkline7d ?? jupiterSparklines?.get(mint) ?? null;
     if (derivedChange24hPct === null && realSpark7d && realSpark7d.length >= 12) {
       const sliceCount = Math.max(12, Math.round(realSpark7d.length / 7) + 2);
@@ -645,7 +785,11 @@ export function buildRegistrySnapshot(
     const market: TokenMarket = {
       priceUsd: observedPriceUsd,
       change1hPct:
-        cg?.change1hPct ?? txyz?.change1hPct ?? jup?.change1hPct ?? null,
+        cg?.change1hPct ??
+        txyz?.change1hPct ??
+        jup?.change1hPct ??
+        lp?.change1hPct ??
+        null,
       change24hPct: derivedChange24hPct,
       change7dPct: cgPriceStale ? null : (cg?.change7dPct ?? null),
       marketCapUsd: cgPriceStale
@@ -659,37 +803,37 @@ export function buildRegistrySnapshot(
       circulatingSupply:
         cg?.circulatingSupply ??
         jup?.circulatingSupply ??
+        lp?.circulatingSupply ??
         txyz?.circulatingSupply ??
         null,
       totalSupply:
-        cg?.totalSupply ?? jup?.totalSupply ?? txyz?.totalSupply ?? null,
+        cg?.totalSupply ??
+        jup?.totalSupply ??
+        lp?.totalSupply ??
+        txyz?.totalSupply ??
+        null,
       maxSupply: cg?.maxSupply ?? null,
       liquidityUsd: observedLiquidityUsd,
-      holders: jup?.holders ?? txyz?.holders ?? null,
+      holders: jup?.holders ?? lp?.holders ?? txyz?.holders ?? null,
       volume1hUsd: safeJup.volume1hUsd ?? txyz?.volume1hUsd ?? null,
-      trades1h: jup?.trades1h ?? txyz?.trades1h ?? null,
-      traders1h: jup?.traders1h ?? txyz?.traders1h ?? null,
-      trades24h: jup?.trades24h ?? txyz?.trades24h ?? null,
-      traders24h: jup?.traders24h ?? txyz?.traders24h ?? null,
+      trades1h: jup?.trades1h ?? lp?.trades1h ?? txyz?.trades1h ?? null,
+      traders1h: jup?.traders1h ?? lp?.traders1h ?? txyz?.traders1h ?? null,
+      trades24h: jup?.trades24h ?? lp?.trades24h ?? txyz?.trades24h ?? null,
+      traders24h: jup?.traders24h ?? lp?.traders24h ?? txyz?.traders24h ?? null,
       sparkline7d: realSpark7d,
     };
 
-    // Active Curated Quality Gate (production data hygiene):
-    // Always keep 100% of Pennysia Curated (data/curated.json) & KV overrides.
-    // For external tokens (tokens.xyz / Jupiter Verified):
-    //   1. Must have a live observed price.
-    //   2. Tokenized equities/stocks must have real tradeable DEX liquidity (>= $1K) or 24h vol (>= $500)
-    //      — eliminates ~220 dust-pool xStock/Ondo shells with distorted spot prices.
-    //   3. Non-stock Jupiter-only tokens must have a logo and real activity (liq >= $1K, vol >= $500,
-    //      or corroborated institutional RWA/stablecoin mcap >= $1M).
+    // Stage 4b: Active Curated Quality Gate (production data hygiene)
     if (!isCoreCurated) {
       if (market.priceUsd === null) {
+        pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
       const hasTradeActivity =
         (market.liquidityUsd !== null && market.liquidityUsd >= 1_000) ||
         (market.volume24hUsd !== null && market.volume24hUsd >= 500);
       if (isStockLike && !hasTradeActivity) {
+        pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
       if (!txyz) {
@@ -705,15 +849,24 @@ export function buildRegistrySnapshot(
             cg?.marketCapUsd !== undefined &&
             cg.marketCapUsd >= 500_000);
         if (!hasLogo || !hasActivity) {
+          pipeline.dustOrUnpricedPruned += 1;
           continue;
         }
       }
     }
 
-    const twitter = jup?.twitter ?? null;
-    const telegram = jup?.telegram ?? null;
-    const socials =
-      twitter || telegram ? { twitter, telegram } : null;
+    const twitter = jup?.twitter ?? lp?.twitter ?? null;
+    const telegram = jup?.telegram ?? lp?.telegram ?? null;
+    const socials = twitter || telegram ? { twitter, telegram } : null;
+
+    // Stage 6: Deterministic Trust Tier
+    const trustTier = computeTrustTier({
+      advisory,
+      isCoreCurated,
+      isLaunchpadOnly,
+      sources,
+    });
+    pipeline.tierCounts[trustTier] += 1;
 
     tokens.push({
       mint,
@@ -732,6 +885,9 @@ export function buildRegistrySnapshot(
       risk,
       market,
       socials,
+      trustTier,
+      launchpad: lp?.launchpad ?? null,
+      priceDivergencePct,
     });
   }
 
@@ -806,6 +962,10 @@ export function buildRegistrySnapshot(
   if (overrides.length > 0) sourcesActive.push("kv-override");
   if (tokensXyz && tokensXyz.size > 0) sourcesActive.push("tokens.xyz");
   if (jupiter && jupiter.size > 0) sourcesActive.push("jupiter");
+  if (sanctum && sanctum.size > 0) sourcesActive.push("sanctum");
+  if (raydium && raydium.mints.size > 0) sourcesActive.push("raydium");
+  if (orca && orca.size > 0) sourcesActive.push("orca");
+  if (launchpads && launchpads.admitted.size > 0) sourcesActive.push("launchpads");
   if (coingecko && (coingecko.byMint.size > 0 || coingecko.byId.size > 0)) {
     sourcesActive.push("coingecko");
   }
@@ -813,6 +973,10 @@ export function buildRegistrySnapshot(
   const hasLiveUpstreams =
     (tokensXyz?.size ?? 0) > 0 ||
     (jupiter?.size ?? 0) > 0 ||
+    (sanctum?.size ?? 0) > 0 ||
+    (raydium?.mints.size ?? 0) > 0 ||
+    (orca?.size ?? 0) > 0 ||
+    (launchpads?.admitted.size ?? 0) > 0 ||
     (coingecko?.byMint.size ?? 0) > 0 ||
     (coingecko?.byId.size ?? 0) > 0;
 
@@ -822,6 +986,7 @@ export function buildRegistrySnapshot(
       : maxUpdatedAt;
 
   const blockedMints = Array.from(blockedSet).sort();
+  pipeline.publishedTotal = tokens.length;
 
   return {
     updatedAt,
@@ -832,6 +997,7 @@ export function buildRegistrySnapshot(
     tokens,
     verifiedMints,
     blockedMints,
+    pipeline,
   };
 }
 
@@ -855,8 +1021,9 @@ export function selectShowcaseTokens(
 export function toPrivateApiSnapshot(
   snapshot: PennysiaPrivateRegistryPayload,
 ): PennysiaPrivateRegistryPayload {
+  const { pipeline: _pipe, ...compactSnapshot } = snapshot;
   return {
-    ...snapshot,
+    ...compactSnapshot,
     tokens: snapshot.tokens.map((token) => {
       const {
         sparkline7d: _s,
@@ -868,7 +1035,13 @@ export function toPrivateApiSnapshot(
         ...compactMarket
       } = token.market;
       const { topHoldersPct: _th, ...compactRisk } = token.risk;
-      const { socials: _soc, ...compactToken } = token;
+      const {
+        socials: _soc,
+        trustTier: _tt,
+        launchpad: _lp,
+        priceDivergencePct: _pd,
+        ...compactToken
+      } = token;
       return {
         ...compactToken,
         risk: compactRisk,
@@ -921,6 +1094,7 @@ export function clearAllRegistryCaches(): void {
   clearCoinGeckoCache();
   clearJupiterSparklineCache();
   clearSolanaPoolsCache();
+  clearSolanaRpcCache();
 }
 
 export interface GetPrivateRegistryOptions {
@@ -955,7 +1129,16 @@ async function buildLiveRegistrySnapshot(
   options: GetPrivateRegistryOptions,
 ): Promise<PennysiaPrivateRegistryPayload> {
   const nowMs = options.nowMs ?? Date.now();
-  const [overrides, tokensXyz, jupiter, coingecko] = await Promise.all([
+  const [
+    overrides,
+    tokensXyz,
+    jupiter,
+    sanctum,
+    raydium,
+    orca,
+    launchpads,
+    coingecko,
+  ] = await Promise.all([
     listKvOverrides(env.OVERRIDES_KV),
     fetchTokensXyzSource({
       apiKey: env.TOKENS_XYZ_API_KEY,
@@ -964,6 +1147,21 @@ async function buildLiveRegistrySnapshot(
     fetchJupiterVerifiedSource({
       apiKey: env.JUPITER_API_KEY,
       fetchImpl: options.fetchImpl,
+    }),
+    fetchSanctumLstSource({
+      fetchImpl: options.fetchImpl,
+    }),
+    fetchRaydiumMintListSource({
+      fetchImpl: options.fetchImpl,
+    }),
+    fetchOrcaWhitelistedSource({
+      fetchImpl: options.fetchImpl,
+    }),
+    fetchVerifiedLaunchpadSource({
+      apiKey: env.JUPITER_API_KEY,
+      rpcUrl: env.SOLANA_RPC_URL,
+      fetchImpl: options.fetchImpl,
+      nowMs,
     }),
     fetchCoinGeckoSource({
       apiKey: env.COINGECKO_API_KEY,
@@ -1060,6 +1258,10 @@ async function buildLiveRegistrySnapshot(
     overrides,
     tokensXyz,
     jupiter,
+    sanctum,
+    raydium,
+    orca,
+    launchpads,
     coingecko,
     nowMs,
   });
@@ -1096,6 +1298,10 @@ async function buildLiveRegistrySnapshot(
     tokensXyz,
     jupiter,
     jupiterSparklines,
+    sanctum,
+    raydium,
+    orca,
+    launchpads,
     coingecko,
     nowMs,
   });

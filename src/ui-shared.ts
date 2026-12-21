@@ -60,6 +60,14 @@ export function formatSourceLabel(source: string): string {
       return "tokens.xyz";
     case "jupiter":
       return "Jupiter";
+    case "sanctum":
+      return "Sanctum";
+    case "raydium":
+      return "Raydium";
+    case "orca":
+      return "Orca";
+    case "launchpads":
+      return "Launchpads";
     case "coingecko":
       return "CoinGecko";
     case "kv-override":
@@ -362,6 +370,7 @@ export function renderSiteFooterHtml(tradeBaseUrl: string): string {
       <nav class="footer-links" aria-label="Footer links">
         <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Prime Broker</a>
         <a href="/">Explore</a>
+        <a href="/methodology">Methodology</a>
         <a href="${safeTradeBaseUrl}/faq" target="_blank" rel="noopener noreferrer">FAQ</a>
         <a href="${safeTradeBaseUrl}/terms" target="_blank" rel="noopener noreferrer">Terms</a>
         <a href="${safeTradeBaseUrl}/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>

@@ -22,6 +22,7 @@ import {
 import { fetchCoinGeckoTokenProfile } from "./sources/coingecko.js";
 import { fetchSolanaTokenPools } from "./sources/geckoterminal.js";
 import { fetchJupiterSparkline } from "./sources/jupiter.js";
+import { buildMethodologyCsp, renderMethodologyHtml } from "./methodology.js";
 import { buildShowcaseCsp, renderShowcaseHtml } from "./showcase.js";
 import {
   buildTokenDetailCsp,
@@ -193,6 +194,7 @@ export async function handleRequest(
       .slice(0, 10);
     const urls = [
       `  <url><loc>${escapeHtml(url.origin)}/</loc><lastmod>${lastMod}</lastmod><changefreq>hourly</changefreq><priority>1.0</priority></url>`,
+      `  <url><loc>${escapeHtml(url.origin)}/methodology</loc><lastmod>${lastMod}</lastmod><changefreq>daily</changefreq><priority>0.9</priority></url>`,
       ...publicTokens.map(
         (t) =>
           `  <url><loc>${escapeHtml(url.origin)}/token/${encodeURIComponent(t.mint)}</loc><lastmod>${lastMod}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>`,
@@ -233,6 +235,30 @@ export async function handleRequest(
       headers: htmlSecurityHeaders(
         buildShowcaseCsp(nonce),
         "public, max-age=60, stale-while-revalidate=300",
+      ),
+    });
+  }
+
+  // 1b. Public Trust & Filtration Methodology page: GET /methodology (and HEAD /methodology)
+  if (
+    (pathname === "/methodology" || pathname === "/methodology/") &&
+    (method === "GET" || method === "HEAD")
+  ) {
+    const snapshot = await getPrivateRegistry(env, registryOptions);
+    const publicTokens = selectShowcaseTokens(snapshot);
+    const nonce = generateCspNonce();
+    const html = renderMethodologyHtml({
+      snapshot,
+      publicTokens,
+      nonce,
+      tradeBaseUrl: env.UPB_APP_URL,
+      initialTheme,
+    });
+    return new Response(method === "HEAD" ? null : html, {
+      status: 200,
+      headers: htmlSecurityHeaders(
+        buildMethodologyCsp(nonce),
+        "public, max-age=120",
       ),
     });
   }

@@ -5,9 +5,9 @@ import {
   CURATED_LIST_IDS,
   type CuratedSeedToken,
   isValidSolanaMint,
-  TOKEN_2022_PROGRAM_ID,
   validateCuratedSeedToken,
 } from "../src/types.js";
+import { parseOnChainMintAccount } from "../src/sources/solana-rpc.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CURATED_PATH = resolve(__dirname, "../data/curated.json");
@@ -61,6 +61,9 @@ async function verifyLogoReachability(
 
 async function verifyOnChainRpc(tokens: readonly CuratedSeedToken[]): Promise<number> {
   let mismatches = 0;
+  let permanentDelegateCount = 0;
+  let transferHookCount = 0;
+  let transferFeeCount = 0;
   const BATCH = 100;
   for (let i = 0; i < tokens.length; i += BATCH) {
     const chunk = tokens.slice(i, i + BATCH);
@@ -80,38 +83,67 @@ async function verifyOnChainRpc(tokens: readonly CuratedSeedToken[]): Promise<nu
     }
     const json = (await res.json()) as {
       result?: {
-        value?: Array<{
-          owner?: string;
-          data?: { parsed?: { info?: { decimals?: number } } };
-        } | null>;
+        value?: Array<unknown>;
       };
     };
     const values = json.result?.value ?? [];
     for (let j = 0; j < chunk.length; j += 1) {
       const tok = chunk[j]!;
-      const acct = values[j];
-      if (!acct) {
-        console.error(`  [RPC] Missing on-chain mint account: ${tok.symbol} (${tok.mint})`);
+      const info = parseOnChainMintAccount(tok.mint, values[j]);
+      if (!info.exists || !info.isInitialized) {
+        console.error(
+          `  [RPC] Missing or uninitialized on-chain mint account: ${tok.symbol} (${tok.mint})`,
+        );
         mismatches += 1;
         continue;
       }
-      const actualProgram =
-        acct.owner === TOKEN_2022_PROGRAM_ID ? "token-2022" : "spl-token";
-      if (actualProgram !== tok.program) {
+      if (info.program !== tok.program) {
         console.error(
-          `  [RPC] Program mismatch for ${tok.symbol}: curated=${tok.program} on-chain=${actualProgram}`,
+          `  [RPC] Program mismatch for ${tok.symbol}: curated=${tok.program} on-chain=${info.program}`,
         );
         mismatches += 1;
       }
-      const actualDecimals = acct.data?.parsed?.info?.decimals;
-      if (typeof actualDecimals === "number" && actualDecimals !== tok.decimals) {
+      if (info.decimals !== null && info.decimals !== tok.decimals) {
         console.error(
-          `  [RPC] Decimals mismatch for ${tok.symbol}: curated=${tok.decimals} on-chain=${actualDecimals}`,
+          `  [RPC] Decimals mismatch for ${tok.symbol}: curated=${tok.decimals} on-chain=${info.decimals}`,
+        );
+        mismatches += 1;
+      }
+      if (info.extensions.hasPermanentDelegate) permanentDelegateCount += 1;
+      if (
+        info.extensions.hasTransferHookProgram ||
+        info.extensions.hasTransferHookAuthority
+      ) {
+        transferHookCount += 1;
+      }
+      if (
+        (info.extensions.transferFeeBps ?? 0) > 0 ||
+        info.extensions.hasTransferFeeAuthority
+      ) {
+        transferFeeCount += 1;
+      }
+      // Flag unexpected non-transferable or high transfer fee (>5%) on non-RWA/stablecoin tokens
+      const isRegulatedClass =
+        tok.lists.includes("rwas") ||
+        tok.lists.includes("stocks") ||
+        tok.lists.includes("stablecoins");
+      if (info.extensions.hasNonTransferable && !isRegulatedClass) {
+        console.error(
+          `  [RPC] Unexpected NonTransferable extension on ${tok.symbol} (${tok.mint})`,
+        );
+        mismatches += 1;
+      }
+      if ((info.extensions.transferFeeBps ?? 0) > 500) {
+        console.error(
+          `  [RPC] Excessive Token-2022 transfer fee (${info.extensions.transferFeeBps} bps) on ${tok.symbol}`,
         );
         mismatches += 1;
       }
     }
   }
+  console.log(
+    `  [RPC] Token-2022 extension inventory (regulated assets disclosed): permanentDelegate=${permanentDelegateCount}, transferHook=${transferHookCount}, transferFeeConfig=${transferFeeCount}`,
+  );
   return mismatches;
 }
 

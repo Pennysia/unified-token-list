@@ -687,6 +687,23 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       label: "Jupiter Verified",
       attested: token.sources.includes("jupiter"),
     },
+    ...(token.sources.includes("sanctum")
+      ? [{ label: "Sanctum Verified LST", attested: true }]
+      : []),
+    ...(token.sources.includes("raydium")
+      ? [{ label: "Raydium Official List", attested: true }]
+      : []),
+    ...(token.sources.includes("orca")
+      ? [{ label: "Orca Whitelisted", attested: true }]
+      : []),
+    ...(token.sources.includes("launchpads")
+      ? [
+          {
+            label: `Audited Launchpad (${token.launchpad ?? "RPC verified"})`,
+            attested: true,
+          },
+        ]
+      : []),
     {
       label: "CoinGecko",
       attested: token.sources.includes("coingecko"),
@@ -2154,7 +2171,10 @@ ${SHARED_THEME_CSS}
         ${marketsSectionHtml}
 
         <section class="detail-section" aria-label="Security and attestations">
-          <h2 class="section-heading">Security</h2>
+          <div class="section-head-row">
+            <h2 class="section-heading">Security</h2>
+            <a class="section-sub" href="/methodology">How we verify &rarr;</a>
+          </div>
           <div class="security-grid">
             <div class="sec-card">
               ${pegSectionHtml}

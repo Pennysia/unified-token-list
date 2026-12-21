@@ -12,6 +12,32 @@ export type TokenStatus = (typeof TOKEN_STATUSES)[number];
 export const TOKEN_ADVISORIES = ["none", "flagged"] as const;
 export type TokenAdvisory = (typeof TOKEN_ADVISORIES)[number];
 
+export const TOKEN_TRUST_TIERS = [
+  "core-curated",
+  "multi-source",
+  "active-verified",
+  "launchpad-graduated",
+  "flagged",
+] as const;
+export type TokenTrustTier = (typeof TOKEN_TRUST_TIERS)[number];
+
+export interface PipelineStats {
+  rawCandidates: number;
+  blocked: number;
+  deprecatedExcluded: number;
+  symbolImpersonationsBlocked: number;
+  dustOrUnpricedPruned: number;
+  launchpadEvaluated: number;
+  launchpadRejected: number;
+  launchpadAdmitted: number;
+  launchpadRejectionReasons: Record<string, number>;
+  stalePricesOverridden: number;
+  priceDivergenceWarnings: number;
+  publishedTotal: number;
+  tierCounts: Record<TokenTrustTier, number>;
+  sourceCounts: Record<string, number>;
+}
+
 export const CURATED_LIST_SPECS = [
   {
     id: "majors",
@@ -164,6 +190,12 @@ export interface RegistryToken {
   market: TokenMarket;
   /** UI-only social links stripped from /private/v1/tokens. */
   socials?: TokenSocials | null;
+  /** UI-only trust tier from the 6-stage filtration engine (stripped from /private/v1/tokens). */
+  trustTier?: TokenTrustTier;
+  /** UI-only audited Solana launchpad origin if graduated via launchpad pipeline (stripped from /private/v1/tokens). */
+  launchpad?: string | null;
+  /** UI-only cross-source price divergence % warning when live feeds differ >15% (stripped from /private/v1/tokens). */
+  priceDivergencePct?: number | null;
 }
 
 export interface RegistryListInfo {
@@ -182,6 +214,8 @@ export interface PennysiaPrivateRegistryPayload {
   tokens: RegistryToken[];
   verifiedMints: string[];
   blockedMints: string[];
+  /** UI-only live filtration pipeline funnel telemetry (stripped from /private/v1/tokens). */
+  pipeline?: PipelineStats;
 }
 
 export type PrivateRegistryResponse = PennysiaPrivateRegistryPayload;
@@ -209,6 +243,7 @@ export interface WorkerEnv {
   JUPITER_API_KEY?: string;
   COINGECKO_API_KEY?: string;
   COINGECKO_PLAN?: string;
+  SOLANA_RPC_URL?: string;
   OVERRIDES_KV?: KVNamespace;
 }
 
