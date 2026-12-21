@@ -24,6 +24,7 @@ import {
 import { clearSolanaPoolsCache } from "./sources/geckoterminal.js";
 import {
   clearJupiterSparklineCache,
+  clearJupiterVerifiedCache,
   fetchJupiterSparklinesByMints,
   fetchJupiterTokensByMints,
   fetchJupiterVerifiedSource,
@@ -1387,6 +1388,7 @@ export function clearAllRegistryCaches(): void {
   noKvInFlight = null;
   clearCoinGeckoCache();
   clearJupiterSparklineCache();
+  clearJupiterVerifiedCache();
   clearSolanaPoolsCache();
   clearSolanaRpcCache();
   clearRugCheckCache();
@@ -1455,6 +1457,8 @@ async function buildLiveRegistrySnapshot(
     fetchJupiterVerifiedSource({
       apiKey: env.JUPITER_API_KEY,
       fetchImpl: options.fetchImpl,
+      nowMs,
+      bypassCache: options.bypassCache,
     }),
     fetchSanctumLstSource({
       fetchImpl: options.fetchImpl,

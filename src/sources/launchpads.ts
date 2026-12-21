@@ -708,6 +708,8 @@ export async function fetchVerifiedLaunchpadSource(options: {
   const headers: Record<string, string> = {};
   if (apiKey) headers["x-api-key"] = apiKey;
 
+  const skipExtraGt =
+    options.venueDiscovery !== undefined && options.venueDiscovery.byMint.size > 0;
   const [jupFeeds, gtFeeds] = await Promise.all([
     Promise.all(
       JUPITER_LAUNCHPAD_DISCOVERY_PATHS.map((path) =>
@@ -718,15 +720,17 @@ export async function fetchVerifiedLaunchpadSource(options: {
         }),
       ),
     ),
-    Promise.all(
-      GECKOTERMINAL_SOLANA_DISCOVERY_URLS.map((url) =>
-        fetchJsonWithTimeout(url, {
-          headers: { accept: "application/json" },
-          timeoutMs: Math.min(timeoutMs, 4_000),
-          fetchImpl: options.fetchImpl,
-        }),
-      ),
-    ),
+    skipExtraGt
+      ? Promise.resolve<unknown[]>([])
+      : Promise.all(
+          GECKOTERMINAL_SOLANA_DISCOVERY_URLS.map((url) =>
+            fetchJsonWithTimeout(url, {
+              headers: { accept: "application/json" },
+              timeoutMs: Math.min(timeoutMs, 4_000),
+              fetchImpl: options.fetchImpl,
+            }),
+          ),
+        ),
   ]);
 
   const byMint = new Map<string, RawLaunchpadCandidate>();

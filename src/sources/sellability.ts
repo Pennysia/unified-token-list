@@ -192,13 +192,18 @@ export async function checkRoundTripSellabilityBatch(
   } = {},
 ): Promise<Map<string, RoundTripSellabilityResult>> {
   const out = new Map<string, RoundTripSellabilityResult>();
-  const maxMints = options.maxMints ?? 16;
-  const concurrency = Math.max(1, Math.min(4, options.concurrency ?? 3));
+  const maxMints = options.maxMints ?? 8;
+  const concurrency = Math.max(1, Math.min(3, options.concurrency ?? 1));
   const unique = Array.from(new Set(mints.filter((m) => isValidSolanaMint(m)))).slice(
     0,
     maxMints,
   );
   if (unique.length === 0) return out;
+
+  // Pace live public Jupiter quote calls gently so we never trigger 429 burst limits;
+  // never sleep when fetchImpl is injected (unit tests).
+  const paceMs =
+    options.fetchImpl === undefined && !options.apiKey?.trim() ? 250 : 0;
 
   let cursor = 0;
   const worker = async () => {
@@ -209,6 +214,9 @@ export async function checkRoundTripSellabilityBatch(
       if (!mint) break;
       const res = await checkRoundTripSellability(mint, options);
       out.set(mint, res);
+      if (paceMs > 0 && cursor < unique.length) {
+        await new Promise((r) => setTimeout(r, paceMs));
+      }
     }
   };
 

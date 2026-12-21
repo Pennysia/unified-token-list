@@ -7,6 +7,7 @@ import {
   nonNegativeIntOrNull,
   nonNegativeNumberOrNull,
   positiveNumberOrNull,
+  runWithConcurrency,
   trimmedStringOrNull,
 } from "./fetch-utils.js";
 
@@ -80,6 +81,7 @@ const QUOTE_MINTS = new Set<string>([
 ]);
 
 const VENUE_CACHE_TTL_MS = 5 * 60 * 1000;
+const VENUE_STALE_TTL_MS = 15 * 60 * 1000;
 
 export interface VenueDiscoveryRecord {
   mint: string;
@@ -552,18 +554,22 @@ export async function fetchMultiVenueDiscovery(options: {
     ? [...GECKOTERMINAL_VENUE_FEEDS, ...GECKOTERMINAL_DEEP_EXTRA_FEEDS]
     : [...GECKOTERMINAL_VENUE_FEEDS];
 
-  const [gtResults, raydiumPools, raydiumPoolsP2, dsBoosts, dsProfiles] =
+  const gtResults: Array<{
+    feed: (typeof gtFeeds)[number];
+    payload: unknown;
+  }> = [];
+
+  const [_, raydiumPools, raydiumPoolsP2, dsBoosts, dsProfiles] =
     await Promise.all([
-      Promise.all(
-        gtFeeds.map(async (feed) => ({
-          feed,
-          payload: await fetchJsonWithTimeout(feed.url, {
-            headers,
-            timeoutMs,
-            fetchImpl: options.fetchImpl,
-          }),
-        })),
-      ),
+      // Bound GeckoTerminal concurrency to 2 to avoid public 429 burst throttling
+      runWithConcurrency(gtFeeds, 2, async (feed) => {
+        const payload = await fetchJsonWithTimeout(feed.url, {
+          headers,
+          timeoutMs,
+          fetchImpl: options.fetchImpl,
+        });
+        gtResults.push({ feed, payload });
+      }),
       fetchJsonWithTimeout(RAYDIUM_TOP_POOLS_URL, {
         headers,
         timeoutMs,
@@ -587,6 +593,7 @@ export async function fetchMultiVenueDiscovery(options: {
         fetchImpl: options.fetchImpl,
       }),
     ]);
+  void _;
 
   const byMint = new Map<string, VenueDiscoveryRecord>();
   const venuesByMint = new Map<string, Set<string>>();
@@ -649,13 +656,35 @@ export async function fetchMultiVenueDiscovery(options: {
     rec.launchpad ??= inferLaunchpadFromMintAndVenues(rec.mint, rec.venues);
   }
 
+  // If GeckoTerminal transiently 429'd while we still have a recent (<15m) cached discovery,
+  // carry forward cached venue tags for any missing venues so live reads never lose PumpSwap/LaunchLab/Meteora.
+  if (
+    options.fetchImpl === undefined &&
+    cachedDiscovery &&
+    now - cachedDiscovery.fetchedAt < VENUE_STALE_TTL_MS
+  ) {
+    for (const v of cachedDiscovery.result.activeVenues) {
+      if (!activeVenuesSet.has(v)) {
+        activeVenuesSet.add(v);
+        for (const [m, rec] of cachedDiscovery.result.byMint) {
+          if (rec.venues.includes(v) && !byMint.has(m)) {
+            byMint.set(m, { ...rec, venues: [...rec.venues] });
+            venuesByMint.set(m, new Set(rec.venues));
+          }
+        }
+      }
+    }
+  }
+
   const result: MultiVenueDiscoveryResult = {
     byMint,
     venuesByMint,
     activeVenues: Array.from(activeVenuesSet),
   };
 
-  if (useCache && byMint.size > 0) {
+  // Always warm cache from live discovery (including Cron `deep: true` sweeps)
+  // so subsequent HTTP reads reuse the deep multi-venue set with zero extra GeckoTerminal calls.
+  if (options.fetchImpl === undefined && byMint.size > 0) {
     cachedDiscovery = { fetchedAt: now, result };
   }
 

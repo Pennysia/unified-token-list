@@ -35,16 +35,30 @@ const JUPITER_SPARKLINE_CACHE_TTL_MS = 15 * 60 * 1000;
 const JUPITER_SPARKLINE_MAX_CACHE = 400;
 const JUPITER_SPARKLINE_TIMEOUT_MS = 3_500;
 const JUPITER_SPARKLINE_POINTS = 168;
+const JUPITER_VERIFIED_TIMEOUT_MS = 8_000;
+const JUPITER_VERIFIED_FRESH_TTL_MS = 3 * 60 * 1000;
+const JUPITER_VERIFIED_STALE_TTL_MS = 15 * 60 * 1000;
 
 interface SparklineCacheEntry {
   fetchedAt: number;
   points: readonly number[] | null;
 }
 
+interface VerifiedCacheEntry {
+  endpoint: string;
+  fetchedAt: number;
+  records: Map<string, JupiterTokenRecord>;
+}
+
 const jupiterSparklineCache = new Map<string, SparklineCacheEntry>();
+let jupiterVerifiedCache: VerifiedCacheEntry | null = null;
 
 export function clearJupiterSparklineCache(): void {
   jupiterSparklineCache.clear();
+}
+
+export function clearJupiterVerifiedCache(): void {
+  jupiterVerifiedCache = null;
 }
 
 export interface JupiterTokenRecord {
@@ -90,6 +104,8 @@ export interface FetchJupiterOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   endpoint?: string;
+  nowMs?: number;
+  bypassCache?: boolean;
 }
 
 function parseJupiterRecord(
@@ -247,7 +263,6 @@ function parseJupiterRecord(
 export async function fetchJupiterVerifiedSource(
   options: FetchJupiterOptions = {},
 ): Promise<Map<string, JupiterTokenRecord>> {
-  const result = new Map<string, JupiterTokenRecord>();
   const apiKey = options.apiKey?.trim();
   const endpoint =
     options.endpoint ??
@@ -259,21 +274,35 @@ export async function fetchJupiterVerifiedSource(
         : JUPITER_LITE_LST_URL
       : null;
 
+  const now = options.nowMs ?? Date.now();
+  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  if (
+    useCache &&
+    jupiterVerifiedCache &&
+    jupiterVerifiedCache.endpoint === endpoint &&
+    now - jupiterVerifiedCache.fetchedAt >= 0 &&
+    now - jupiterVerifiedCache.fetchedAt < JUPITER_VERIFIED_FRESH_TTL_MS
+  ) {
+    return new Map(jupiterVerifiedCache.records);
+  }
+
+  const result = new Map<string, JupiterTokenRecord>();
   const headers: Record<string, string> = {};
   if (apiKey) {
     headers["x-api-key"] = apiKey;
   }
+  const timeoutMs = options.timeoutMs ?? JUPITER_VERIFIED_TIMEOUT_MS;
 
   const [payload, lstPayload] = await Promise.all([
     fetchJsonWithTimeout(endpoint, {
       headers,
-      timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
+      timeoutMs,
       fetchImpl: options.fetchImpl,
     }),
     lstEndpoint
       ? fetchJsonWithTimeout(lstEndpoint, {
           headers,
-          timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
+          timeoutMs,
           fetchImpl: options.fetchImpl,
         })
       : Promise.resolve(null),
@@ -293,6 +322,23 @@ export async function fetchJupiterVerifiedSource(
         if (!rec.tags.includes("lst")) rec.tags.push("lst");
         result.set(rec.mint, rec);
       }
+    }
+  }
+
+  if (options.fetchImpl === undefined) {
+    if (result.size > 0) {
+      jupiterVerifiedCache = {
+        endpoint,
+        fetchedAt: now,
+        records: new Map(result),
+      };
+    } else if (
+      jupiterVerifiedCache &&
+      jupiterVerifiedCache.endpoint === endpoint &&
+      now - jupiterVerifiedCache.fetchedAt < JUPITER_VERIFIED_STALE_TTL_MS
+    ) {
+      // Transient 429 or timeout fallback: preserve last-known-good verified set within 15m
+      return new Map(jupiterVerifiedCache.records);
     }
   }
 

@@ -452,12 +452,20 @@ export async function runScheduledVerificationSweep(
   const nowMs = options.nowMs ?? startMs;
   const db = env.REGISTRY_DB;
 
-  const venueDiscovery = await fetchMultiVenueDiscovery({
-    fetchImpl: options.fetchImpl,
-    nowMs,
-    bypassCache: true,
-    deep: true,
-  });
+  const [existingAudits, jupVerified, venueDiscovery] = await Promise.all([
+    loadTokenAuditsFromD1(db, nowMs),
+    fetchJupiterVerifiedSource({
+      apiKey: env.JUPITER_API_KEY,
+      fetchImpl: options.fetchImpl,
+      nowMs,
+    }),
+    fetchMultiVenueDiscovery({
+      fetchImpl: options.fetchImpl,
+      nowMs,
+      bypassCache: true,
+      deep: true,
+    }),
+  ]);
 
   const launchpads = await fetchVerifiedLaunchpadSource({
     apiKey: env.JUPITER_API_KEY,
@@ -468,15 +476,22 @@ export async function runScheduledVerificationSweep(
   });
 
   // Round-trip Jupiter swap quote sellability probe on newly passing launchpad candidates
-  // to catch custom-pool honeypots & hidden transfer taxes before D1 promotion.
+  // that do not yet have a fresh (<24h) sellability audit in D1.
+  // Bounded to 8 mints sequentially per Cron tick so we never trip Jupiter quote rate limits.
   const admittedMints = Array.from(launchpads.admitted.keys());
+  const mintsNeedingSellProbe = admittedMints.filter((m) => {
+    const prev = existingAudits.get(m);
+    if (!prev || prev.roundtripSellable === null) return true;
+    return nowMs - prev.auditedAt >= D1_AUTO_VERIFIED_MAX_AGE_MS;
+  });
   const sellabilityMap =
-    admittedMints.length > 0
-      ? await checkRoundTripSellabilityBatch(admittedMints, {
+    mintsNeedingSellProbe.length > 0
+      ? await checkRoundTripSellabilityBatch(mintsNeedingSellProbe, {
           apiKey: env.JUPITER_API_KEY,
           fetchImpl: options.fetchImpl,
           nowMs,
-          maxMints: 20,
+          maxMints: 8,
+          concurrency: 1,
           bypassCache: true,
         })
       : new Map();
@@ -571,14 +586,6 @@ export async function runScheduledVerificationSweep(
   // Token-2022 assets accumulate live Solana Mainnet RPC + RugCheck verification in D1.
   let universalAuditedCount = 0;
   try {
-    const [existingAudits, jupVerified] = await Promise.all([
-      loadTokenAuditsFromD1(db, nowMs),
-      fetchJupiterVerifiedSource({
-        apiKey: env.JUPITER_API_KEY,
-        fetchImpl: options.fetchImpl,
-      }),
-    ]);
-
     const activeJup = Array.from(jupVerified.values()).filter(
       (j) =>
         j.priceUsd !== null &&
