@@ -2292,9 +2292,10 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     const htmlNoScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
     expect(htmlNoScripts).not.toMatch(/\sstyle\s*=/i);
     expect(htmlNoScripts).not.toMatch(/\son[a-z]+\s*=/i);
-    expect(html).toContain("Zero-Trust Solana Token Filtration Framework");
-    expect(html).toContain("Solana Launchpad Safety");
-    expect(html).toContain("Automated Re-Verification Cadence");
+    expect(html).toContain("How Pennysia verifies Solana tokens");
+    expect(html).toContain("Solana launchpad safety and admission thresholds");
+    expect(html).toContain("Refresh cadence and continuous auto-revocation");
+    expect(html).toContain("For users and developers");
     expect(html).toContain("Pump.fun");
     expect(html).toContain("Raydium LaunchLab");
     expect(html).toContain("Meteora DBC");

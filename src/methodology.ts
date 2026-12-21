@@ -3,6 +3,7 @@ import {
   LAUNCHPAD_SAFETY_THRESHOLDS,
   TRUSTED_SOLANA_LAUNCHPADS,
 } from "./sources/launchpads.js";
+import { RUGCHECK_MAX_SAFE_RISK_SCORE } from "./sources/rugcheck.js";
 import {
   DEFAULT_UPB_APP_URL,
   type PennysiaPrivateRegistryPayload,
@@ -48,6 +49,61 @@ export interface RenderMethodologyOptions {
   initialTheme?: ThemePreference | null;
 }
 
+const PIPELINE_DIAGRAM_SVG = `<svg class="doc-diagram-svg" viewBox="0 0 820 186" width="820" height="186" fill="none" role="img" aria-label="Pennysia token verification pipeline architecture">
+  <defs>
+    <marker id="doc-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="var(--text-low)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <marker id="doc-arrow-rev" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="var(--warn)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+  </defs>
+
+  <rect x="10" y="16" width="166" height="92" rx="10" class="dg-node" />
+  <text x="24" y="38" class="dg-kicker">01 DISCOVERY</text>
+  <text x="24" y="57" class="dg-title">12 Solana Sources</text>
+  <text x="24" y="75" class="dg-sub">Registries, PumpSwap,</text>
+  <text x="24" y="90" class="dg-sub">LaunchLab, Meteora</text>
+
+  <line x1="176" y1="62" x2="210" y2="62" class="dg-edge" marker-end="url(#doc-arrow)" />
+
+  <rect x="214" y="16" width="174" height="92" rx="10" class="dg-node" />
+  <text x="228" y="38" class="dg-kicker">02 ON-CHAIN AUDIT</text>
+  <text x="228" y="57" class="dg-title">Solana RPC + RugCheck</text>
+  <text x="228" y="75" class="dg-sub">Authorities, Token-2022,</text>
+  <text x="228" y="90" class="dg-sub">LP lock &amp; risk score</text>
+
+  <line x1="388" y1="62" x2="422" y2="62" class="dg-edge" marker-end="url(#doc-arrow)" />
+
+  <rect x="426" y="16" width="174" height="92" rx="10" class="dg-node" />
+  <text x="440" y="38" class="dg-kicker">03 QUALITY GATES</text>
+  <text x="440" y="57" class="dg-title">Market &amp; Identity</text>
+  <text x="440" y="75" class="dg-sub">Liquidity floor, sellability,</text>
+  <text x="440" y="90" class="dg-sub">anti-spoof &amp; dedupe</text>
+
+  <line x1="600" y1="62" x2="634" y2="62" class="dg-edge" marker-end="url(#doc-arrow)" />
+
+  <rect x="638" y="16" width="172" height="92" rx="10" class="dg-node dg-node-accent" />
+  <text x="652" y="38" class="dg-kicker dg-kicker-pos">04 OUTPUT</text>
+  <text x="652" y="57" class="dg-title">Verified Registry</text>
+  <text x="652" y="75" class="dg-sub">Public showcase &amp;</text>
+  <text x="652" y="90" class="dg-sub">private UPB API / RPC</text>
+
+  <path d="M 724 108 L 724 148 Q 724 156 716 156 L 309 156 Q 301 156 301 148 L 301 112" class="dg-edge-rev" marker-end="url(#doc-arrow-rev)" />
+  <rect x="404" y="143" width="218" height="24" rx="12" class="dg-pill" />
+  <text x="513" y="159" text-anchor="middle" class="dg-pill-text">10-min Cron D1 re-check &amp; auto-revocation</text>
+</svg>`;
+
+const TOC_ITEMS = [
+  { id: "overview", label: "Overview & Guarantees" },
+  { id: "pipeline", label: "Filtration Pipeline" },
+  { id: "tiers", label: "Trust Tiers" },
+  { id: "sources", label: "Connected Sources" },
+  { id: "launchpads", label: "Launchpad & Venue Rules" },
+  { id: "cadence", label: "Refresh & Revocation" },
+  { id: "developers", label: "For Users & Developers" },
+] as const;
+
 export function renderMethodologyHtml(
   options: RenderMethodologyOptions,
 ): string {
@@ -64,64 +120,56 @@ export function renderMethodologyHtml(
 
   const updatedLabel =
     snapshot.updatedAt > 0
-      ? new Date(snapshot.updatedAt).toISOString().replace("T", " ").slice(0, 16) +
-        " UTC"
+      ? `${new Date(snapshot.updatedAt).toISOString().replace("T", " ").slice(0, 16)} UTC`
       : "Live";
 
   const sourceRows = [
     {
-      id: "pennysia",
       name: "Pennysia Curated Seed",
-      role: "Governance & Core",
-      trust: "RPC-verified institutional & core Solana mints pinned in git",
+      role: "Governance",
+      trust: "Core institutional and canonical Solana mints pinned in git and audited daily on Mainnet RPC.",
       count: pipe.sourceCounts.pennysia ?? 0,
       live: true,
     },
     {
-      id: "tokens.xyz",
       name: "Solana Foundation (tokens.xyz)",
       role: "Admission",
-      trust: "Official Solana curated lists, tokenized equities & operator advisories",
+      trust: "Official Solana curated lists, tokenized equities, and operator safety advisories.",
       count: pipe.sourceCounts["tokens.xyz"] ?? 0,
       live: activeSet.has("tokens.xyz"),
     },
     {
-      id: "jupiter",
       name: "Jupiter Verified v2",
       role: "Admission",
-      trust: "Verified mints, on-chain liquidity, holder counts, authority flags & organic score",
+      trust: "Verified mints, on-chain liquidity, holder counts, authority flags, and organic score telemetry.",
       count: pipe.sourceCounts.jupiter ?? 0,
       live: activeSet.has("jupiter"),
     },
     {
-      id: "sanctum",
       name: "Sanctum Verified LSTs",
       role: "Admission",
-      trust: "Canonical Solana liquid staking token registry with stake pool metadata",
+      trust: "Canonical Solana liquid staking token registry with stake pool metadata.",
       count: pipe.sourceCounts.sanctum ?? 0,
       live: activeSet.has("sanctum"),
     },
     {
-      id: "raydium",
-      name: "Raydium Official Mint List",
+      name: "Raydium Official List & Pools",
       role: "Admission & Blocklist",
-      trust: "Raydium curated Solana mint list plus official scam/unsafe blacklist",
+      trust: "Raydium curated Solana mint list, live top-volume pools, and official scam blacklist.",
       count: pipe.sourceCounts.raydium ?? 0,
       live: activeSet.has("raydium"),
     },
     {
-      id: "orca",
       name: "Orca Whitelisted Registry",
       role: "Corroboration",
-      trust: "Independent Orca Whirlpool whitelist corroboration (excludes LP receipt tokens)",
+      trust: "Independent Orca Whirlpool whitelist corroboration (excludes LP receipt tokens).",
       count: pipe.sourceCounts.orca ?? 0,
       live: activeSet.has("orca"),
     },
     {
-      id: "launchpads",
-      name: "Audited Solana Launchpads & Direct Venues",
-      role: "Zero-Trust Gate",
-      trust: "Direct PumpSwap, Raydium LaunchLab, Meteora DAMM v2, DexScreener & Jupiter feeds passing Solana RPC + RugCheck + anti-rug gates",
+      name: "Direct Launchpad & DEX Venues",
+      role: "Discovery",
+      trust: "Live graduated pools on PumpSwap, Raydium LaunchLab, Meteora DAMM v2, DexScreener, and GeckoTerminal.",
       count: pipe.sourceCounts.launchpads ?? 0,
       live:
         activeSet.has("launchpads") ||
@@ -131,18 +179,16 @@ export function renderMethodologyHtml(
         pipe.launchpadEvaluated > 0,
     },
     {
-      id: "rugcheck",
       name: "RugCheck On-Chain Safety Engine",
       role: "Independent Audit",
-      trust: "Cross-checks normalized risk score (<= 45/100), LP lock/burn %, sniper holder correlation & danger flags for single-venue & launchpad tokens",
+      trust: `Cross-checks normalized risk score (<= ${RUGCHECK_MAX_SAFE_RISK_SCORE}/100), LP lock/burn %, sniper holder correlation, and danger flags.`,
       count: pipe.rugcheckEvaluated ?? 0,
       live: (pipe.rugcheckEvaluated ?? 0) > 0 || activeSet.has("dexscreener"),
     },
     {
-      id: "coingecko",
       name: "CoinGecko & Jupiter Datapi",
       role: "Enrichment Only",
-      trust: "Market caps, supplies, 7D sparklines & hourly on-chain candles (never auto-lists, never persisted to disk/D1)",
+      trust: "Market caps, circulating supply, and hourly price candles. Never auto-lists tokens and never persisted to disk or D1.",
       count: pipe.sourceCounts.coingecko ?? 0,
       live: activeSet.has("coingecko"),
     },
@@ -152,20 +198,20 @@ export function renderMethodologyHtml(
     .map(
       (s) => `<tr>
         <td>
-          <div class="m-src-name">${escapeHtml(s.name)}</div>
-          <div class="m-src-desc">${escapeHtml(s.trust)}</div>
+          <div class="doc-cell-title">${escapeHtml(s.name)}</div>
+          <div class="doc-cell-sub">${escapeHtml(s.trust)}</div>
         </td>
-        <td><span class="m-role-pill">${escapeHtml(s.role)}</span></td>
-        <td class="col-num tnum">${s.count > 0 ? escapeHtml(formatInteger(s.count)) : "&mdash;"}</td>
-        <td class="col-num"><span class="m-status-pill ${s.live ? "m-status-live" : "m-status-idle"}">${s.live ? "Active" : "Standby"}</span></td>
+        <td><span class="doc-tag">${escapeHtml(s.role)}</span></td>
+        <td class="col-num tnum">${s.count > 0 ? escapeHtml(formatInteger(s.count)) : "-"}</td>
+        <td class="col-num"><span class="doc-status ${s.live ? "is-live" : "is-idle"}"><span class="doc-status-dot" aria-hidden="true"></span>${s.live ? "Active" : "Standby"}</span></td>
       </tr>`,
     )
     .join("\n");
 
-  const launchpadBadgesHtml = TRUSTED_SOLANA_LAUNCHPADS.map(
-    (lp) => `<div class="m-lp-chip">
-      <span class="m-lp-name">${escapeHtml(lp.label)}</span>
-      <span class="m-lp-dex">${escapeHtml(lp.migrationDex)}</span>
+  const launchpadRowsHtml = TRUSTED_SOLANA_LAUNCHPADS.map(
+    (lp) => `<div class="doc-lp-item">
+      <span class="doc-lp-name">${escapeHtml(lp.label)}</span>
+      <span class="doc-lp-dex">${escapeHtml(lp.migrationDex)}</span>
     </div>`,
   ).join("\n");
 
@@ -180,531 +226,975 @@ export function renderMethodologyHtml(
   );
   const lpRejectionNote =
     pipe.launchpadEvaluated > 0
-      ? `Live snapshot evaluated ${formatInteger(pipe.launchpadEvaluated)} launchpad & venue candidates: ${formatInteger(pipe.launchpadAdmitted)} passed (${formatInteger(pipe.singleVenuePromoted ?? 0)} single-venue RPC+RugCheck, ${formatInteger(pipe.d1AutoVerified ?? 0)} persisted D1), ${formatInteger(pipe.launchpadRejected)} rejected (${formatInteger(pipe.rugcheckRejected ?? 0)} blocked by RugCheck)${
+      ? `Current snapshot evaluated ${formatInteger(pipe.launchpadEvaluated)} launchpad and venue candidates: ${formatInteger(pipe.launchpadAdmitted)} passed (${formatInteger(pipe.singleVenuePromoted ?? 0)} single-venue RPC+RugCheck, ${formatInteger(pipe.d1AutoVerified ?? 0)} persisted in D1) and ${formatInteger(pipe.launchpadRejected)} were rejected (${formatInteger(pipe.rugcheckRejected ?? 0)} blocked by RugCheck)${
           rejectionEntries.length > 0
-            ? ` — top reasons: ${rejectionEntries
+            ? `. Top rejection reasons: ${rejectionEntries
                 .slice(0, 4)
-                .map(([r, c]) => `${r.replace(/_/g, " ")}: ${c}`)
-                .join(", ")}`
-            : ""
-        }.`
-      : "Fail-closed: launchpad & single-venue candidates are only admitted when live Solana Mainnet RPC + RugCheck + DEX sellability verification succeed.";
+                .map(([r, c]) => `${r.replace(/_/g, " ")} (${c})`)
+                .join(", ")}.`
+            : "."
+        }`
+      : "Fail closed: launchpad and single-venue candidates are only admitted when live Solana Mainnet RPC, RugCheck, and two-sided DEX sellability checks succeed.";
+
+  const tocLinksHtml = TOC_ITEMS.map(
+    (item, idx) =>
+      `<a class="doc-toc-link${idx === 0 ? " is-active" : ""}" href="#${item.id}" data-toc-link="${item.id}">${escapeHtml(item.label)}</a>`,
+  ).join("\n");
+
+  const mobileTocLinksHtml = TOC_ITEMS.map(
+    (item, idx) =>
+      `<a class="doc-mobile-pill${idx === 0 ? " is-active" : ""}" href="#${item.id}" data-toc-link="${item.id}">${escapeHtml(item.label)}</a>`,
+  ).join("\n");
 
   return `<!DOCTYPE html>
 ${renderHtmlTagOpen(options.initialTheme)}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>How It Works — Pennysia Tokens</title>
-  <meta name="description" content="How Pennysia Tokens verifies, filters, and continuously audits Solana tokens across 8 independent sources, Solana Mainnet RPC Token-2022 checks, and 12-point launchpad anti-rug gates." />
-  <meta property="og:title" content="How It Works — Pennysia Tokens" />
-  <meta property="og:description" content="Zero-trust automated Solana token filtration framework, Token-2022 honeypot protection, and live pipeline telemetry." />
+  <title>How It Works | Pennysia Tokens</title>
+  <meta name="description" content="Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across 12 sources, Solana Mainnet RPC, and RugCheck." />
+  <meta property="og:title" content="How It Works | Pennysia Tokens" />
+  <meta property="og:description" content="How Pennysia verifies Solana tokens: multi-venue discovery, on-chain RPC inspection, RugCheck safety audits, and continuous auto-revocation." />
   <meta property="og:type" content="website" />
   ${PENNYSIA_BRAND_HEAD_LINKS}
   <style nonce="${nonce}">
     ${SHARED_THEME_CSS}
 
-    .m-hero {
-      padding: 36px 0 24px;
+    html {
+      scroll-behavior: smooth;
     }
 
-    .m-breadcrumb {
+    /* Editorial Documentation Shell */
+    .doc-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 36px 28px 80px;
+      display: grid;
+      grid-template-columns: 224px minmax(0, 1fr);
+      gap: 56px;
+      align-items: start;
+    }
+
+    /* Sticky Left Sidebar TOC */
+    .doc-sidebar {
+      position: sticky;
+      top: 86px;
       display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 13px;
-      color: var(--text-low);
-      margin-bottom: 14px;
+      flex-direction: column;
+      gap: 20px;
     }
 
-    .m-breadcrumb a {
-      color: var(--text-medium);
-      text-decoration: none;
-    }
-    .m-breadcrumb a:hover { color: var(--text-extra-high); }
-
-    .m-title {
-      margin: 0 0 10px;
-      font-size: 32px;
-      font-weight: 600;
-      letter-spacing: -0.025em;
-      line-height: 1.15;
-      color: var(--text-extra-high);
-    }
-
-    .m-lead {
-      margin: 0;
-      max-width: 760px;
-      font-size: 15px;
-      line-height: 1.6;
-      color: var(--text-medium);
-    }
-
-    .m-meta-bar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-      margin-top: 16px;
-      font-size: 12.5px;
-      color: var(--text-low);
-    }
-
-    .m-pill {
+    .doc-side-brand {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      height: 26px;
-      padding: 0 10px;
-      border-radius: 9999px;
-      background: var(--card);
-      border: 1px solid var(--border-light);
-      color: var(--text-high);
-      font-size: 12px;
-      font-weight: 500;
-    }
-
-    .m-dot-ok {
-      width: 7px;
-      height: 7px;
-      border-radius: 9999px;
-      background: var(--pos);
-      display: inline-block;
-    }
-
-    .m-section {
-      margin-top: 34px;
-    }
-
-    .m-section-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 14px;
-    }
-
-    .m-h2 {
-      margin: 0;
-      font-size: 20px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      color: var(--text-extra-high);
-    }
-
-    .m-sub {
-      font-size: 13px;
-      color: var(--text-low);
-    }
-
-    /* Live Funnel Cards */
-    .m-funnel-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-    }
-
-    .m-stat-card {
-      padding: 16px 18px;
-      border-radius: 14px;
-      border: 1px solid var(--border-light);
-      background: var(--card);
-    }
-
-    .m-stat-label {
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--text-low);
-      margin-bottom: 6px;
-    }
-
-    .m-stat-val {
-      font-size: 24px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      color: var(--text-extra-high);
-    }
-
-    .m-stat-val-pos { color: var(--pos); }
-    .m-stat-val-warn { color: var(--warn); }
-
-    .m-stat-sub {
-      margin-top: 4px;
-      font-size: 12px;
-      color: var(--text-low);
-      line-height: 1.4;
-    }
-
-    /* Trust Tier Strip */
-    .m-tier-grid {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 10px;
-      margin-top: 12px;
-    }
-
-    .m-tier-card {
-      padding: 12px 14px;
-      border-radius: 12px;
-      border: 1px solid var(--border-light);
-      background: var(--surface);
-    }
-
-    .m-tier-name {
       font-size: 12px;
       font-weight: 600;
-      color: var(--text-high);
-    }
-
-    .m-tier-count {
-      font-size: 18px;
-      font-weight: 600;
-      margin: 4px 0 2px;
-      color: var(--text-extra-high);
-    }
-
-    .m-tier-desc {
-      font-size: 11.5px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
       color: var(--text-low);
-      line-height: 1.35;
     }
 
-    /* 6-Stage Pipeline Grid */
-    .m-stage-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
+    .doc-side-mark {
+      width: 16px;
+      height: 16px;
+      display: block;
     }
 
-    .m-stage-card {
-      padding: 18px 20px;
-      border-radius: 14px;
-      border: 1px solid var(--border-light);
-      background: var(--card);
-    }
-
-    .m-stage-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+    .doc-toc-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-extra-low);
       margin-bottom: 8px;
     }
 
-    .m-stage-num {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 9999px;
-      background: var(--surface);
-      border: 1px solid var(--border-light);
-      color: var(--text-medium);
-    }
-
-    .m-stage-title {
-      margin: 0 0 6px;
-      font-size: 15.5px;
-      font-weight: 600;
-      color: var(--text-extra-high);
-    }
-
-    .m-stage-body {
-      margin: 0;
-      font-size: 13.5px;
-      line-height: 1.55;
-      color: var(--text-medium);
-    }
-
-    .m-stage-metric {
-      margin-top: 10px;
-      padding-top: 10px;
-      border-top: 1px solid var(--border-light);
-      font-size: 12px;
-      font-family: var(--font-mono);
-      color: var(--text-low);
-    }
-
-    /* Tables */
-    .m-table-card {
-      border-radius: 14px;
-      border: 1px solid var(--border-light);
-      background: var(--card);
-      overflow: hidden;
-    }
-
-    .m-table-scroll {
-      width: 100%;
-      overflow-x: auto;
-    }
-
-    .m-table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: left;
-    }
-
-    .m-table thead th {
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--muted-head);
-      padding: 11px 16px;
-      border-bottom: 1px solid var(--border-light);
-      background: var(--surface);
-      white-space: nowrap;
-    }
-
-    .m-table tbody tr {
-      border-bottom: 1px solid var(--border-light);
-    }
-    .m-table tbody tr:last-child { border-bottom: none; }
-
-    .m-table td {
-      padding: 13px 16px;
-      font-size: 13.5px;
-      color: var(--text-high);
-      vertical-align: middle;
-    }
-
-    .m-table th.col-num,
-    .m-table td.col-num {
-      text-align: right;
-      white-space: nowrap;
-    }
-
-    .m-src-name {
-      font-weight: 600;
-      color: var(--text-extra-high);
-    }
-
-    .m-src-desc {
-      font-size: 12.5px;
-      color: var(--text-low);
-      margin-top: 2px;
-    }
-
-    .m-role-pill {
-      display: inline-flex;
-      align-items: center;
-      height: 22px;
-      padding: 0 9px;
-      border-radius: 9999px;
-      background: var(--surface);
-      border: 1px solid var(--border-light);
-      font-size: 11.5px;
-      font-weight: 500;
-      color: var(--text-medium);
-      white-space: nowrap;
-    }
-
-    .m-status-pill {
-      display: inline-flex;
-      align-items: center;
-      height: 22px;
-      padding: 0 9px;
-      border-radius: 9999px;
-      font-size: 11.5px;
-      font-weight: 600;
-    }
-
-    .m-status-live {
-      background: var(--pos-bg);
-      color: var(--pos);
-    }
-
-    .m-status-idle {
-      background: var(--surface);
-      color: var(--text-low);
-    }
-
-    /* Launchpad Anti-Rug Box */
-    .m-lp-box {
-      padding: 20px 22px;
-      border-radius: 14px;
-      border: 1px solid var(--border-light);
-      background: var(--card);
-    }
-
-    .m-lp-chips {
+    .doc-toc-nav {
       display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin: 14px 0 18px;
+      flex-direction: column;
+      border-left: 1px solid var(--border-light);
     }
 
-    .m-lp-chip {
-      display: inline-flex;
+    .doc-toc-link {
+      position: relative;
+      display: block;
+      padding: 6px 0 6px 14px;
+      margin-left: -1px;
+      border-left: 2px solid transparent;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-low);
+      text-decoration: none;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+
+    .doc-toc-link:hover {
+      color: var(--text-extra-high);
+    }
+
+    .doc-toc-link.is-active {
+      color: var(--text-extra-high);
+      border-left-color: var(--text-extra-high);
+      font-weight: 600;
+    }
+
+    .doc-side-meta {
+      padding-top: 16px;
+      border-top: 1px solid var(--border-light);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-low);
+    }
+
+    .doc-side-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .doc-side-val {
+      font-weight: 600;
+      color: var(--text-high);
+    }
+
+    .doc-side-updated {
+      font-size: 11.5px;
+      color: var(--text-extra-low);
+      padding-top: 4px;
+    }
+
+    /* Mobile Jump Bar (hidden on desktop) */
+    .doc-mobile-toc {
+      display: none;
+    }
+
+    /* Main Editorial Article Column */
+    .doc-article {
+      min-width: 0;
+      max-width: 820px;
+    }
+
+    .doc-header {
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .doc-breadcrumb {
+      display: flex;
       align-items: center;
       gap: 6px;
-      padding: 5px 11px;
-      border-radius: 10px;
-      background: var(--surface);
-      border: 1px solid var(--border-light);
       font-size: 12.5px;
-    }
-
-    .m-lp-name {
-      font-weight: 600;
-      color: var(--text-extra-high);
-    }
-
-    .m-lp-dex {
       color: var(--text-low);
-      font-size: 11.5px;
+      margin-bottom: 16px;
     }
 
-    .m-gate-list {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px 20px;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .m-gate-list li {
-      font-size: 13px;
-      line-height: 1.5;
+    .doc-breadcrumb a {
       color: var(--text-medium);
-      padding-left: 16px;
-      position: relative;
+      text-decoration: none;
+    }
+    .doc-breadcrumb a:hover { color: var(--text-extra-high); }
+
+    .doc-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-low);
+      margin-bottom: 10px;
     }
 
-    .m-gate-list li::before {
-      content: "";
-      position: absolute;
-      left: 0;
-      top: 7px;
+    .doc-eyebrow-dot {
       width: 6px;
       height: 6px;
       border-radius: 9999px;
       background: var(--pos);
     }
 
-    .m-gate-list strong {
+    .doc-h1 {
+      margin: 0 0 14px;
+      font-size: 36px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.12;
+      color: var(--text-extra-high);
+    }
+
+    .doc-lead {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.65;
+      color: var(--text-medium);
+      max-width: 720px;
+    }
+
+    /* Compact Live Telemetry Strip */
+    .doc-metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border-light);
+    }
+
+    .doc-metric {
+      min-width: 0;
+    }
+
+    .doc-metric-val {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-extra-high);
+      line-height: 1.2;
+    }
+
+    .doc-metric-label {
+      margin-top: 3px;
+      font-size: 12px;
+      color: var(--text-low);
+    }
+
+    /* Documentation Sections */
+    .doc-section {
+      padding-top: 40px;
+      margin-top: 40px;
+      border-top: 1px solid var(--border-light);
+      scroll-margin-top: 84px;
+    }
+
+    .doc-section:first-of-type {
+      border-top: none;
+      margin-top: 0;
+      padding-top: 32px;
+    }
+
+    .doc-section-kicker {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-extra-low);
+      margin-bottom: 6px;
+    }
+
+    .doc-h2 {
+      margin: 0 0 10px;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.022em;
+      line-height: 1.25;
+      color: var(--text-extra-high);
+    }
+
+    .doc-h3 {
+      margin: 24px 0 8px;
+      font-size: 15.5px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text-extra-high);
+    }
+
+    .doc-p {
+      margin: 0 0 14px;
+      font-size: 14.5px;
+      line-height: 1.68;
+      color: var(--text-medium);
+    }
+
+    .doc-p strong {
       color: var(--text-extra-high);
       font-weight: 600;
     }
 
-    .m-lp-live-note {
-      margin-top: 16px;
-      padding: 10px 14px;
-      border-radius: 10px;
+    .doc-article code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      padding: 1px 5px;
+      border-radius: 5px;
       background: var(--surface);
       border: 1px solid var(--border-light);
+      color: var(--text-high);
+    }
+
+    /* Principles Grid (Hairline Editorial Grid) */
+    .doc-principles {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px 28px;
+      margin: 22px 0 28px;
+      padding: 22px 24px;
+      border-radius: 12px;
+      border: 1px solid var(--border-light);
+      background: var(--card);
+    }
+
+    .doc-principle-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+      margin: 0 0 5px;
+    }
+
+    .doc-principle-body {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.58;
+      color: var(--text-medium);
+    }
+
+    /* SVG Pipeline Architecture Diagram */
+    .doc-diagram-frame {
+      margin: 22px 0 4px;
+      padding: 18px 16px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-light);
+      background: var(--card);
+      overflow-x: auto;
+    }
+
+    .doc-diagram-svg {
+      display: block;
+      width: 100%;
+      min-width: 640px;
+      height: auto;
+    }
+
+    .dg-node {
+      fill: var(--surface);
+      stroke: var(--border-medium);
+      stroke-width: 1;
+    }
+
+    .dg-node-accent {
+      fill: var(--pos-bg);
+      stroke: color-mix(in srgb, var(--pos) 40%, var(--border-medium));
+    }
+
+    .dg-kicker {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      fill: var(--text-extra-low);
+    }
+
+    .dg-kicker-pos {
+      fill: var(--pos);
+    }
+
+    .dg-title {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      fill: var(--text-extra-high);
+    }
+
+    .dg-sub {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      fill: var(--text-low);
+    }
+
+    .dg-edge {
+      stroke: var(--text-low);
+      stroke-width: 1.3;
+    }
+
+    .dg-edge-rev {
+      fill: none;
+      stroke: var(--warn);
+      stroke-width: 1.3;
+      stroke-dasharray: 4 3;
+    }
+
+    .dg-pill {
+      fill: var(--card);
+      stroke: var(--border-medium);
+      stroke-width: 1;
+    }
+
+    .dg-pill-text {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      fill: var(--text-medium);
+    }
+
+    /* Vertical Step-by-Step Spec List */
+    .doc-steps {
+      list-style: none;
+      margin: 20px 0 0;
+      padding: 0;
+      border-left: 1px solid var(--border-light);
+      margin-left: 14px;
+    }
+
+    .doc-step {
+      position: relative;
+      padding: 0 0 26px 26px;
+    }
+
+    .doc-step:last-child {
+      padding-bottom: 0;
+    }
+
+    .doc-step-num {
+      position: absolute;
+      left: -14px;
+      top: 0;
+      width: 27px;
+      height: 27px;
+      border-radius: 9999px;
+      background: var(--card);
+      border: 1px solid var(--border-medium);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-high);
+    }
+
+    .doc-step-title {
+      margin: 2px 0 6px;
+      font-size: 15.5px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+      line-height: 1.35;
+    }
+
+    .doc-step-body {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.62;
+      color: var(--text-medium);
+    }
+
+    .doc-step-stat {
+      margin-top: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-low);
+    }
+
+    /* Specification Tables */
+    .doc-table-wrap {
+      margin-top: 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border-light);
+      background: var(--card);
+      overflow-x: auto;
+    }
+
+    .doc-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    .doc-table thead th {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted-head);
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-light);
+      background: var(--surface);
+      white-space: nowrap;
+    }
+
+    .doc-table tbody tr {
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .doc-table tbody tr:last-child {
+      border-bottom: none;
+    }
+
+    .doc-table td {
+      padding: 12px 14px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--text-high);
+      vertical-align: top;
+    }
+
+    .doc-table th.col-num,
+    .doc-table td.col-num {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .doc-cell-title {
+      font-weight: 600;
+      color: var(--text-extra-high);
+    }
+
+    .doc-cell-sub {
       font-size: 12.5px;
+      color: var(--text-low);
+      margin-top: 2px;
+      line-height: 1.45;
+    }
+
+    .doc-tag {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-medium);
+      white-space: nowrap;
+    }
+
+    .doc-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .doc-status.is-live { color: var(--pos); }
+    .doc-status.is-idle { color: var(--text-low); }
+
+    .doc-status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: currentColor;
+    }
+
+    /* Launchpad Allowlist Grid */
+    .doc-lp-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin: 16px 0 22px;
+    }
+
+    .doc-lp-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-light);
+      background: var(--card);
+    }
+
+    .doc-lp-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+    }
+
+    .doc-lp-dex {
+      font-size: 11.5px;
+      color: var(--text-low);
+    }
+
+    /* Callout Note */
+    .doc-callout {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border-light);
+      border-left: 3px solid var(--text-medium);
+      background: var(--surface);
+      font-size: 12.5px;
+      line-height: 1.55;
       color: var(--text-medium);
       font-family: var(--font-mono);
     }
 
-    @media (max-width: 920px) {
-      .m-funnel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .m-tier-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .m-stage-grid { grid-template-columns: 1fr; }
-      .m-gate-list { grid-template-columns: 1fr; }
+    /* Audience Guidance Grid (For Users / For Developers) */
+    .doc-audience-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 16px;
     }
 
-    @media (max-width: 600px) {
-      .m-hero { padding: 24px 0 18px; }
-      .m-title { font-size: 24px; }
-      .m-funnel-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
-      .m-tier-grid { grid-template-columns: 1fr; }
-      .m-stat-val { font-size: 20px; }
-      .m-table td, .m-table thead th { padding: 10px 12px; font-size: 12.5px; }
+    .doc-audience-card {
+      padding: 20px 22px;
+      border-radius: 12px;
+      border: 1px solid var(--border-light);
+      background: var(--card);
+    }
+
+    .doc-audience-title {
+      margin: 0 0 10px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-extra-high);
+    }
+
+    .doc-bullet-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-medium);
+    }
+
+    .doc-bullet-list strong {
+      color: var(--text-extra-high);
+      font-weight: 600;
+    }
+
+    @media (max-width: 960px) {
+      .doc-shell {
+        grid-template-columns: 1fr;
+        gap: 0;
+        padding: 20px 16px 64px;
+      }
+      .doc-sidebar {
+        display: none;
+      }
+      .doc-mobile-toc {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        overflow-x: auto;
+        padding: 0 0 18px;
+        margin-bottom: 18px;
+        border-bottom: 1px solid var(--border-light);
+        -webkit-overflow-scrolling: touch;
+      }
+      .doc-mobile-pill {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 9999px;
+        border: 1px solid var(--border-light);
+        background: var(--card);
+        color: var(--text-medium);
+        font-size: 12.5px;
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .doc-mobile-pill.is-active {
+        background: var(--text-extra-high);
+        border-color: var(--text-extra-high);
+        color: var(--bg);
+      }
+      .doc-article {
+        max-width: 100%;
+      }
+    }
+
+    @media (max-width: 680px) {
+      .doc-h1 { font-size: 28px; }
+      .doc-lead { font-size: 15px; }
+      .doc-metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .doc-principles { grid-template-columns: 1fr; padding: 18px; }
+      .doc-lp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .doc-audience-grid { grid-template-columns: 1fr; }
+      .doc-table td,
+      .doc-table thead th { padding: 10px 11px; font-size: 12.5px; }
     }
   </style>
 </head>
 <body>
   ${renderStickyHeaderHtml(tradeBaseUrl)}
 
-  <div class="page-shell">
-    <section class="m-hero">
-      <nav class="m-breadcrumb" aria-label="Breadcrumb">
-        <a href="/">Tokens</a>
-        <span aria-hidden="true">&rsaquo;</span>
-        <span>How It Works</span>
+  <div class="doc-shell">
+    <aside class="doc-sidebar" aria-label="Document navigation">
+      <div class="doc-side-brand">
+        <img class="doc-side-mark" src="/favicon.svg" alt="" width="16" height="16" aria-hidden="true" />
+        <span>Registry Spec</span>
+      </div>
+      <div>
+        <div class="doc-toc-label">On this page</div>
+        <nav class="doc-toc-nav" aria-label="Table of contents">
+          ${tocLinksHtml}
+        </nav>
+      </div>
+      <div class="doc-side-meta">
+        <div class="doc-side-row">
+          <span>Verified tokens</span>
+          <span class="doc-side-val tnum">${escapeHtml(formatInteger(snapshot.verifiedCount))}</span>
+        </div>
+        <div class="doc-side-row">
+          <span>Active sources</span>
+          <span class="doc-side-val tnum">${escapeHtml(String(snapshot.sourcesActive.length))}</span>
+        </div>
+        <div class="doc-side-row">
+          <span>Blocked mints</span>
+          <span class="doc-side-val tnum">${escapeHtml(formatInteger(snapshot.blockedMints.length))}</span>
+        </div>
+        <div class="doc-side-updated">Updated ${escapeHtml(updatedLabel)}</div>
+      </div>
+    </aside>
+
+    <main class="doc-article">
+      <nav class="doc-mobile-toc" aria-label="Jump to section">
+        ${mobileTocLinksHtml}
       </nav>
-      <h1 class="m-title">Zero-Trust Solana Token Filtration Framework</h1>
-      <p class="m-lead">
-        Pennysia Tokens treats every external API, token list, and launchpad as untrusted input.
-        Every asset published here and routed in Pennysia Prime Broker passes an automated 6-stage
-        filtration pipeline backed by multi-source corroboration, direct Solana Mainnet RPC
-        Token-2022 inspection, and strict fail-closed anti-spoofing rules.
-      </p>
-      <div class="m-meta-bar">
-        <span class="m-pill"><span class="m-dot-ok" aria-hidden="true"></span> ${escapeHtml(String(snapshot.sourcesActive.length))} Active Sources</span>
-        <span class="m-pill tnum">${escapeHtml(formatInteger(pipe.publishedTotal || snapshot.totalCount))} Published Tokens</span>
-        <span class="m-pill tnum">${escapeHtml(formatInteger(snapshot.blockedMints.length))} Permanently Blocked</span>
-        <span>Snapshot updated: ${escapeHtml(updatedLabel)}</span>
-      </div>
-    </section>
 
-    <section class="m-section" aria-label="Live filtration funnel">
-      <div class="m-section-head">
-        <h2 class="m-h2">Live Filtration Funnel</h2>
-        <span class="m-sub">Real counters from the current in-memory edge snapshot</span>
-      </div>
-      <div class="m-funnel-grid">
-        <div class="m-stat-card">
-          <div class="m-stat-label">Raw Candidates Evaluated</div>
-          <div class="m-stat-val tnum">${escapeHtml(formatInteger(pipe.rawCandidates))}</div>
-          <div class="m-stat-sub">Distinct Solana mints across admission feeds</div>
+      <header class="doc-header">
+        <nav class="doc-breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Tokens</a>
+          <span aria-hidden="true">&rsaquo;</span>
+          <span>How It Works</span>
+        </nav>
+        <div class="doc-eyebrow">
+          <span class="doc-eyebrow-dot" aria-hidden="true"></span>
+          <span>Pennysia Tokens Specification</span>
         </div>
-        <div class="m-stat-card">
-          <div class="m-stat-label">Blocked or Pruned</div>
-          <div class="m-stat-val m-stat-val-warn tnum">${escapeHtml(formatInteger(totalPruned + pipe.launchpadRejected))}</div>
-          <div class="m-stat-sub">${escapeHtml(formatInteger(pipe.blocked))} blocked &middot; ${escapeHtml(formatInteger(pipe.symbolImpersonationsBlocked))} impersonators &middot; ${escapeHtml(formatInteger(pipe.dustOrUnpricedPruned + pipe.deprecatedExcluded))} dust/deprecated</div>
+        <h1 class="doc-h1">How Pennysia verifies Solana tokens</h1>
+        <p class="doc-lead">
+          Solana creates thousands of new token mints every day, and most are inactive, spoofed,
+          or unsafe to trade. This page documents how Pennysia discovers assets across Solana venues,
+          verifies contract and market integrity directly on-chain, and removes tokens that stop
+          meeting our standard.
+        </p>
+        <div class="doc-metrics-strip" aria-label="Live registry summary">
+          <div class="doc-metric">
+            <div class="doc-metric-val tnum">${escapeHtml(formatInteger(snapshot.verifiedCount))}</div>
+            <div class="doc-metric-label">Verified tokens live</div>
+          </div>
+          <div class="doc-metric">
+            <div class="doc-metric-val tnum">${escapeHtml(formatInteger(pipe.rawCandidates))}</div>
+            <div class="doc-metric-label">Candidates checked</div>
+          </div>
+          <div class="doc-metric">
+            <div class="doc-metric-val tnum">${escapeHtml(formatInteger(totalPruned + pipe.launchpadRejected))}</div>
+            <div class="doc-metric-label">Blocked or filtered out</div>
+          </div>
+          <div class="doc-metric">
+            <div class="doc-metric-val tnum">${escapeHtml(String(snapshot.sourcesActive.length))}</div>
+            <div class="doc-metric-label">Live Solana sources</div>
+          </div>
         </div>
-        <div class="m-stat-card">
-          <div class="m-stat-label">Published to Directory</div>
-          <div class="m-stat-val m-stat-val-pos tnum">${escapeHtml(formatInteger(pipe.publishedTotal))}</div>
-          <div class="m-stat-sub">${escapeHtml(formatInteger(snapshot.verifiedCount))} verified &middot; zero synthetic prices</div>
-        </div>
-        <div class="m-stat-card">
-          <div class="m-stat-label">Stale Feeds Corrected</div>
-          <div class="m-stat-val tnum">${escapeHtml(formatInteger(pipe.stalePricesOverridden))}</div>
-          <div class="m-stat-sub">${escapeHtml(formatInteger(pipe.priceDivergenceWarnings))} live cross-source divergence alerts (&gt;15%)</div>
-        </div>
-      </div>
+      </header>
 
-      <div class="m-tier-grid">
-        <div class="m-tier-card">
-          <div class="m-tier-name">Core Curated</div>
-          <div class="m-tier-count tnum">${escapeHtml(formatInteger(pipe.tierCounts["core-curated"]))}</div>
-          <div class="m-tier-desc">Pinned in git &amp; verified daily on Solana RPC</div>
-        </div>
-        <div class="m-tier-card">
-          <div class="m-tier-name">Multi-Source Verified</div>
-          <div class="m-tier-count tnum">${escapeHtml(formatInteger(pipe.tierCounts["multi-source"]))}</div>
-          <div class="m-tier-desc">Corroborated by &ge;2 independent Solana registries</div>
-        </div>
-        <div class="m-tier-card">
-          <div class="m-tier-name">Active Verified</div>
-          <div class="m-tier-count tnum">${escapeHtml(formatInteger(pipe.tierCounts["active-verified"]))}</div>
-          <div class="m-tier-desc">1 registry + passed liquidity, logo &amp; anti-spoof gates</div>
-        </div>
-        <div class="m-tier-card">
-          <div class="m-tier-name">Launchpad Graduated</div>
-          <div class="m-tier-count tnum">${escapeHtml(formatInteger(pipe.tierCounts["launchpad-graduated"]))}</div>
-          <div class="m-tier-desc">Passed all 12 anti-rug &amp; Solana RPC gates</div>
-        </div>
-        <div class="m-tier-card">
-          <div class="m-tier-name">Advisory / Caution</div>
-          <div class="m-tier-count tnum">${escapeHtml(formatInteger(pipe.tierCounts.flagged))}</div>
-          <div class="m-tier-desc">Downgraded to listed with visible warning banner</div>
-        </div>
-      </div>
-    </section>
+      <section class="doc-section" id="overview">
+        <div class="doc-section-kicker">01 / Overview</div>
+        <h2 class="doc-h2">Why you can rely on this list</h2>
+        <p class="doc-p">
+          Most token registries break down in one of two ways: manual committees stay small and miss
+          legitimate on-chain assets for weeks, while open feeds mix real markets with honeypots,
+          dead pools, and copycat tickers.
+        </p>
+        <p class="doc-p">
+          Pennysia solves this by separating <strong>contract and market safety</strong> from
+          <strong>brand identity</strong>. Safety checks run automatically against Solana consensus
+          and live pool activity across every major venue. Canonical blue-chip tickers are protected
+          against impersonation, and every published entry is re-checked continuously.
+        </p>
 
-    <section class="m-section" aria-label="Connected token sources">
-      <div class="m-section-head">
-        <h2 class="m-h2">Independent Source Matrix</h2>
-        <span class="m-sub">Admission sources propose &amp; corroborate; enrichment sources never auto-list</span>
-      </div>
-      <div class="m-table-card">
-        <div class="m-table-scroll">
-          <table class="m-table">
+        <div class="doc-principles">
+          <div>
+            <h3 class="doc-principle-title">Fail closed on missing data</h3>
+            <p class="doc-principle-body">
+              If an RPC call fails, a price is unavailable, or a mint authority cannot be verified,
+              the candidate is rejected or the metric stays empty. Missing data is never filled with zero.
+            </p>
+          </div>
+          <div>
+            <h3 class="doc-principle-title">On-chain truth over third-party APIs</h3>
+            <p class="doc-principle-body">
+              External feeds can go stale or report misleading stats. Decimals, mint and freeze
+              authorities, and Token-2022 extensions are verified directly via Solana Mainnet RPC.
+            </p>
+          </div>
+          <div>
+            <h3 class="doc-principle-title">No synthetic prices or charts</h3>
+            <p class="doc-principle-body">
+              Every spot price, 24h change, volume figure, and chart point is derived from real
+              observed market data. Tokens without active trading or real liquidity are pruned.
+            </p>
+          </div>
+          <div>
+            <h3 class="doc-principle-title">Continuous auto-revocation</h3>
+            <p class="doc-principle-body">
+              Verification is never permanent. Scheduled sweeps re-audit listed assets and revoke
+              tokens whose liquidity collapses, trading dies, or safety checks turn critical.
+            </p>
+          </div>
+        </div>
+
+        <div class="doc-diagram-frame">
+          ${PIPELINE_DIAGRAM_SVG}
+        </div>
+      </section>
+
+      <section class="doc-section" id="pipeline">
+        <div class="doc-section-kicker">02 / Filtration Pipeline</div>
+        <h2 class="doc-h2">How every token is filtered before publication</h2>
+        <p class="doc-p">
+          Every external API, registry, and launchpad is treated as untrusted input. Each candidate
+          mint passes through six deterministic stages in strict order.
+        </p>
+
+        <ol class="doc-steps">
+          <li class="doc-step">
+            <span class="doc-step-num">01</span>
+            <h3 class="doc-step-title">Blocklist and emergency kill-switch</h3>
+            <p class="doc-step-body">
+              Blocked mints are excluded before any other rule runs. Permanent exploit and insolvent
+              wrapper blocks live in git (<code>data/blocked.json</code>), combined with Raydium's
+              official blacklist and instant Cloudflare KV operator blocks.
+            </p>
+            <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.blocked))} blocked, ${escapeHtml(formatInteger(snapshot.blockedMints.length))} permanent blocklist entries</div>
+          </li>
+
+          <li class="doc-step">
+            <span class="doc-step-num">02</span>
+            <h3 class="doc-step-title">Unified multi-venue discovery</h3>
+            <p class="doc-step-body">
+              Legitimate tokens often launch and build deep liquidity on a single venue before
+              traditional aggregators list them. We pull candidates in parallel from established
+              registries (Pennysia seed, <code>tokens.xyz</code>, Jupiter Verified, Sanctum, Raydium,
+              Orca) and direct DEX venues (PumpSwap, Raydium LaunchLab, Meteora DAMM v2, DexScreener,
+              and GeckoTerminal), recording every platform where each mint is active.
+            </p>
+            <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.rawCandidates))} distinct Solana mints across ${escapeHtml(String(snapshot.sourcesActive.length))} active sources</div>
+          </li>
+
+          <li class="doc-step">
+            <span class="doc-step-num">03</span>
+            <h3 class="doc-step-title">Solana Mainnet RPC and Token-2022 audit</h3>
+            <p class="doc-step-body">
+              We inspect mint accounts directly on Solana Mainnet via <code>getMultipleAccounts</code>.
+              For permissionless and launchpad assets, both <code>mintAuthority</code> and
+              <code>freezeAuthority</code> must be revoked, and any Token-2022 mint carrying
+              <code>PermanentDelegate</code>, active <code>TransferHook</code>, mutable or non-zero
+              <code>TransferFeeConfig</code>, <code>Pausable</code>, <code>NonTransferable</code>,
+              <code>DefaultAccountState=Frozen</code>, or <code>MintCloseAuthority</code> is rejected.
+            </p>
+            <div class="doc-step-stat">Fail closed: unverified Token-2022 launchpad mints are rejected if RPC is unreachable</div>
+          </li>
+
+          <li class="doc-step">
+            <span class="doc-step-num">04</span>
+            <h3 class="doc-step-title">Independent RugCheck and anti-rug screening</h3>
+            <p class="doc-step-body">
+              Launchpad and single-venue candidates are cross-checked against RugCheck's on-chain
+              safety summary. Any token with a <code>danger</code> risk, normalized risk score above
+              <code>${RUGCHECK_MAX_SAFE_RISK_SCORE}/100</code>, or bundled sniper ring warning
+              (<code>High holder correlation</code>) is rejected automatically, alongside serial rug
+              deployers and buy-only honeypots without verified sell activity.
+            </p>
+            <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.rugcheckEvaluated ?? 0))} RugCheck audits run, ${escapeHtml(formatInteger(pipe.rugcheckRejected ?? 0))} blocked by RugCheck</div>
+          </li>
+
+          <li class="doc-step">
+            <span class="doc-step-num">05</span>
+            <h3 class="doc-step-title">Anti-impersonation, liquidity floors, and clone cleanup</h3>
+            <p class="doc-step-body">
+              Canonical symbols (such as <code>SOL</code>, <code>USDC</code>, <code>USDT</code>,
+              <code>WBTC</code>, <code>JUP</code>, and <code>BONK</code>) cannot be spoofed by
+              uncorroborated mints. Non-core tokens must pass real Solana DEX liquidity
+              (at least $2,500), live trading activity, and holder floors (at least 50 holders,
+              except deep institutional LSTs). When multiple tokens share a ticker, dormant clones
+              and migrated v1 shells are automatically pruned in favor of the active market.
+            </p>
+            <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.symbolImpersonationsBlocked))} impersonators blocked, ${escapeHtml(formatInteger(pipe.dustOrUnpricedPruned + pipe.deprecatedExcluded))} dust/clone/deprecated mints pruned</div>
+          </li>
+
+          <li class="doc-step">
+            <span class="doc-step-num">06</span>
+            <h3 class="doc-step-title">Cross-source price consensus</h3>
+            <p class="doc-step-body">
+              We compare off-chain CoinGecko prices against live liquid Solana DEX prices. When an
+              off-chain feed has no active sparkline and diverges by more than 20% from liquid
+              on-chain pools, we fail over to the live on-chain price and hourly chart. Divergence
+              above 15% is surfaced as an explicit risk flag on the token's detail page.
+            </p>
+            <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.stalePricesOverridden))} stale feeds overridden, ${escapeHtml(formatInteger(pipe.priceDivergenceWarnings))} divergence alerts (&gt;15%)</div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="doc-section" id="tiers">
+        <div class="doc-section-kicker">03 / Trust Tiers</div>
+        <h2 class="doc-h2">Classification and provenance</h2>
+        <p class="doc-p">
+          Every published asset carries a deterministic trust tier and the exact list of registries
+          and trading venues where it was observed. Only clean verified tokens appear in the default
+          public directory.
+        </p>
+
+        <div class="doc-table-wrap">
+          <table class="doc-table">
+            <thead>
+              <tr>
+                <th>Tier</th>
+                <th class="col-num">Live Count</th>
+                <th>Qualification Rule</th>
+                <th>Directory Visibility</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><div class="doc-cell-title">Core Curated</div></td>
+                <td class="col-num tnum">${escapeHtml(formatInteger(pipe.tierCounts["core-curated"]))}</td>
+                <td>Canonical majors, stablecoins, LSTs, and regulated RWAs pinned in git and checked daily on Mainnet RPC.</td>
+                <td><span class="doc-tag">Verified default</span></td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">Multi-Source Verified</div></td>
+                <td class="col-num tnum">${escapeHtml(formatInteger(pipe.tierCounts["multi-source"]))}</td>
+                <td>Independently corroborated by 2 or more Solana registries plus real on-chain liquidity and activity.</td>
+                <td><span class="doc-tag">Verified default</span></td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">Active Verified</div></td>
+                <td class="col-num tnum">${escapeHtml(formatInteger(pipe.tierCounts["active-verified"]))}</td>
+                <td>Listed on an admission registry and passed all liquidity, holder, logo, and anti-spoofing gates.</td>
+                <td><span class="doc-tag">Verified default</span></td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">Auto-Verified Launchpad</div></td>
+                <td class="col-num tnum">${escapeHtml(formatInteger(pipe.tierCounts["launchpad-graduated"]))}</td>
+                <td>Graduated from an allowlisted Solana launchpad and passed Solana RPC, RugCheck, and two-sided sellability rules.</td>
+                <td><span class="doc-tag">Verified default</span></td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">Advisory / Caution</div></td>
+                <td class="col-num tnum">${escapeHtml(formatInteger(pipe.tierCounts.flagged))}</td>
+                <td>Carries an operator advisory warning. Downgraded from <code>verified</code> to <code>listed</code> with a visible caution banner on direct lookup.</td>
+                <td><span class="doc-tag">Hidden from directory</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="doc-section" id="sources">
+        <div class="doc-section-kicker">04 / Connected Sources</div>
+        <h2 class="doc-h2">Source matrix and strict separation of roles</h2>
+        <p class="doc-p">
+          Not every source has the same permission. Governance and admission sources can propose
+          tokens; audit sources validate on-chain safety; enrichment sources supply market history
+          without ever auto-listing a mint or being written to persistent storage.
+        </p>
+
+        <div class="doc-table-wrap">
+          <table class="doc-table">
             <thead>
               <tr>
                 <th>Source</th>
@@ -718,179 +1208,174 @@ ${renderHtmlTagOpen(options.initialTheme)}
             </tbody>
           </table>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="m-section" aria-label="6-stage automated filtration pipeline">
-      <div class="m-section-head">
-        <h2 class="m-h2">How We Prevent Lies &amp; Spoofing (6-Stage Pipeline)</h2>
-        <span class="m-sub">Every check fails closed &mdash; missing data is never guessed</span>
-      </div>
-      <div class="m-stage-grid">
-        <article class="m-stage-card">
-          <div class="m-stage-top"><span class="m-stage-num">STAGE 01</span></div>
-          <h3 class="m-stage-title">Hard Blocklist &amp; Emergency Kill-Switch</h3>
-          <p class="m-stage-body">
-            Blocked mints always win regardless of external APIs. Permanent insolvency and exploit
-            blocks live in git (<code>data/blocked.json</code>), combined with Raydium's official
-            blacklist and instant Cloudflare KV operator blocks.
-          </p>
-          <div class="m-stage-metric">Blocked this snapshot: ${escapeHtml(formatInteger(pipe.blocked))} &middot; Permanent list: ${escapeHtml(formatInteger(snapshot.blockedMints.length))}</div>
-        </article>
-
-        <article class="m-stage-card">
-          <div class="m-stage-top"><span class="m-stage-num">STAGE 02</span></div>
-          <h3 class="m-stage-title">Solana Mainnet RPC Ground Truth</h3>
-          <p class="m-stage-body">
-            Third-party APIs can be stale or spoofed; Solana consensus cannot. We call
-            <code>getMultipleAccounts</code> directly on Mainnet RPC to inspect real decimals,
-            mint/freeze authorities, and dangerous Token-2022 extensions
-            (<code>PermanentDelegate</code>, <code>TransferHook</code>, mutable <code>TransferFeeConfig</code>,
-            <code>Pausable</code>, <code>NonTransferable</code>, and <code>DefaultAccountState=Frozen</code>).
-          </p>
-          <div class="m-stage-metric">Fail-closed: unverified Token-2022 launchpad mints are rejected</div>
-        </article>
-
-        <article class="m-stage-card">
-          <div class="m-stage-top"><span class="m-stage-num">STAGE 03</span></div>
-          <h3 class="m-stage-title">Protected Symbol Impersonation Guard</h3>
-          <p class="m-stage-body">
-            Canonical blue-chip tickers (SOL, USDC, USDT, WBTC, JUP, BONK, NVDAx, etc.) are
-            protected against ticker spoofing. Single-source or launchpad tokens reusing a protected
-            symbol with an uncorroborated mint are automatically rejected.
-          </p>
-          <div class="m-stage-metric">Impersonators blocked: ${escapeHtml(formatInteger(pipe.symbolImpersonationsBlocked))}</div>
-        </article>
-
-        <article class="m-stage-card">
-          <div class="m-stage-top"><span class="m-stage-num">STAGE 04</span></div>
-          <h3 class="m-stage-title">Anti-Spoofing &amp; Wash-Trading Gates</h3>
-          <p class="m-stage-body">
-            Uncorroborated pre-minted market caps (&gt;$100M with &lt;$50K volume), artificial wash
-            volume (&gt;50&times; market cap above $100M), and dust-pool tokenized equity shells
-            (&lt;$1K liquidity) are stripped to <code>null</code> or pruned entirely before publication.
-          </p>
-          <div class="m-stage-metric">Dust / unpriced / deprecated pruned: ${escapeHtml(formatInteger(pipe.dustOrUnpricedPruned + pipe.deprecatedExcluded))}</div>
-        </article>
-
-        <article class="m-stage-card">
-          <div class="m-stage-top"><span class="m-stage-num">STAGE 05</span></div>
-          <h3 class="m-stage-title">Cross-Source Price Consensus &amp; Zero Synthetic Data</h3>
-          <p class="m-stage-body">
-            We compare off-chain CoinGecko feeds against live liquid Solana DEX prices. When an
-            off-chain feed has no active sparkline and diverges &gt;20% from liquid on-chain pools,
-            we automatically fail over to the live on-chain price and chart. Missing metrics stay
-            <code>&mdash;</code> and are never synthesized.
-          </p>
-          <div class="m-stage-metric">Stale feeds overridden: ${escapeHtml(formatInteger(pipe.stalePricesOverridden))} &middot; Live &gt;15% alerts: ${escapeHtml(formatInteger(pipe.priceDivergenceWarnings))}</div>
-        </article>
-
-        <article class="m-stage-card">
-          <div class="m-stage-top"><span class="m-stage-num">STAGE 06</span></div>
-          <h3 class="m-stage-title">Multi-Source Corroboration &amp; Trust Tiers</h3>
-          <p class="m-stage-body">
-            Every published token carries its exact provenance (sources matched) and a deterministic
-            trust tier. Flagged advisories are automatically downgraded from <code>verified</code> to
-            <code>listed</code> and display a high-visibility caution banner on their detail page.
-          </p>
-          <div class="m-stage-metric">Multi-source corroborated: ${escapeHtml(formatInteger(pipe.tierCounts["multi-source"] + pipe.tierCounts["core-curated"]))} tokens</div>
-        </article>
-      </div>
-    </section>
-
-    <section class="m-section" aria-label="Solana launchpad anti-rug and anti-honeypot framework">
-      <div class="m-section-head">
-        <h2 class="m-h2">Solana Launchpad Safety &amp; Anti-Honeypot Gates</h2>
-        <span class="m-sub">Multi-feed daily discovery + strict program allowlist + 12 mandatory fail-closed checks</span>
-      </div>
-      <div class="m-lp-box">
-        <p class="m-stage-body">
-          Permissionless launchpads generate thousands of tokens daily, and legitimate breakout assets
-          often trade exclusively on a single venue (such as PumpSwap or Raydium LaunchLab) long before
-          traditional registries list them. Pennysia unifies discovery across <strong>Jupiter v2</strong>,
-          <strong>PumpSwap</strong>, <strong>Raydium LaunchLab &amp; Pools</strong>, <strong>Meteora DAMM v2</strong>,
-          <strong>DexScreener</strong>, and <strong>GeckoTerminal</strong>, restricts admission to
-          <strong>${TRUSTED_SOLANA_LAUNCHPADS.length} audited Solana launchpads</strong>, and auto-verifies
-          both Jupiter-scored and single-venue tokens only when they pass every mandatory gate below:
+      <section class="doc-section" id="launchpads">
+        <div class="doc-section-kicker">05 / Launchpads &amp; Single-Venue Rules</div>
+        <h2 class="doc-h2">Solana launchpad safety and admission thresholds</h2>
+        <p class="doc-p">
+          Tokens launched on bonding curves carry the highest risk of rug pulls, bundled insider
+          supply, and sell-blocking traps. At the same time, strong community tokens often trade
+          heavily on a single venue such as PumpSwap or Raydium LaunchLab before broader registries
+          pick them up.
         </p>
-        <div class="m-lp-chips">
-          ${launchpadBadgesHtml}
-        </div>
-        <ul class="m-gate-list">
-          <li><strong>Allowlisted launchpad program:</strong> Rejects unknown or unverified custom bonding-curve contracts.</li>
-          <li><strong>Graduated DEX pool required:</strong> Never admits ungraduated bonding-curve tokens.</li>
-          <li><strong>Minimum survival age (&ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minAgeHours}h):</strong> Eliminates instant pump-and-dump launches.</li>
-          <li><strong>Authorities revoked:</strong> Both <code>mintAuthority</code> and <code>freezeAuthority</code> must be permanently revoked.</li>
-          <li><strong>Universal Solana Mainnet RPC audit (SPL + Token-2022):</strong> Verifies initialized state, revoked authorities, and blocks <code>PermanentDelegate</code>, active <code>TransferHook</code> or hook authority, mutable or non-zero <code>TransferFeeConfig</code>, <code>Pausable</code>, <code>NonTransferable</code>, and <code>MintCloseAuthority</code>. Fails closed if RPC is unreachable.</li>
-          <li><strong>Liquidity floor (&ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd)}):</strong> Ensures real tradeable DEX depth.</li>
-          <li><strong>Holder floor (&ge; ${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.minHolders)}):</strong> Blocks single-cluster wallets and micro-cap shells.</li>
-          <li><strong>Organic score (&ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore}) &amp; real organic 24h volume (&ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd)}):</strong> Filters out bot wash-trading.</li>
-          <li><strong>Two-sided honeypot sellability (&ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minSells24h} sells &amp; &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minTraders24h} active traders/24h):</strong> Proves users can actively sell on-chain and blocks buy-only honeypots.</li>
-          <li><strong>Concentration caps:</strong> Top-10 holders must be &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct}% and creator wallet &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxDevBalancePct}% of supply.</li>
-          <li><strong>Serial rugger / spam-deployer guard:</strong> Rejects deployers with &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMints} mints and &lt; 5% graduation ratio.</li>
-          <li><strong>Independent RugCheck &amp; LP-lock audit:</strong> Rejects any <code>danger</code> risk, normalized risk score &gt; 45/100, or bundled sniper rings (<code>High holder correlation</code>). Single-venue tokens not yet scored by Jupiter must pass live Solana RPC + RugCheck + &ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinLiquidityUsd)} liquidity + &ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinVolume24hUsd)} volume + &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinSells24h} balanced two-sided trades.</li>
-          <li><strong>Symbol impersonation &amp; transparent risk flags:</strong> Cannot reuse a protected blue-chip ticker; passing assets publish with unified platform/venue badges and full live parameter flags surfaced on their token page.</li>
-        </ul>
-        <div class="m-lp-live-note">${escapeHtml(lpRejectionNote)}</div>
-      </div>
-    </section>
+        <p class="doc-p">
+          We restrict automated launchpad verification to <strong>${TRUSTED_SOLANA_LAUNCHPADS.length} audited Solana launchpad protocols</strong>
+          and require every candidate to graduate out of its bonding curve into a real DEX pool first.
+        </p>
 
-    <section class="m-section" aria-label="Automated re-verification cadence">
-      <div class="m-section-head">
-        <h2 class="m-h2">Automated Re-Verification Cadence</h2>
-        <span class="m-sub">Continuous multi-timescale monitoring without storing CoinGecko data</span>
-      </div>
-      <div class="m-table-card">
-        <div class="m-table-scroll">
-          <table class="m-table">
+        <div class="doc-lp-grid" aria-label="Allowlisted Solana launchpads">
+          ${launchpadRowsHtml}
+        </div>
+
+        <h3 class="doc-h3">Exact automated admission thresholds</h3>
+        <p class="doc-p">
+          A graduated launchpad token qualifies either through the <strong>Standard Path</strong>
+          (Jupiter organic telemetry + Solana RPC + RugCheck cross-check) or through the stricter
+          <strong>Single-Venue / RugCheck Fast-Track</strong> when Jupiter has not yet assigned a
+          high organic score.
+        </p>
+
+        <div class="doc-table-wrap">
+          <table class="doc-table">
             <thead>
               <tr>
-                <th>Cadence</th>
-                <th>Layer</th>
-                <th>What Is Re-Checked</th>
+                <th>Check</th>
+                <th>Standard Path (Jupiter + RPC)</th>
+                <th>Single-Venue / RugCheck Fast-Track</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><div class="doc-cell-title">Pool &amp; survival age</div></td>
+                <td>Graduated DEX pool, &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minAgeHours}h old</td>
+                <td>Graduated DEX pool, &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minAgeHours}h old</td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">On-chain RPC audit</div></td>
+                <td>Initialized SPL / Token-2022, revoked authorities, zero critical extensions</td>
+                <td>Mandatory live Solana RPC pass (SPL &amp; Token-2022)</td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">RugCheck &amp; LP lock</div></td>
+                <td>Zero <code>danger</code> flags, risk &le; ${RUGCHECK_MAX_SAFE_RISK_SCORE}/100, no sniper correlation</td>
+                <td>Zero <code>danger</code> flags, risk &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMaxRiskScore}/100, LP locked/burned &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinLpLockedPct}%</td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">Liquidity &amp; volume</div></td>
+                <td>&ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd)} liquidity, &ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd)} organic 24h volume</td>
+                <td>&ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinLiquidityUsd)} liquidity, &ge; $${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinVolume24hUsd)}-$${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinVolume24hUsd)} 24h volume, vol/liq &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMaxVolToLiqRatio}&times;</td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">Organic score &amp; holders</div></td>
+                <td>Organic score &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore}, &ge; ${formatInteger(LAUNCHPAD_SAFETY_THRESHOLDS.minHolders)} holders</td>
+                <td>Organic score &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinOrganicScore} (when present), or independent DEX flow + RPC + RugCheck</td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">Two-sided sellability</div></td>
+                <td>&ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minSells24h} sells/24h, sell volume &gt; $0, &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.minTraders24h} traders</td>
+                <td>&ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinSells24h} sells &amp; &ge; ${LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinBuys24h} buys/24h, balanced buy/sell ratio (0.15x to 6.0x)</td>
+              </tr>
+              <tr>
+                <td><div class="doc-cell-title">Holder concentration</div></td>
+                <td>Top-10 &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct}%, dev &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxDevBalancePct}%, serial ruggers rejected</td>
+                <td>Top-10 &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct}%, dev &le; ${LAUNCHPAD_SAFETY_THRESHOLDS.maxDevBalancePct}%, sniper correlation blocked</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="doc-callout">${escapeHtml(lpRejectionNote)}</div>
+      </section>
+
+      <section class="doc-section" id="cadence">
+        <div class="doc-section-kicker">06 / Operations</div>
+        <h2 class="doc-h2">Refresh cadence and continuous auto-revocation</h2>
+        <p class="doc-p">
+          Token health changes quickly on Solana. Rather than relying on a static list updated once
+          a week, Pennysia runs layered refresh intervals tuned to each data layer's volatility.
+        </p>
+
+        <div class="doc-table-wrap">
+          <table class="doc-table">
+            <thead>
+              <tr>
+                <th>Interval</th>
+                <th>Subsystem</th>
+                <th>What runs</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td class="tnum"><strong>Every 3 minutes</strong></td>
-                <td><span class="m-role-pill">Edge SWR Cache</span></td>
-                <td>Re-fetches all upstream admission &amp; market feeds, re-runs all 6 filtration stages, updates live prices and funnel counters (in-memory only).</td>
+                <td><span class="doc-tag">Edge SWR Cache</span></td>
+                <td>Refreshes upstream registries and live market feeds in memory, re-runs all 6 pipeline stages, and updates directory prices and rankings.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Every 10 minutes</strong></td>
-                <td><span class="m-role-pill">Cloudflare Cron + D1</span></td>
-                <td>Incrementally ingests active tokens across PumpSwap, Raydium LaunchLab, Meteora, DexScreener &amp; Jupiter, auto-verifies passing mints via Solana RPC + RugCheck, and automatically revokes stale or rugged entries (zero CoinGecko data stored).</td>
+                <td><span class="doc-tag">Cloudflare Cron + D1</span></td>
+                <td>Ingests newly graduated tokens across PumpSwap, Raydium LaunchLab, Meteora, DexScreener, and Jupiter; promotes passing mints and auto-revokes stale or rugged tokens (zero CoinGecko data stored).</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Every 15 minutes</strong></td>
-                <td><span class="m-role-pill">On-Chain Charts</span></td>
-                <td>Refreshes real 7-day hourly on-chain DEX closes from Jupiter Datapi for active tokens lacking CoinGecko sparklines.</td>
+                <td><span class="doc-tag">On-Chain Charts</span></td>
+                <td>Updates real 7-day hourly DEX price series from Jupiter Datapi for active tokens without off-chain sparklines.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Every 30 minutes</strong></td>
-                <td><span class="m-role-pill">Solana RPC Cache</span></td>
-                <td>Re-inspects Token-2022 launchpad mint accounts on Solana Mainnet RPC for sleeper authorities or extension changes.</td>
+                <td><span class="doc-tag">Solana RPC Cache</span></td>
+                <td>Re-inspects SPL and Token-2022 mint accounts on Solana Mainnet RPC for authority changes or newly enabled extensions.</td>
               </tr>
               <tr>
-                <td class="tnum"><strong>On-Demand</strong></td>
-                <td><span class="m-role-pill">Token Detail Page</span></td>
-                <td>Fetches live GeckoTerminal Solana pool depth, CoinGecko project profile, and on-demand 7D on-chain sparklines when inspecting any mint.</td>
+                <td class="tnum"><strong>On-demand</strong></td>
+                <td><span class="doc-tag">Token Detail Page</span></td>
+                <td>Loads live pool liquidity breakdown, project profile metadata, and full interactive 24H/7D dot charts for any inspected mint.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Daily (06:00 UTC)</strong></td>
-                <td><span class="m-role-pill">GitHub Actions CI</span></td>
-                <td>Verifies all ${escapeHtml(formatInteger(pipe.sourceCounts.pennysia ?? 0))} curated core mints on Solana Mainnet RPC (decimals, program, Token-2022 extensions) and checks HTTP-200 reachability of every logo URL.</td>
+                <td><span class="doc-tag">GitHub Actions CI</span></td>
+                <td>Audits all ${escapeHtml(formatInteger(pipe.sourceCounts.pennysia ?? 0))} curated core mints against Solana Mainnet RPC and verifies HTTP-200 reachability of every logo asset.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Instant (&lt; 5 sec)</strong></td>
-                <td><span class="m-role-pill">KV Kill-Switch</span></td>
-                <td>Operators can block a compromised or exploited mint immediately via authenticated override API without waiting for a code deploy.</td>
+                <td><span class="doc-tag">KV Kill-Switch</span></td>
+                <td>Allows operators to block a compromised or exploited mint immediately through the authenticated override API without redeploying.</td>
               </tr>
             </tbody>
           </table>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section class="doc-section" id="developers">
+        <div class="doc-section-kicker">07 / Integration &amp; Guidance</div>
+        <h2 class="doc-h2">For users and developers</h2>
+        <p class="doc-p">
+          Pennysia Tokens is the single source of truth for asset verification inside Pennysia Prime
+          Broker. Keep these practical rules in mind when using or integrating the registry.
+        </p>
+
+        <div class="doc-audience-grid">
+          <div class="doc-audience-card">
+            <h3 class="doc-audience-title">For traders and users</h3>
+            <ul class="doc-bullet-list">
+              <li><strong>Verify by mint address, not ticker.</strong> Anyone can deploy a copycat symbol on Solana; the 32-byte mint address is the only canonical identifier.</li>
+              <li><strong>Inspect security signals on every detail page.</strong> Check mint/freeze authority, top-10 concentration, RugCheck risk score, LP lock %, and unified venues before sizing a trade.</li>
+              <li><strong>Verification is technical, not financial advice.</strong> A verified listing means the asset passed our contract, liquidity, and anti-spoof rules, not that its price will go up.</li>
+            </ul>
+          </div>
+
+          <div class="doc-audience-card">
+            <h3 class="doc-audience-title">For developers and integrators</h3>
+            <ul class="doc-bullet-list">
+              <li><strong>Key everything by <code>mint</code>.</strong> Symbols can legally collide across bridge wrappers; never deduplicate or route by ticker string alone.</li>
+              <li><strong>Treat <code>null</code> as missing, never zero.</strong> Every market and risk metric fails closed to <code>null</code> when unobserved so downstream UIs and routers never make unsafe assumptions.</li>
+              <li><strong>Filter by <code>status === "verified"</code> and <code>advisory === "none"</code>.</strong> Advisory-flagged assets remain inspectable by mint so apps can display caution banners while blocking default routing.</li>
+              <li><strong>Private programmatic access.</strong> Pennysia Prime Broker consumes this registry over authenticated private API (<code>/private/v1/tokens</code>) and zero-hop Cloudflare Service Binding RPC.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
 
   ${renderSiteFooterHtml(tradeBaseUrl)}
@@ -905,6 +1390,30 @@ ${renderHtmlTagOpen(options.initialTheme)}
       const paletteTokens = rawPalette ? JSON.parse(rawPalette.textContent || "[]") : [];
       ${COMMAND_PALETTE_CLIENT_JS}
       initCommandPalette(paletteTokens);
+
+      // Active section scroll-spy for sticky sidebar TOC & mobile jump bar
+      const tocLinks = Array.from(document.querySelectorAll("[data-toc-link]"));
+      const sections = Array.from(document.querySelectorAll(".doc-section[id]"));
+      if (tocLinks.length > 0 && sections.length > 0 && typeof IntersectionObserver !== "undefined") {
+        const setActive = (id) => {
+          for (const link of tocLinks) {
+            const match = link.getAttribute("data-toc-link") === id;
+            link.classList.toggle("is-active", match);
+          }
+        };
+        const observer = new IntersectionObserver(
+          (entries) => {
+            const visible = entries
+              .filter((e) => e.isIntersecting)
+              .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+            if (visible[0] && visible[0].target && visible[0].target.id) {
+              setActive(visible[0].target.id);
+            }
+          },
+          { rootMargin: "-88px 0px -62% 0px", threshold: 0 },
+        );
+        for (const sec of sections) observer.observe(sec);
+      }
     })();
   </script>
 </body>
