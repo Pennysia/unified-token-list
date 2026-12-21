@@ -238,26 +238,6 @@ function buildHeroHalfGlobeSvg(): string {
     }
   }
 
-  // 3. Glowing LED beacon dots along the hemisphere
-  const beacons: Array<{ lat: number; lon: number; tone: string; delayCls: string }> = [
-    { lat: 56, lon: -42, tone: "violet", delayCls: "b-d1" },
-    { lat: 38, lon: -64, tone: "blue", delayCls: "b-d2" },
-    { lat: 66, lon: 14, tone: "violet", delayCls: "b-d3" },
-    { lat: 50, lon: 46, tone: "green", delayCls: "b-d1" },
-    { lat: 32, lon: 64, tone: "blue", delayCls: "b-d4" },
-    { lat: 70, lon: -18, tone: "green", delayCls: "b-d2" },
-    { lat: 28, lon: -54, tone: "violet", delayCls: "b-d4" },
-    { lat: 36, lon: 52, tone: "green", delayCls: "b-d3" },
-  ];
-  const beaconMarkup = beacons
-    .map((b) => {
-      const p = project(b.lat, b.lon);
-      const x = r1(p.x);
-      const y = r1(p.y);
-      return `<g class="globe-beacon tone-${b.tone} ${b.delayCls}"><circle class="globe-beacon-halo" cx="${x}" cy="${y}" r="8.5" /><circle class="globe-beacon-core" cx="${x}" cy="${y}" r="2.4" /></g>`;
-    })
-    .join("");
-
   const rimArc = `M${cx - R} ${cy} A${R} ${R} 0 0 1 ${cx + R} ${cy}`;
 
   return `<svg class="hero-globe-svg" viewBox="0 0 960 280" width="960" height="280" preserveAspectRatio="xMidYMax meet" fill="none" aria-hidden="true">
@@ -343,7 +323,6 @@ function buildHeroHalfGlobeSvg(): string {
         <path class="globe-led-dots led-violet" d="${ledViolet}" />
         <path class="globe-led-dots led-blue" d="${ledBlue}" />
         <path class="globe-led-dots led-green" d="${ledGreen}" />
-        ${beaconMarkup}
       </g>
     </g>
   </svg>`;
@@ -884,28 +863,6 @@ ${SHARED_THEME_CSS}
       animation-delay: -2.8s;
     }
 
-    .globe-beacon-halo {
-      fill: currentColor;
-      opacity: 0.16;
-      animation: globePulse 3.4s ease-in-out infinite;
-    }
-
-    .globe-beacon-core {
-      opacity: 0.92;
-    }
-
-    .globe-beacon.tone-violet { color: var(--promo-violet); }
-    .globe-beacon.tone-violet .globe-beacon-core { fill: var(--promo-violet); }
-    .globe-beacon.tone-blue { color: var(--promo-blue); }
-    .globe-beacon.tone-blue .globe-beacon-core { fill: var(--promo-blue); }
-    .globe-beacon.tone-green { color: var(--chart-up); }
-    .globe-beacon.tone-green .globe-beacon-core { fill: var(--chart-up); }
-
-    .b-d1 .globe-beacon-halo { animation-delay: 0s; }
-    .b-d2 .globe-beacon-halo { animation-delay: -0.9s; }
-    .b-d3 .globe-beacon-halo { animation-delay: -1.8s; }
-    .b-d4 .globe-beacon-halo { animation-delay: -2.6s; }
-
     @keyframes globeAuroraBreathe {
       0% { opacity: calc(var(--globe-aurora-opacity) * 0.72); transform: translateY(3px); }
       100% { opacity: calc(var(--globe-aurora-opacity) * 1.18); transform: translateY(-4px); }
@@ -950,11 +907,6 @@ ${SHARED_THEME_CSS}
       50% { opacity: 0.92; }
     }
 
-    @keyframes globePulse {
-      0%, 100% { opacity: 0.12; }
-      50% { opacity: 0.78; }
-    }
-
     @media (prefers-reduced-motion: reduce) {
       .globe-aurora-group,
       .globe-aura-core,
@@ -963,8 +915,7 @@ ${SHARED_THEME_CSS}
       .globe-rim-sweep-2,
       .globe-dots-layer-a,
       .globe-dots-layer-b,
-      .globe-led-dots,
-      .globe-beacon-halo {
+      .globe-led-dots {
         animation: none;
       }
     }
