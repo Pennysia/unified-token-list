@@ -1233,23 +1233,43 @@ export function buildRegistrySnapshot(
       (lists.includes("stocks") || lists.includes("rwas")) &&
       (market.holders === null || market.holders >= 1);
 
+    const hasUncorroboratedDistortedStockPrice =
+      isStockLike &&
+      market.priceUsd !== null &&
+      market.priceUsd > 10_000 &&
+      (market.liquidityUsd ?? 0) < 1_000 &&
+      !cg?.priceUsd &&
+      !txyz?.priceUsd;
+
     const hasDustPoolOnly =
       market.liquidityUsd !== null &&
       market.liquidityUsd > 0 &&
-      market.liquidityUsd < 100 &&
-      (market.volume24hUsd ?? 0) < 500;
+      market.liquidityUsd < 10 &&
+      (market.volume24hUsd ?? 0) < 500 &&
+      !cg?.priceUsd &&
+      !txyz?.priceUsd;
+
+    const isVerifiedShiftEquity =
+      Boolean(isJupVerified) &&
+      (Boolean(jup?.tags.includes("shift")) || originInfo.issuer?.id === "shift") &&
+      (market.holders ?? 0) >= 50 &&
+      market.priceUsd !== null &&
+      market.priceUsd <= 10_000 &&
+      name.trim().length > 0;
+
     const isVerifiedWeekendMarketHoursAsset =
       isMarketHours &&
       name.trim().length > 0 &&
+      !hasUncorroboratedDistortedStockPrice &&
       !hasDustPoolOnly &&
       (Boolean(isJupVerified) ||
         Boolean(bp?.isTokenizedEquity) ||
         Boolean(sun?.isTokenizedEquity)) &&
       ((market.holders !== null &&
-        market.holders >= 20 &&
+        market.holders >= 10 &&
         (market.liquidityUsd === null ||
           market.liquidityUsd === 0 ||
-          market.liquidityUsd >= 100)) ||
+          market.liquidityUsd >= 10)) ||
         (market.liquidityUsd !== null && market.liquidityUsd >= 500) ||
         (market.volume24hUsd !== null && market.volume24hUsd >= 500));
 
@@ -1272,6 +1292,10 @@ export function buildRegistrySnapshot(
         pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
+      if (hasUncorroboratedDistortedStockPrice) {
+        pipeline.dustOrUnpricedPruned += 1;
+        continue;
+      }
       const liqUsd = market.liquidityUsd ?? 0;
       const volUsd = market.volume24hUsd ?? 0;
       const holdersCount = market.holders ?? 0;
@@ -1281,11 +1305,12 @@ export function buildRegistrySnapshot(
         lists.includes("stocks");
 
       // RFQ / mint-redeem / custom-pool institutional assets (e.g., AUSD, PAXG, EURCV, AUDD,
-      // Ondo *on stocks, Backpack Securities .US stocks, Sunrise gateway assets, Perena USD*) settle outside
-      // standard AMM LP pools: admit when verified with >= $25K real 24h volume (or >= 500 holders + >= $50K vol),
-      // or for verified Ondo *on RFQ equities with a live price during off-hours/weekends.
+      // Ondo *on stocks, Backpack Securities .US stocks, Sunrise gateway assets, Perena USD*,
+      // verified Shift leveraged equities, and verified xStocks RFQ/active assets) settle outside
+      // standard AMM LP pools.
       const passesRfqInstitutionalTrack =
         isVerifiedOndoRfqEquity ||
+        isVerifiedShiftEquity ||
         isVerifiedWeekendMarketHoursAsset ||
         (isInstitutionalOrRfqAsset &&
           (Boolean(txyz) || Boolean(jup) || Boolean(bp) || Boolean(sun)) &&
@@ -1325,7 +1350,7 @@ export function buildRegistrySnapshot(
         liqUsd < 250_000 &&
         !originInfo.isMintRedeemRwa &&
         !isVerifiedOndoRfqEquity &&
-        !(isVerifiedWeekendMarketHoursAsset && (liqUsd >= 10_000 || holdersCount >= 20)) &&
+        !(isVerifiedWeekendMarketHoursAsset && (liqUsd >= 10_000 || holdersCount >= 10)) &&
         !(isLstOrPreStockOrRegulated && liqUsd >= 10_000) &&
         !(isInstitutionalOrRfqAsset && Boolean(txyz) && volUsd >= 1_000_000);
       if (

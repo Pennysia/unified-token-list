@@ -3,6 +3,7 @@ import {
   renderDotMatrixPathsMarkup,
   resolveChartToneColor,
 } from "./dot-chart.js";
+import { isCommodityAsset } from "./filtration.js";
 import { CURATED_LIST_SPECS, isSafeHttpsUrl, type RegistryToken } from "./types.js";
 
 export function escapeHtml(value: string): string {
@@ -513,6 +514,17 @@ const BRAND_ISSUER_SYMBOL_PREFS: Record<string, string[]> = {
   solana: ["SOL"],
   "solana-rpc": ["SOL"],
   believe: ["BELIEVE"],
+  matrixdock: ["XAUM"],
+  oro: ["GOLD"],
+  vnx: ["VNXAU", "VCHF", "VGBP"],
+  "digital-gold": ["DGLD"],
+  tessera: ["tSpaceX", "tKalshi", "tOpenAI"],
+  republic: ["PREOPAI"],
+  securitize: ["SECZ", "BUIDL"],
+  "neuberger-berman": ["HINC"],
+  m0: ["WM"],
+  nest: ["nOPAL"],
+  obligate: ["OTFY"],
 };
 
 const BRAND_ID_ALIASES: Record<string, string> = {
@@ -764,6 +776,7 @@ export interface CompactPaletteToken {
   lp?: 1; // 1 when token originated from a verified Solana launchpad
   sp?: number[] | null; // compact 24h sparkline points
   dup?: 1; // 1 when another active token shares this uppercase symbol
+  cm?: 1; // 1 when token is a physical metal or commodity ETF/equity
 }
 
 export function computeDuplicateSymbolSet(
@@ -790,6 +803,11 @@ export function toCompactPaletteToken(
   const isLaunchpad =
     (token.launchpad !== null && token.launchpad !== "dex-native") ||
     token.origin?.category === "launchpad-graduated";
+  const isCommodity = isCommodityAsset({
+    symbol: token.symbol,
+    name: token.name,
+    lists: token.lists,
+  });
   let sp: number[] | null | undefined;
   if (includeSparkline) {
     const raw24 = sliceSparkline24h(token.market.sparkline7d);
@@ -815,6 +833,7 @@ export function toCompactPaletteToken(
     ...(isLaunchpad ? { lp: 1 as const } : {}),
     ...(includeSparkline ? { sp: sp ?? null } : {}),
     ...(isDup ? { dup: 1 as const } : {}),
+    ...(isCommodity ? { cm: 1 as const } : {}),
   };
 }
 
@@ -869,6 +888,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           { id: "lsts", label: "LSTs" },
           { id: "rwas", label: "RWAs" },
           { id: "stocks", label: "ETFs & Stocks" },
+          { id: "commodities", label: "Commodities" },
           { id: "defi", label: "DeFi" },
           { id: "perps", label: "Perps" },
           { id: "memes", label: "Memes" },
@@ -880,6 +900,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           lsts: "LST",
           rwas: "RWA",
           stocks: "Stock",
+          commodities: "Commodity",
           defi: "DeFi",
           perps: "Perp",
           memes: "Meme",
@@ -1044,6 +1065,9 @@ export const COMMAND_PALETTE_CLIENT_JS = `
             svg.appendChild(svgEl("rect", { x: 5, y: 8, width: 4, height: 6, rx: 1 }));
             svg.appendChild(svgEl("path", { d: "M17 4v16" }));
             svg.appendChild(svgEl("rect", { x: 15, y: 10, width: 4, height: 6, rx: 1 }));
+          } else if (id === "commodities") {
+            svg.appendChild(svgEl("path", { d: "M6 18h12l-1.8-5H7.8L6 18Z" }));
+            svg.appendChild(svgEl("path", { d: "M8.8 11h6.4l-1.4-4h-3.6l-1.4 4Z" }));
           } else if (id === "memes") {
             svg.appendChild(svgEl("path", { d: "M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z" }));
             svg.appendChild(svgEl("path", { d: "M18.5 16.5 19.5 19l2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1Z" }));
@@ -1193,6 +1217,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           if (catId === "crypto") return lists.some((id) => CRYPTO_LISTS.has(id));
           if (catId === "currencies") return lists.includes("stablecoins");
           if (catId === "launchpads") return t.lp === 1;
+          if (catId === "commodities") return t.cm === 1;
           if (catId === "ai-depin") return lists.includes("ai") || lists.includes("depin");
           return lists.includes(catId);
         }
@@ -1202,6 +1227,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           if (lists.includes("perps")) return "perps";
           if (lists.includes("stablecoins")) return "currencies";
           if (lists.includes("lsts")) return "lsts";
+          if (t.cm === 1) return "commodities";
           if (lists.includes("stocks")) return "stocks";
           if (lists.includes("rwas")) return "rwas";
           if (lists.includes("defi")) return "defi";

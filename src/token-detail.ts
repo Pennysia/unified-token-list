@@ -106,6 +106,7 @@ const GOLD_SYMBOLS = new Set([
   "KAU",
   "GLDX",
   "GLDON",
+  "IAUON",
 ]);
 const SILVER_SYMBOLS = new Set(["SLVX", "KAG", "SLVON"]);
 

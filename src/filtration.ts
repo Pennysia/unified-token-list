@@ -170,20 +170,32 @@ interface RegulatedIssuerMatcher {
 }
 
 const REGULATED_ISSUER_MATCHERS: ReadonlyArray<RegulatedIssuerMatcher> = [
-  { re: /\b(blackrock|buidl|securitize)\b/i, id: "blackrock", name: "BlackRock", label: "BlackRock / Securitize (Institutional RWA)", isMintRedeem: true },
+  { re: /\b(apollo|acred)\b/i, id: "apollo", name: "Apollo", label: "Apollo / Securitize (Institutional RWA)", isMintRedeem: true },
+  { re: /\b(neuberger|hinc)\b/i, id: "neuberger-berman", name: "Neuberger Berman", label: "Neuberger Berman / Securitize (Institutional RWA)", isMintRedeem: true },
+  { re: /\b(blackrock|buidl)\b/i, id: "blackrock", name: "BlackRock", label: "BlackRock / Securitize (Institutional RWA)", isMintRedeem: true },
+  { re: /\b(securitize|secz)\b/i, id: "securitize", name: "Securitize", label: "Securitize (Institutional RWA & Tokenized Equity)", isMintRedeem: true },
   { re: /\b(hashnote|usyc)\b/i, id: "circle", name: "Circle", label: "Circle / Hashnote (Institutional RWA)", isMintRedeem: true },
   { re: /\b(circle|usdc|eurc)\b/i, id: "circle", name: "Circle", label: "Circle (Regulated Issuer)" },
   { re: /\b(tether|usdt|xaut)\b/i, id: "tether", name: "Tether", label: "Tether (Regulated Issuer)" },
   { re: /\b(paxos|pyusd|usdg|pax gold|paxg)\b/i, id: "paxos", name: "Paxos", label: "Paxos (Regulated Issuer)" },
   { re: /\b(ondo|usdy|ousg)\b|\bon$/i, id: "ondo", name: "Ondo", label: "Ondo Global Markets (Issuer)" },
+  { re: /\btessera\b|^t(?:spacex|kalshi|openai|anthropic|stripe|anduril)\b/i, id: "tessera", name: "Tessera", label: "Tessera (Tokenized Pre-IPO Equity)" },
+  { re: /\brepublic\b|\bpreopai\b/i, id: "republic", name: "Republic", label: "Republic (Tokenized Pre-IPO Equity)" },
   { re: /\bprestocks?\b/i, id: "prestocks", name: "PreStocks", label: "PreStocks (Tokenized Pre-IPO Equity)" },
-  { re: /\bshift\b|\b(tsl2l|sox3l|spx3l|spcx2s)\b/i, id: "shift", name: "Shift", label: "Shift (Leveraged Tokenized Equity)" },
+  { re: /\bshift\b|\b(tsl1s|tsl2l|sox3l|spx3l|spcx2s)\b/i, id: "shift", name: "Shift", label: "Shift (Leveraged Tokenized Equity)" },
   { re: /\b(xstock|backed)\b/i, id: "backed-xstocks", name: "Backed / xStocks", label: "Backed / xStocks (Tokenized Equity)" },
+  { re: /\b(matrixdock|xaum)\b/i, id: "matrixdock", name: "Matrixdock", label: "Matrixdock (Tokenized Precious Metals)" },
+  { re: /\b(vnxau|vnx|vchf|vgbp|veur)\b/i, id: "vnx", name: "VNX", label: "VNX (Regulated European RWA & Gold)" },
+  { re: /\bdgld\b|\bdigital gold\b/i, id: "digital-gold", name: "Digital Gold", label: "Digital Gold (Tokenized Gold)" },
+  { re: /\boro\b|^gold\s+gold$/i, id: "oro", name: "Oro", label: "Oro (Tokenized Gold on Solana)" },
   { re: /\b(superstate|ustb)\b/i, id: "superstate", name: "Superstate", label: "Superstate (Institutional RWA)", isMintRedeem: true },
   { re: /\b(centrifuge|anemoy|janus|jaaa)\b/i, id: "centrifuge", name: "Centrifuge", label: "Centrifuge / Anemoy (Institutional RWA)", isMintRedeem: true },
   { re: /\b(hastra|wylds|prime)\b/i, id: "hastra", name: "Hastra", label: "Hastra (Institutional RWA)", isMintRedeem: true },
   { re: /\b(onre|onyc)\b/i, id: "onre", name: "OnRe", label: "OnRe (Tokenized Reinsurance)" },
   { re: /\b(re protocol|reusd|re-protocol)\b/i, id: "re-protocol", name: "Re Protocol", label: "Re Protocol (Tokenized Reinsurance)" },
+  { re: /\b(wrappedm|by m0)\b|^wm\b/i, id: "m0", name: "M0", label: "M0 Protocol (Institutional Stablecoin Infrastructure)" },
+  { re: /\b(nopal|nest|liquidstone)\b/i, id: "nest", name: "Nest", label: "Nest / BlackOpal (Institutional RWA)", isMintRedeem: true },
+  { re: /\b(otfy|obligate)\b/i, id: "obligate", name: "Obligate", label: "Obligate (Tokenized Trade Finance)", isMintRedeem: true },
   { re: /\b(societe generale|eurcv|coinvertible)\b/i, id: "sg-forge", name: "SG-FORGE", label: "SG-FORGE (Regulated Euro Issuer)" },
   { re: /\b(agora|ausd)\b/i, id: "agora", name: "Agora", label: "Agora (Regulated Stablecoin)" },
   { re: /\b(perena|usd\*)\b/i, id: "perena", name: "Perena", label: "Perena Numeraire (Stablecoin)" },
@@ -191,7 +203,6 @@ const REGULATED_ISSUER_MATCHERS: ReadonlyArray<RegulatedIssuerMatcher> = [
   { re: /\b(ethena|usde|susde)\b/i, id: "ethena", name: "Ethena", label: "Ethena (Synthetic Dollar Issuer)" },
   { re: /\b(world liberty|wlfi|usd1)\b/i, id: "wlfi", name: "WLFI", label: "World Liberty Financial (Issuer)" },
   { re: /\b(vaneck|vbill)\b/i, id: "vaneck", name: "VanEck", label: "VanEck (Institutional RWA)", isMintRedeem: true },
-  { re: /\b(apollo|acred)\b/i, id: "apollo", name: "Apollo", label: "Apollo (Institutional RWA)", isMintRedeem: true },
   { re: /\b(first digital|fdusd)\b/i, id: "first-digital", name: "First Digital", label: "First Digital (Regulated Issuer)" },
   { re: /\bpaypal\b/i, id: "paxos", name: "Paxos", label: "Paxos / PayPal (Regulated Issuer)" },
 ];
@@ -233,15 +244,58 @@ const WEEKDAY_EQUITY_TAGS = new Set([
   "ondo",
   "prestocks",
   "shift",
+  "tessera",
+  "pre-ipo",
 ]);
 
 const COMMODITY_ASSET_RE =
-  /\b(gold|silver|oil|copper|platinum|palladium|uranium|commodity|commodities|gldx|slvx|gldon|slvon|usoon|paxg|xaut|kau|kag)\b/i;
+  /\b(gold|xau|xaum|xaut0?|paxg|dgld|vnxau|gldx|gldon|iauon|gdx|kau|silver|xag|slvx|slvon|silon|kag|agon|oil|brent|crude|usoon|usox|bnoon|xopx|oihon|copper|cperon|copx|copxon|copxx|sccoon|platinum|palladium|pplt|pplton|ppltx|pall|pallon|pallx|uranium|urax|urnmx|nlrx|commodity|commodities|dbcon|ftgcon)\b/i;
+
+const PHYSICAL_24_7_COMMODITY_SYMS = new Set([
+  "PAXG",
+  "XAUT",
+  "XAUT0",
+  "XAUM",
+  "DGLD",
+  "VNXAU",
+  "GOLD",
+  "KAU",
+  "KAG",
+]);
+
+const ORO_CANONICAL_GOLD_MINT = "GoLDppdjB1vDTPSGxyMJFqdnj134yH6Prg9eqsGDiw6A";
+
+/**
+ * Identifies tokenized physical precious metals and commodity ETFs/equities
+ * while strictly excluding meme tokens that happen to contain metal/energy words.
+ */
+export function isCommodityAsset(input: {
+  symbol: string;
+  name: string;
+  lists: readonly CuratedListId[];
+  jupTags?: readonly string[];
+}): boolean {
+  const hasCommodityTag = Boolean(
+    input.jupTags?.some((t) => {
+      const low = t.toLowerCase();
+      return low === "commodities" || low === "rwa";
+    }),
+  );
+  if (
+    !input.lists.includes("rwas") &&
+    !input.lists.includes("stocks") &&
+    !hasCommodityTag
+  ) {
+    return false;
+  }
+  return COMMODITY_ASSET_RE.test(`${input.symbol} ${input.name}`);
+}
 
 /**
  * Identifies tokenized equities, ETFs, PreStocks, leveraged stocks, and tokenized
- * commodities that follow traditional Mon-Fri market hours (primary liquidity pauses
- * on weekends and market holidays).
+ * commodity ETFs that follow traditional Mon-Fri market hours (primary liquidity pauses
+ * on weekends and market holidays). 24/7 physical gold/silver tokens remain 24/7 unless
+ * listed as a stock/ETF.
  */
 export function isWeekdayMarketHoursAsset(input: {
   symbol: string;
@@ -266,8 +320,8 @@ export function isWeekdayMarketHoursAsset(input: {
     }
   }
   if (
-    input.lists.includes("rwas") &&
-    COMMODITY_ASSET_RE.test(`${input.symbol} ${input.name}`)
+    isCommodityAsset(input) &&
+    !PHYSICAL_24_7_COMMODITY_SYMS.has(input.symbol.trim().toUpperCase())
   ) {
     return true;
   }
@@ -379,6 +433,37 @@ export function classifyTokenOrigin(input: {
       issuer: lstIssuer,
       expectedIssuerAuthority: true,
       authorityContext: "Stake Pool Program",
+      isMintRedeemRwa: false,
+    };
+  }
+
+  if (input.mint === ORO_CANONICAL_GOLD_MINT) {
+    return {
+      origin: {
+        category: "regulated-issuer",
+        label: "Oro (Tokenized Gold on Solana)",
+        detail: "Vaulted physical gold token issued on Solana via Oro",
+      },
+      issuer: { id: "oro", name: "Oro", kind: "issuer" },
+      expectedIssuerAuthority: true,
+      authorityContext: "Regulated Issuer",
+      isMintRedeemRwa: false,
+    };
+  }
+
+  if (
+    (input.lists.includes("stocks") || input.lists.includes("rwas")) &&
+    /^[A-Z0-9]{2,8}on$/.test(input.symbol.trim())
+  ) {
+    return {
+      origin: {
+        category: "regulated-issuer",
+        label: "Ondo Global Markets (Issuer)",
+        detail: "Issuer-managed settlement, RWA, or tokenized equity mint",
+      },
+      issuer: { id: "ondo", name: "Ondo", kind: "issuer" },
+      expectedIssuerAuthority: true,
+      authorityContext: "Regulated Issuer",
       isMintRedeemRwa: false,
     };
   }

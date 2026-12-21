@@ -1,3 +1,4 @@
+import { isCommodityAsset } from "./filtration.js";
 import {
   isSafeHttpsUrl,
   type PennysiaPrivateRegistryPayload,
@@ -63,6 +64,7 @@ const DIRECTORY_TABS: readonly DirectoryTabSpec[] = [
   { id: "lsts", label: "LSTs" },
   { id: "rwas", label: "RWAs" },
   { id: "stocks", label: "ETFs & Stocks" },
+  { id: "commodities", label: "Commodities" },
   { id: "defi", label: "DeFi" },
   { id: "perps", label: "Perps" },
   { id: "memes", label: "Memes" },
@@ -93,6 +95,7 @@ interface CompactClientToken {
   src?: string[]; // active registry source ids
   sm?: "mr"; // "mr" when permissioned mint/redeem RWA without AMM liquidity pool
   th?: "wd"; // "wd" when equity/commodity follows Mon-Fri market hours
+  cm?: 1; // 1 when token is a physical metal or commodity ETF/equity
 }
 
 const SOURCE_FILTER_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
@@ -121,6 +124,11 @@ function toCompactClientToken(
     token.settlementMode === "mint-redeem" &&
     (token.market.liquidityUsd === null || token.market.liquidityUsd === 0);
   const cleanSources = token.sources.filter((s) => s !== "kv-override");
+  const isCommodity = isCommodityAsset({
+    symbol: token.symbol,
+    name: token.name,
+    lists: token.lists,
+  });
   return {
     m: token.mint,
     s: token.symbol,
@@ -142,6 +150,7 @@ function toCompactClientToken(
     ...(cleanSources.length > 0 ? { src: cleanSources } : {}),
     ...(isMintRedeem ? { sm: "mr" as const } : {}),
     ...(token.tradingHours === "weekdays" ? { th: "wd" as const } : {}),
+    ...(isCommodity ? { cm: 1 as const } : {}),
   };
 }
 
@@ -3337,6 +3346,7 @@ ${rowsHtml}
         if (tab === "crypto") return t.l.some((id) => CRYPTO_LISTS.has(id));
         if (tab === "currencies") return t.l.includes("stablecoins");
         if (tab === "launchpads") return t.lp === 1;
+        if (tab === "commodities") return t.cm === 1;
         if (tab === "ai-depin") return t.l.includes("ai") || t.l.includes("depin");
         if (tab === "trending") return typeof t.v24 === "number" || typeof t.c24 === "number";
         return t.l.includes(tab);

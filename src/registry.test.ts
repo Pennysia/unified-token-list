@@ -6,7 +6,9 @@ import {
   sanitizeJupiterMarketMetrics,
 } from "./classifier.js";
 import {
+  classifyTokenOrigin,
   computeTokenRiskFlags,
+  isCommodityAsset,
 } from "./filtration.js";
 import {
   buildRegistrySnapshot,
@@ -4162,7 +4164,7 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
             symbol: "DSTx",
             name: "Dust xStock",
             priceUsd: 100.0,
-            liquidityUsd: 0,
+            liquidityUsd: 0.5,
             volume24hUsd: 0,
             holders: 10,
             tags: ["verified", "stocks", "rwa", "xstocks"],
@@ -5012,5 +5014,101 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(homeHtml).toContain('img.loading !== "lazy" && img.complete && img.naturalWidth === 0 && img.currentSrc');
     expect(homeHtml).toContain("svgNode.namespaceURI === SVG_NS");
     expect(methHtml).toContain('img.loading !== "lazy" && img.complete && img.naturalWidth === 0 && img.currentSrc');
+  });
+
+  it("classifies stock/Pre-IPO/commodity/RWA issuers, detects commodities cleanly, expands safe admission, and renders Commodities tab", async () => {
+    const cases: Array<{
+      mint: string;
+      symbol: string;
+      name: string;
+      lists: Array<"rwas" | "stocks" | "stablecoins">;
+      expectedId: string;
+      expectedName: string;
+    }> = [
+      { mint: "ACRED11111111111111111111111111111111111111", symbol: "ACRED", name: "Apollo Diversified Credit Securitize Fund", lists: ["rwas"], expectedId: "apollo", expectedName: "Apollo" },
+      { mint: "HINC111111111111111111111111111111111111111", symbol: "HINC", name: "Neuberger Securitize High Income", lists: ["rwas"], expectedId: "neuberger-berman", expectedName: "Neuberger Berman" },
+      { mint: "BUIDL11111111111111111111111111111111111111", symbol: "BUIDL", name: "BlackRock USD Institutional Digital Liquidity Fund", lists: ["rwas"], expectedId: "blackrock", expectedName: "BlackRock" },
+      { mint: "SECZ111111111111111111111111111111111111111", symbol: "SECZ", name: "Securitize Corp.", lists: ["rwas", "stocks"], expectedId: "securitize", expectedName: "Securitize" },
+      { mint: "XAUM111111111111111111111111111111111111111", symbol: "XAUM", name: "Matrixdock Gold", lists: ["rwas"], expectedId: "matrixdock", expectedName: "Matrixdock" },
+      { mint: "GoLDppdjB1vDTPSGxyMJFqdnj134yH6Prg9eqsGDiw6A", symbol: "GOLD", name: "GOLD", lists: ["rwas"], expectedId: "oro", expectedName: "Oro" },
+      { mint: "VNXAU11111111111111111111111111111111111111", symbol: "VNXAU", name: "VNX Gold", lists: ["rwas"], expectedId: "vnx", expectedName: "VNX" },
+      { mint: "DGLD111111111111111111111111111111111111111", symbol: "DGLD", name: "Digital Gold", lists: ["rwas"], expectedId: "digital-gold", expectedName: "Digital Gold" },
+      { mint: "TSPXcLV76s6V2zDiZQ18kBfcbnjaE2ZzNT3ga2Pd99v", symbol: "tSpaceX", name: "T-SpaceX", lists: ["rwas", "stocks"], expectedId: "tessera", expectedName: "Tessera" },
+      { mint: "8jo8yuaQj2t48rKKUy5V7txxVihDo1Ayb2HvuBwSisS3", symbol: "PREOPAI", name: "OpenAI (Republic Pre-IPO)", lists: ["rwas", "stocks"], expectedId: "republic", expectedName: "Republic" },
+      { mint: "mzeroXDoBpRVhnEXBra27qzAMdxgpWVY3DzQW7xMVJp", symbol: "WM", name: "WrappedM by M0", lists: ["stablecoins", "rwas"], expectedId: "m0", expectedName: "M0" },
+      { mint: "GArhnnDj3GYhmQeApKVXaRv4TQFwhPcs3SNF6FXsTeXq", symbol: "nOPAL", name: "Nest BlackOpal LiquidStone II", lists: ["rwas"], expectedId: "nest", expectedName: "Nest" },
+      { mint: "BwB3tNH92jKw6naNGDYDbDwRo8bvYxZVvZjRZRcoWR2h", symbol: "OTFY", name: "Obligate Trade Finance Yield", lists: ["rwas"], expectedId: "obligate", expectedName: "Obligate" },
+    ];
+    for (const c of cases) {
+      const origin = classifyTokenOrigin({
+        mint: c.mint,
+        symbol: c.symbol,
+        name: c.name,
+        lists: c.lists,
+        sources: ["jupiter"],
+        launchpad: null,
+      });
+      expect(origin.issuer, c.symbol).toEqual({
+        id: c.expectedId,
+        name: c.expectedName,
+        kind: "issuer",
+      });
+    }
+
+    // isCommodityAsset matches metals/commodity ETFs while rejecting memes
+    expect(isCommodityAsset({ symbol: "PAXG", name: "PAX Gold", lists: ["rwas"] })).toBe(true);
+    expect(isCommodityAsset({ symbol: "USOx", name: "United States Oil Fund xStock", lists: ["rwas", "stocks"] })).toBe(true);
+    expect(isCommodityAsset({ symbol: "PALLx", name: "abrdn Physical Palladium Shares xStock", lists: ["rwas", "stocks"] })).toBe(true);
+    expect(isCommodityAsset({ symbol: "URAx", name: "Global X Uranium ETF xStock", lists: ["rwas", "stocks"] })).toBe(true);
+    expect(isCommodityAsset({ symbol: "COPPERINU", name: "Copper (inu)", lists: ["memes"] })).toBe(false);
+    expect(isCommodityAsset({ symbol: "OIL", name: "OLIO", lists: [] })).toBe(false);
+
+    // Admission gate: admits clean RFQ/pool/Shift equities & commodities, blocks distorted dust pools
+    const baseJup = {
+      decimals: 8,
+      program: "token-2022" as const,
+      logoUrl: "https://cdn.example.com/tok.png",
+      website: null,
+      marketCapUsd: null,
+      fdvUsd: null,
+      circulatingSupply: 1000,
+      totalSupply: 1000,
+      organicScore: 50,
+      change24hPct: 0,
+      mintAuthorityRevoked: false,
+      freezeAuthorityRevoked: false,
+    };
+    const snap = buildRegistrySnapshot({
+      seed: [],
+      nowMs: Date.UTC(2026, 11, 21, 12, 0, 0),
+      jupiter: new Map([
+        ["ASMLx11111111111111111111111111111111111111", { ...baseJup, mint: "ASMLx11111111111111111111111111111111111111", symbol: "ASMLx", name: "ASML xStock", priceUsd: 1373.14, liquidityUsd: 31.88, volume24hUsd: 0, holders: 118, tags: ["verified", "stocks", "xstocks", "rwa"] }],
+        ["USOx111111111111111111111111111111111111111", { ...baseJup, mint: "USOx111111111111111111111111111111111111111", symbol: "USOx", name: "United States Oil Fund xStock", priceUsd: 154.92, liquidityUsd: 0, volume24hUsd: 0, holders: 13, tags: ["verified", "stocks", "xstocks", "rwa"] }],
+        ["PALLx11111111111111111111111111111111111111", { ...baseJup, mint: "PALLx11111111111111111111111111111111111111", symbol: "PALLx", name: "abrdn Physical Palladium Shares xStock", priceUsd: 16.64, liquidityUsd: 0, volume24hUsd: 0, holders: 13, tags: ["verified", "stocks", "xstocks", "rwa"] }],
+        ["TSL1S11111111111111111111111111111111111111", { ...baseJup, mint: "TSL1S11111111111111111111111111111111111111", symbol: "TSL1S", name: "Shift Tesla 1x Short", priceUsd: 49.0, liquidityUsd: 6.68, volume24hUsd: 0, holders: 157, tags: ["verified", "stocks", "shift", "rwa"] }],
+        ["SOX3L11111111111111111111111111111111111111", { ...baseJup, mint: "SOX3L11111111111111111111111111111111111111", symbol: "SOX3L", name: "Shift Semiconductor 3x Long", priceUsd: 44.69, liquidityUsd: 5.53, volume24hUsd: 0, holders: 283, tags: ["verified", "stocks", "shift", "rwa"] }],
+        ["SECZ111111111111111111111111111111111111111", { ...baseJup, mint: "SECZ111111111111111111111111111111111111111", symbol: "SECZ", name: "Securitize Corp.", priceUsd: 5.24, liquidityUsd: 0, volume24hUsd: 0, holders: 79, tags: ["verified", "token-2022"] }],
+        ["PANWx11111111111111111111111111111111111111", { ...baseJup, mint: "PANWx11111111111111111111111111111111111111", symbol: "PANWx", name: "Palo Alto Networks xStock", priceUsd: 2594.19, liquidityUsd: 0.69, volume24hUsd: 5, holders: 117, tags: ["verified", "stocks", "xstocks", "rwa"] }],
+        ["RTXx111111111111111111111111111111111111111", { ...baseJup, mint: "RTXx111111111111111111111111111111111111111", symbol: "RTXx", name: "RTX xStock", priceUsd: 1_944_649.19, liquidityUsd: 0, volume24hUsd: 0, holders: 13, tags: ["verified", "stocks", "xstocks", "rwa"] }],
+      ]),
+    });
+    const syms = new Set(snap.tokens.map((t) => t.symbol));
+    expect(syms.has("ASMLx")).toBe(true);
+    expect(syms.has("USOx")).toBe(true);
+    expect(syms.has("PALLx")).toBe(true);
+    expect(syms.has("TSL1S")).toBe(true);
+    expect(syms.has("SOX3L")).toBe(true);
+    expect(syms.has("SECZ")).toBe(true);
+    expect(syms.has("PANWx")).toBe(false);
+    expect(syms.has("RTXx")).toBe(false);
+
+    // /private/v1/tokens schema unchanged & / renders Commodities tab
+    const priv = toPrivateApiSnapshot(snap);
+    expect(priv.tokens.every((t) => !("issuer" in t) && !("tradingHours" in t))).toBe(true);
+
+    const homeRes = await handleRequest(new Request("https://tokens.pennysia.com/"), makeEnv());
+    const homeHtml = await homeRes.text();
+    expect(homeHtml).toContain('data-tab="commodities"');
+    expect(homeHtml).toContain(">Commodities</button>");
   });
 });

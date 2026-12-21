@@ -32,7 +32,7 @@ export function classifyJupiterTags(
   if (lower.has("yb") && symbol && name && isFiatLikeNameOrSymbol(symbol, name)) {
     lists.push("stablecoins");
   }
-  if (lower.has("rwa") || lower.has("commodities")) {
+  if (lower.has("rwa") || lower.has("commodities") || lower.has("securitize")) {
     lists.push("rwas");
   }
   if (
@@ -42,7 +42,9 @@ export function classifyJupiterTags(
     lower.has("ondo") ||
     lower.has("backpack") ||
     lower.has("pre-ipo") ||
-    lower.has("prestocks")
+    lower.has("prestocks") ||
+    lower.has("shift") ||
+    lower.has("tessera")
   ) {
     lists.push("stocks");
   }
@@ -256,9 +258,16 @@ export function inferSecondaryLists(input: {
   }
 
   if (
-    /\b(treasury|t-bill|tokenized\s+(reinsurance|gold|silver|bond|credit)|liquidstone|money market|blackrock|apollo|vaneck|superstate|centrifuge|securitize|spiko|matrixdock|pax gold|tether gold)\b/i.test(
+    /\b(securitize|secz)\b/i.test(`${sym} ${nm}`)
+  ) {
+    return ["rwas", "stocks"];
+  }
+
+  if (
+    /\b(treasury|t-bill|tokenized\s+(reinsurance|gold|silver|bond|credit)|liquidstone|money market|blackrock|apollo|vaneck|superstate|centrifuge|securitize|spiko|matrixdock|pax gold|tether gold|hastra|vnxau|digital gold)\b/i.test(
       nm,
-    )
+    ) ||
+    /^(XAUM|DGLD|VNXAU|XAUT0?|PAXG|SMB)$/i.test(sym)
   ) {
     return ["rwas"];
   }
