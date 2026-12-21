@@ -1185,7 +1185,7 @@ ${SHARED_THEME_CSS}
     /* Registry Stats Hero Strip — centered single row, fluidly scaled on mobile to fit without overflow */
     .hero-stats {
       position: relative;
-      z-index: 2;
+      z-index: 10;
       margin: 0 auto;
       padding: 130px 0 54px;
       display: flex;
@@ -1225,6 +1225,11 @@ ${SHARED_THEME_CSS}
       text-align: left;
       gap: 6px;
       min-width: 0;
+    }
+
+    .hero-stat:hover,
+    .hero-stat:focus-within {
+      z-index: 5;
     }
 
     .hero-stat + .hero-stat::before {
