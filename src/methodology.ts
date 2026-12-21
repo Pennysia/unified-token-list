@@ -1091,18 +1091,21 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <code>TransferFeeConfig</code>, <code>Pausable</code>, <code>NonTransferable</code>,
               <code>DefaultAccountState=Frozen</code>, or <code>MintCloseAuthority</code> is rejected.
             </p>
-            <div class="doc-step-stat">Fail closed: unverified Token-2022 launchpad mints are rejected if RPC is unreachable</div>
+            <div class="doc-step-stat">Fail closed: unverified Token-2022 launchpad mints are rejected if RPC is unreachable; ${escapeHtml(formatInteger(pipe.d1AuditedTotal ?? 0))} published tokens carry persisted universal D1 RPC/RugCheck audits</div>
           </li>
 
           <li class="doc-step">
             <span class="doc-step-num">04</span>
-            <h3 class="doc-step-title">Independent RugCheck and anti-rug screening</h3>
+            <h3 class="doc-step-title">Independent RugCheck, round-trip sellability, and anti-rug screening</h3>
             <p class="doc-step-body">
               Launchpad and single-venue candidates are cross-checked against RugCheck's on-chain
-              safety summary. Any token with a <code>danger</code> risk, normalized risk score above
-              <code>${RUGCHECK_MAX_SAFE_RISK_SCORE}/100</code>, or bundled sniper ring warning
-              (<code>High holder correlation</code>) is rejected automatically, alongside serial rug
-              deployers and buy-only honeypots without verified sell activity.
+              safety summary and probed with a live two-way Jupiter swap quote (SOL &rarr; Token &rarr; SOL)
+              before promotion. Any token with a <code>danger</code> risk, normalized risk score above
+              <code>${RUGCHECK_MAX_SAFE_RISK_SCORE}/100</code>, bundled sniper ring warning
+              (<code>High holder correlation</code>), blocked sell route, or &gt;35% round-trip tax is
+              rejected automatically. Every token is also classified by its true on-chain origin
+              (Native Solana, Regulated Issuer, Stake Pool LST, Bridged Asset, or Launchpad Graduated)
+              so expected institutional authorities are clearly distinguished from unknown EOA keys.
             </p>
             <div class="doc-step-stat">Current snapshot: ${escapeHtml(formatInteger(pipe.rugcheckEvaluated ?? 0))} RugCheck audits run, ${escapeHtml(formatInteger(pipe.rugcheckRejected ?? 0))} blocked by RugCheck</div>
           </li>
@@ -1320,7 +1323,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <tr>
                 <td class="tnum"><strong>Every 10 minutes</strong></td>
                 <td><span class="doc-tag">Cloudflare Cron + D1</span></td>
-                <td>Ingests newly graduated tokens across PumpSwap, Raydium LaunchLab, Meteora, DexScreener, and Jupiter; promotes passing mints and auto-revokes stale or rugged tokens (zero CoinGecko data stored).</td>
+                <td>Paginates PumpSwap, Raydium LaunchLab, Meteora DLMM/DAMM v2, Orca, DexScreener, and Jupiter; runs round-trip sellability probes, promotes passing mints, auto-revokes stale or rugged tokens, and universally audits up to 30 published tokens per tick (prioritizing Token-2022 mints, zero CoinGecko data stored).</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Every 15 minutes</strong></td>

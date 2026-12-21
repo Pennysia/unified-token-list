@@ -1,10 +1,13 @@
+import { classifyTokenOrigin } from "./filtration.js";
 import {
   evaluateLaunchpadCandidate,
   fetchVerifiedLaunchpadSource,
   type LaunchpadTokenRecord,
   type RawLaunchpadCandidate,
 } from "./sources/launchpads.js";
+import { fetchJupiterVerifiedSource } from "./sources/jupiter.js";
 import { fetchRugCheckSummaries } from "./sources/rugcheck.js";
+import { checkRoundTripSellabilityBatch } from "./sources/sellability.js";
 import { inspectSolanaMintsOnChain } from "./sources/solana-rpc.js";
 import {
   enrichMintsViaDexScreener,
@@ -64,6 +67,44 @@ interface DiscoveredTokenRow {
   last_verified_at: number;
 }
 
+/** Universal on-chain audits in `token_audits` remain valid for 7 days and continuously rotate via Cron. */
+export const D1_UNIVERSAL_AUDIT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const D1_UNIVERSAL_AUDIT_BATCH_SIZE = 30;
+
+export interface PersistedTokenAudit {
+  mint: string;
+  program: TokenProgram;
+  decimals: number | null;
+  rpcVerified: boolean;
+  mintAuthorityRevoked: boolean | null;
+  freezeAuthorityRevoked: boolean | null;
+  metadataMutable: boolean | null;
+  criticalFlags: string[];
+  rugcheckScore: number | null;
+  lpLockedPct: number | null;
+  rugcheckDanger: boolean;
+  roundtripSellable: boolean | null;
+  roundtripLossBps: number | null;
+  auditedAt: number;
+}
+
+interface TokenAuditRow {
+  mint: string;
+  program: string;
+  decimals: number | null;
+  rpc_verified: number;
+  mint_authority: string | null;
+  freeze_authority: string | null;
+  metadata_mutable: number | null;
+  critical_flags: string;
+  rugcheck_score: number | null;
+  lp_locked_pct: number | null;
+  rugcheck_danger: number;
+  roundtrip_sellable: number | null;
+  roundtrip_loss_bps: number | null;
+  audited_at: number;
+}
+
 export interface SweepRunResult {
   enabled: boolean;
   discoveredCount: number;
@@ -71,6 +112,8 @@ export interface SweepRunResult {
   promotedCount: number;
   revokedCount: number;
   rugcheckRejected: number;
+  sellabilityRejected?: number;
+  universalAuditedCount?: number;
   durationMs: number;
 }
 
@@ -191,6 +234,59 @@ export async function loadAutoVerifiedFromD1(
     console.error(
       JSON.stringify({
         message: "d1 loadAutoVerifiedFromD1 skipped",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+  return result;
+}
+
+/**
+ * Loads universal on-chain RPC + RugCheck + sellability audit records from D1 `token_audits`.
+ * Fails closed to an empty map when `REGISTRY_DB` is unbound or migration 0002 hasn't been applied.
+ */
+export async function loadTokenAuditsFromD1(
+  db: D1Database | undefined,
+  nowMs: number = Date.now(),
+): Promise<Map<string, PersistedTokenAudit>> {
+  const result = new Map<string, PersistedTokenAudit>();
+  if (!db) return result;
+
+  const minAuditedAt = nowMs - D1_UNIVERSAL_AUDIT_MAX_AGE_MS;
+  try {
+    const query = await db
+      .prepare(
+        `SELECT * FROM token_audits
+         WHERE audited_at >= ?
+         LIMIT 5000`,
+      )
+      .bind(minAuditedAt)
+      .all<TokenAuditRow>();
+
+    for (const row of query.results ?? []) {
+      if (!isValidSolanaMint(row.mint)) continue;
+      const rpcOk = row.rpc_verified === 1;
+      result.set(row.mint, {
+        mint: row.mint,
+        program: row.program === "token-2022" ? "token-2022" : "spl-token",
+        decimals: typeof row.decimals === "number" ? row.decimals : null,
+        rpcVerified: rpcOk,
+        mintAuthorityRevoked: rpcOk ? row.mint_authority === null : null,
+        freezeAuthorityRevoked: rpcOk ? row.freeze_authority === null : null,
+        metadataMutable: boolFromInt(row.metadata_mutable),
+        criticalFlags: parseJsonStringArray(row.critical_flags),
+        rugcheckScore: row.rugcheck_score,
+        lpLockedPct: row.lp_locked_pct,
+        rugcheckDanger: row.rugcheck_danger === 1,
+        roundtripSellable: boolFromInt(row.roundtrip_sellable),
+        roundtripLossBps: row.roundtrip_loss_bps,
+        auditedAt: row.audited_at,
+      });
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 loadTokenAuditsFromD1 skipped",
         error: err instanceof Error ? err.message : String(err),
       }),
     );
@@ -360,6 +456,7 @@ export async function runScheduledVerificationSweep(
     fetchImpl: options.fetchImpl,
     nowMs,
     bypassCache: true,
+    deep: true,
   });
 
   const launchpads = await fetchVerifiedLaunchpadSource({
@@ -370,19 +467,227 @@ export async function runScheduledVerificationSweep(
     venueDiscovery,
   });
 
+  // Round-trip Jupiter swap quote sellability probe on newly passing launchpad candidates
+  // to catch custom-pool honeypots & hidden transfer taxes before D1 promotion.
+  const admittedMints = Array.from(launchpads.admitted.keys());
+  const sellabilityMap =
+    admittedMints.length > 0
+      ? await checkRoundTripSellabilityBatch(admittedMints, {
+          apiKey: env.JUPITER_API_KEY,
+          fetchImpl: options.fetchImpl,
+          nowMs,
+          maxMints: 20,
+          bypassCache: true,
+        })
+      : new Map();
+
+  let sellabilityRejected = 0;
+  const sellableAdmitted = new Map<string, LaunchpadTokenRecord>();
+  for (const [mint, rec] of launchpads.admitted) {
+    const probe = sellabilityMap.get(mint);
+    if (probe && probe.sellable === false) {
+      sellabilityRejected += 1;
+      continue;
+    }
+    sellableAdmitted.set(mint, rec);
+  }
+
   if (!db) {
     return {
       enabled: false,
       discoveredCount: venueDiscovery.byMint.size,
       evaluatedCount: launchpads.evaluatedCount,
-      promotedCount: launchpads.admitted.size,
+      promotedCount: sellableAdmitted.size,
       revokedCount: 0,
       rugcheckRejected: launchpads.rugcheckRejected ?? 0,
+      sellabilityRejected,
+      universalAuditedCount: 0,
       durationMs: Math.max(0, Date.now() - startMs),
     };
   }
 
-  const promotedCount = await upsertAutoVerifiedInD1(db, launchpads.admitted, nowMs);
+  const promotedCount = await upsertAutoVerifiedInD1(db, sellableAdmitted, nowMs);
+
+  // Also persist fresh launchpad audits into token_audits so roundtripSellable shows on /token/:mint
+  try {
+    const lpAuditStmts: D1PreparedStatement[] = [];
+    for (const [mint, rec] of sellableAdmitted) {
+      const probe = sellabilityMap.get(mint);
+      const { origin } = classifyTokenOrigin({
+        mint,
+        symbol: rec.symbol,
+        name: rec.name,
+        lists: [],
+        sources: ["launchpads"],
+        launchpad: rec.launchpad,
+      });
+      lpAuditStmts.push(
+        db
+          .prepare(
+            `INSERT INTO token_audits (
+               mint, program, decimals, rpc_verified, mint_authority, freeze_authority,
+               metadata_mutable, critical_flags, rugcheck_score, lp_locked_pct,
+               rugcheck_danger, roundtrip_sellable, roundtrip_loss_bps,
+               origin_category, origin_label, audited_at
+             ) VALUES (?, ?, ?, ?, NULL, NULL, ?, '[]', ?, ?, 0, ?, ?, ?, ?, ?)
+             ON CONFLICT(mint) DO UPDATE SET
+               program = excluded.program,
+               decimals = COALESCE(excluded.decimals, token_audits.decimals),
+               rpc_verified = excluded.rpc_verified,
+               metadata_mutable = excluded.metadata_mutable,
+               rugcheck_score = COALESCE(excluded.rugcheck_score, token_audits.rugcheck_score),
+               lp_locked_pct = COALESCE(excluded.lp_locked_pct, token_audits.lp_locked_pct),
+               roundtrip_sellable = COALESCE(excluded.roundtrip_sellable, token_audits.roundtrip_sellable),
+               roundtrip_loss_bps = COALESCE(excluded.roundtrip_loss_bps, token_audits.roundtrip_loss_bps),
+               origin_category = excluded.origin_category,
+               origin_label = excluded.origin_label,
+               audited_at = excluded.audited_at`,
+          )
+          .bind(
+            mint,
+            rec.program,
+            rec.decimals,
+            rec.rpcVerified ? 1 : 0,
+            intFromBool(rec.metadataMutable),
+            rec.rugcheckScore,
+            rec.lpLockedPct,
+            intFromBool(probe?.sellable ?? null),
+            probe?.roundtripLossBps ?? null,
+            origin.category,
+            origin.label,
+            nowMs,
+          ),
+      );
+    }
+    if (lpAuditStmts.length > 0) {
+      await db.batch(lpAuditStmts);
+    }
+  } catch {
+    // Non-fatal if migration 0002 is not yet applied
+  }
+
+  // Universal Token-2022 + Active Token RPC & RugCheck Audit Batch:
+  // Prioritizes unaudited Token-2022 tokens from Jupiter Verified first so 100% of
+  // Token-2022 assets accumulate live Solana Mainnet RPC + RugCheck verification in D1.
+  let universalAuditedCount = 0;
+  try {
+    const [existingAudits, jupVerified] = await Promise.all([
+      loadTokenAuditsFromD1(db, nowMs),
+      fetchJupiterVerifiedSource({
+        apiKey: env.JUPITER_API_KEY,
+        fetchImpl: options.fetchImpl,
+      }),
+    ]);
+
+    const activeJup = Array.from(jupVerified.values()).filter(
+      (j) =>
+        j.priceUsd !== null &&
+        ((j.liquidityUsd ?? 0) >= 2_500 || (j.volume24hUsd ?? 0) >= 25_000),
+    );
+    const unauditedT22 = activeJup.filter(
+      (j) => j.program === "token-2022" && !existingAudits.has(j.mint),
+    );
+    const unauditedOther = activeJup
+      .filter((j) => j.program !== "token-2022" && !existingAudits.has(j.mint))
+      .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0));
+    const staleAudited = activeJup
+      .filter((j) => existingAudits.has(j.mint))
+      .sort(
+        (a, b) =>
+          (existingAudits.get(a.mint)?.auditedAt ?? 0) -
+          (existingAudits.get(b.mint)?.auditedAt ?? 0),
+      );
+
+    const auditTargets = [
+      ...unauditedT22,
+      ...unauditedOther,
+      ...staleAudited,
+    ].slice(0, D1_UNIVERSAL_AUDIT_BATCH_SIZE);
+
+    if (auditTargets.length > 0) {
+      const targetMints = auditTargets.map((t) => t.mint);
+      const [rpcMap, rcMap] = await Promise.all([
+        inspectSolanaMintsOnChain(targetMints, {
+          rpcUrl: env.SOLANA_RPC_URL,
+          fetchImpl: options.fetchImpl,
+          nowMs,
+        }),
+        fetchRugCheckSummaries(targetMints, {
+          fetchImpl: options.fetchImpl,
+          nowMs,
+          maxMints: D1_UNIVERSAL_AUDIT_BATCH_SIZE,
+          bypassCache: true,
+        }),
+      ]);
+
+      const auditStmts: D1PreparedStatement[] = [];
+      for (const t of auditTargets) {
+        const rpc = rpcMap.get(t.mint);
+        const rc = rcMap.get(t.mint);
+        if (!rpc && !rc) continue;
+        const { origin } = classifyTokenOrigin({
+          mint: t.mint,
+          symbol: t.symbol,
+          name: t.name,
+          lists: [],
+          sources: ["jupiter"],
+          launchpad: t.launchpad ?? null,
+        });
+        auditStmts.push(
+          db
+            .prepare(
+              `INSERT INTO token_audits (
+                 mint, program, decimals, rpc_verified, mint_authority, freeze_authority,
+                 metadata_mutable, critical_flags, rugcheck_score, lp_locked_pct,
+                 rugcheck_danger, roundtrip_sellable, roundtrip_loss_bps,
+                 origin_category, origin_label, audited_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+               ON CONFLICT(mint) DO UPDATE SET
+                 program = excluded.program,
+                 decimals = COALESCE(excluded.decimals, token_audits.decimals),
+                 rpc_verified = CASE WHEN excluded.rpc_verified = 1 THEN 1 ELSE token_audits.rpc_verified END,
+                 mint_authority = CASE WHEN excluded.rpc_verified = 1 THEN excluded.mint_authority ELSE token_audits.mint_authority END,
+                 freeze_authority = CASE WHEN excluded.rpc_verified = 1 THEN excluded.freeze_authority ELSE token_audits.freeze_authority END,
+                 metadata_mutable = COALESCE(excluded.metadata_mutable, token_audits.metadata_mutable),
+                 critical_flags = excluded.critical_flags,
+                 rugcheck_score = COALESCE(excluded.rugcheck_score, token_audits.rugcheck_score),
+                 lp_locked_pct = COALESCE(excluded.lp_locked_pct, token_audits.lp_locked_pct),
+                 rugcheck_danger = excluded.rugcheck_danger,
+                 origin_category = excluded.origin_category,
+                 origin_label = excluded.origin_label,
+                 audited_at = excluded.audited_at`,
+            )
+            .bind(
+              t.mint,
+              rpc && rpc.exists ? rpc.program : t.program,
+              rpc && rpc.exists ? rpc.decimals : t.decimals,
+              rpc && rpc.exists && rpc.isInitialized ? 1 : 0,
+              rpc && rpc.exists ? rpc.mintAuthority : null,
+              rpc && rpc.exists ? rpc.freezeAuthority : null,
+              rpc && rpc.exists ? intFromBool(rpc.extensions.metadataMutable) : null,
+              JSON.stringify(rpc ? rpc.criticalFlags : []),
+              rc?.riskScoreNormalized ?? null,
+              rc?.lpLockedPct ?? null,
+              rc?.hasDangerRisk ? 1 : 0,
+              origin.category,
+              origin.label,
+              nowMs,
+            ),
+        );
+        universalAuditedCount += 1;
+      }
+      if (auditStmts.length > 0) {
+        await db.batch(auditStmts);
+      }
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 universal audit batch skipped",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
 
   // Continuous auto-revocation sweep on oldest auto-verified entries not just refreshed
   let revokedCount = 0;
@@ -514,6 +819,8 @@ export async function runScheduledVerificationSweep(
       promotedCount,
       revokedCount,
       rugcheckRejected: launchpads.rugcheckRejected ?? 0,
+      sellabilityRejected,
+      universalAuditedCount,
       durationMs,
     };
   } catch (err) {
@@ -530,6 +837,8 @@ export async function runScheduledVerificationSweep(
       promotedCount,
       revokedCount,
       rugcheckRejected: launchpads.rugcheckRejected ?? 0,
+      sellabilityRejected,
+      universalAuditedCount,
       durationMs: Math.max(0, Date.now() - startMs),
     };
   }

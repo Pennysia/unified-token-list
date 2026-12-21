@@ -21,6 +21,22 @@ export const TOKEN_TRUST_TIERS = [
 ] as const;
 export type TokenTrustTier = (typeof TOKEN_TRUST_TIERS)[number];
 
+export const TOKEN_ORIGIN_CATEGORIES = [
+  "native",
+  "regulated-issuer",
+  "stake-pool-lst",
+  "bridged-asset",
+  "launchpad-graduated",
+  "solana-protocol",
+] as const;
+export type TokenOriginCategory = (typeof TOKEN_ORIGIN_CATEGORIES)[number];
+
+export interface TokenOrigin {
+  category: TokenOriginCategory;
+  label: string;
+  detail: string;
+}
+
 export interface PipelineStats {
   rawCandidates: number;
   blocked: number;
@@ -41,6 +57,7 @@ export interface PipelineStats {
   rugcheckRejected?: number;
   singleVenuePromoted?: number;
   d1AutoVerified?: number;
+  d1AuditedTotal?: number;
   venuesActive?: string[];
 }
 
@@ -149,6 +166,12 @@ export interface TokenRisk {
   lpLockedPct?: number | null;
   /** Simplified 3-tier verification classification (UI-only). */
   verificationTier?: "canonical" | "auto-verified" | "flagged";
+  /** Live two-way Jupiter swap quote round-trip sellability probe result (UI-only). */
+  roundtripSellable?: boolean | null;
+  /** Round-trip buy->sell loss in bps (UI-only). */
+  roundtripLossBps?: number | null;
+  /** Institutional vs EOA authority classification label (UI-only). */
+  authorityContext?: string | null;
   flags?: readonly TokenRiskFlag[];
 }
 
@@ -225,6 +248,8 @@ export interface RegistryToken {
   priceDivergencePct?: number | null;
   /** UI-only unified list of every platform/venue where this mint is verified or actively trading (stripped from /private/v1/tokens). */
   listedOn?: string[];
+  /** UI-only true on-chain token origin & provenance classification (stripped from /private/v1/tokens). */
+  origin?: TokenOrigin;
 }
 
 export interface RegistryListInfo {

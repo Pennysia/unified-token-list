@@ -1,9 +1,12 @@
-import type {
-  CuratedSeedToken,
-  PipelineStats,
-  TokenAdvisory,
-  TokenRiskFlag,
-  TokenTrustTier,
+import {
+  SOL_NATIVE_MINT,
+  type CuratedListId,
+  type CuratedSeedToken,
+  type PipelineStats,
+  type TokenAdvisory,
+  type TokenOrigin,
+  type TokenRiskFlag,
+  type TokenTrustTier,
 } from "./types.js";
 
 /**
@@ -151,8 +154,159 @@ export interface RiskFlagEvaluationInput {
   graduatedPool: string | null;
   rugcheckScore?: number | null;
   lpLockedPct?: number | null;
+  roundtripSellable?: boolean | null;
+  expectedIssuerAuthority?: boolean;
   admissionSourceCount: number;
   isCoreCurated: boolean;
+}
+
+const REGULATED_ISSUER_MATCHERS: ReadonlyArray<{ re: RegExp; label: string }> = [
+  { re: /\b(circle|usdc|eurc)\b/i, label: "Circle (Regulated Issuer)" },
+  { re: /\b(tether|usdt|xaut)\b/i, label: "Tether (Regulated Issuer)" },
+  { re: /\b(paxos|pyusd|usdg|pax gold|paxg)\b/i, label: "Paxos (Regulated Issuer)" },
+  { re: /\b(ondo|usdy|ousg)\b|\bon$/i, label: "Ondo Global Markets (Issuer)" },
+  { re: /\b(xstock|backed|prestock)\b/i, label: "Backed / xStocks (Tokenized Equity)" },
+  { re: /\b(blackrock|buidl|securitize)\b/i, label: "BlackRock / Securitize (Institutional RWA)" },
+  { re: /\b(superstate|ustb)\b/i, label: "Superstate (Institutional RWA)" },
+  { re: /\b(societe generale|eurcv|coinvertible)\b/i, label: "SG-FORGE (Regulated Euro Issuer)" },
+  { re: /\b(agora|ausd)\b/i, label: "Agora (Regulated Stablecoin)" },
+  { re: /\b(perena|usd\*)\b/i, label: "Perena Numeraire (Stablecoin)" },
+  { re: /\b(apollo|acred|vaneck|vbill|janus|jaaa|hashnote|usyc|sky|usds|ethena|usde|susde|first digital|fdusd|world liberty|usd1|paypal)\b/i, label: "Regulated / Institutional Issuer" },
+];
+
+const BRIDGED_ASSET_MATCHERS: ReadonlyArray<{ re: RegExp; label: string }> = [
+  { re: /\(portal\)|wormhole/i, label: "Wormhole Portal Bridge" },
+  { re: /\bcoinbase\b|^cbbtc$|^cbeth$/i, label: "Coinbase Wrapped Asset" },
+  { re: /\bthreshold\b|^tbtc$/i, label: "Threshold Network Bridge" },
+  { re: /\bzeus\b|^zbtc$/i, label: "Zeus Network Bridge" },
+  { re: /\b(wrapped|bridged|canonical|layerzero|oft|cctp)\b/i, label: "Cross-Chain Canonical Bridge" },
+];
+
+const LAUNCHPAD_ORIGIN_LABELS: Record<string, string> = {
+  "pump.fun": "Pump.fun -> PumpSwap",
+  "raydium-launchlab": "Raydium LaunchLab -> CPMM",
+  "met-dbc": "Meteora DBC -> DAMM v2",
+  "letsbonk.fun": "LetsBonk.fun -> Raydium",
+  metadao: "MetaDAO Futarchy AMM",
+  moonshot: "Moonshot Launchpad",
+  "jup-studio": "Jupiter Studio -> Meteora",
+  believe: "Believe Launchpad",
+  bags: "Bags Launchpad",
+};
+
+/**
+ * Classifies a token's true on-chain origin separately from aggregator listings,
+ * and determines whether active mint/freeze authority is expected for its issuer type.
+ */
+export function classifyTokenOrigin(input: {
+  mint: string;
+  symbol: string;
+  name: string;
+  lists: readonly CuratedListId[];
+  sources: readonly string[];
+  launchpad: string | null;
+}): { origin: TokenOrigin; expectedIssuerAuthority: boolean; authorityContext: string | null } {
+  if (input.mint === SOL_NATIVE_MINT) {
+    return {
+      origin: {
+        category: "native",
+        label: "Native Solana",
+        detail: "Canonical Wrapped SOL (SPL Native Mint)",
+      },
+      expectedIssuerAuthority: false,
+      authorityContext: "Protocol Native",
+    };
+  }
+
+  const combined = `${input.symbol} ${input.name}`;
+
+  if (input.lists.includes("lsts") || input.sources.includes("sanctum")) {
+    return {
+      origin: {
+        category: "stake-pool-lst",
+        label: "Solana Stake Pool LST",
+        detail: input.sources.includes("sanctum")
+          ? "Sanctum-verified Solana stake pool program mint"
+          : "Program-controlled liquid staking token",
+      },
+      expectedIssuerAuthority: true,
+      authorityContext: "Stake Pool Program",
+    };
+  }
+
+  for (const matcher of REGULATED_ISSUER_MATCHERS) {
+    if (matcher.re.test(combined)) {
+      return {
+        origin: {
+          category: "regulated-issuer",
+          label: matcher.label,
+          detail: "Issuer-managed settlement, RWA, or tokenized equity mint",
+        },
+        expectedIssuerAuthority: true,
+        authorityContext: "Regulated Issuer",
+      };
+    }
+  }
+
+  if (
+    input.lists.includes("stablecoins") ||
+    input.lists.includes("rwas") ||
+    input.lists.includes("stocks")
+  ) {
+    return {
+      origin: {
+        category: "regulated-issuer",
+        label: input.lists.includes("stocks")
+          ? "Tokenized Equity / ETF Issuer"
+          : input.lists.includes("rwas")
+            ? "Institutional RWA Issuer"
+            : "Fiat-Referenced Stablecoin Issuer",
+        detail: "Mint and compliance authorities governed by the asset issuer",
+      },
+      expectedIssuerAuthority: true,
+      authorityContext: "Asset Issuer",
+    };
+  }
+
+  for (const matcher of BRIDGED_ASSET_MATCHERS) {
+    if (matcher.re.test(combined)) {
+      return {
+        origin: {
+          category: "bridged-asset",
+          label: matcher.label,
+          detail: "Cross-chain bridge mint backed by locked origin-chain reserves",
+        },
+        expectedIssuerAuthority: true,
+        authorityContext: "Bridge Custodian",
+      };
+    }
+  }
+
+  if (input.launchpad || input.mint.endsWith("pump") || input.mint.endsWith("bonk")) {
+    const lpKey =
+      input.launchpad ??
+      (input.mint.endsWith("pump") ? "pump.fun" : "letsbonk.fun");
+    const lpLabel = LAUNCHPAD_ORIGIN_LABELS[lpKey] ?? `${lpKey} Launchpad`;
+    return {
+      origin: {
+        category: "launchpad-graduated",
+        label: lpLabel,
+        detail: "Permissionless launchpad mint graduated to a Solana DEX pool",
+      },
+      expectedIssuerAuthority: false,
+      authorityContext: null,
+    };
+  }
+
+  return {
+    origin: {
+      category: "solana-protocol",
+      label: "Solana Native Protocol / Community",
+      detail: "Native Solana SPL or Token-2022 project mint",
+    },
+    expectedIssuerAuthority: false,
+    authorityContext: null,
+  };
 }
 
 /**
@@ -198,18 +352,39 @@ export function computeTokenRiskFlags(
   } else {
     if (input.mintAuthorityRevoked === false) {
       flags.push({
-        code: "mint_authority_active",
-        label: "Mint Authority Active",
+        code: input.expectedIssuerAuthority
+          ? "issuer_mint_authority"
+          : "mint_authority_active",
+        label: input.expectedIssuerAuthority
+          ? "Issuer Mint Authority"
+          : "Mint Authority Active",
         severity: "warn",
       });
     }
     if (input.freezeAuthorityRevoked === false) {
       flags.push({
-        code: "freeze_authority_active",
-        label: "Freeze Authority Active",
-        severity: "warn",
+        code: input.expectedIssuerAuthority
+          ? "issuer_freeze_authority"
+          : "freeze_authority_active",
+        label: input.expectedIssuerAuthority
+          ? "Issuer Freeze Authority"
+          : "Active Freeze Authority (Non-Issuer)",
+        severity: input.expectedIssuerAuthority ? "warn" : "critical",
       });
     }
+  }
+  if (input.roundtripSellable === true) {
+    flags.push({
+      code: "roundtrip_sellable",
+      label: "Round-Trip Quote Verified",
+      severity: "pass",
+    });
+  } else if (input.roundtripSellable === false) {
+    flags.push({
+      code: "roundtrip_failed",
+      label: "Sell-Route Risk",
+      severity: "critical",
+    });
   }
   if (
     input.numSells24h !== null &&
@@ -345,6 +520,7 @@ export function createEmptyPipelineStats(): PipelineStats {
     rugcheckRejected: 0,
     singleVenuePromoted: 0,
     d1AutoVerified: 0,
+    d1AuditedTotal: 0,
     venuesActive: [],
   };
 }

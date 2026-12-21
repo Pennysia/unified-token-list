@@ -706,6 +706,39 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         </div>`
       : "";
 
+  const roundtripSellable = token.risk.roundtripSellable ?? null;
+  const roundtripLossBps = token.risk.roundtripLossBps ?? null;
+  const sellabilityRowHtml =
+    roundtripSellable !== null
+      ? `<div class="sec-row">
+          <span class="sec-row-left">${buildSecurityIcon(roundtripSellable ? "ok" : "warn")}<span>Round-Trip Sellability</span></span>
+          <span class="${roundtripSellable ? "sec-val-ok" : "sec-val-warn"} tnum">${escapeHtml(
+            roundtripSellable
+              ? roundtripLossBps !== null
+                ? `Pass (${(roundtripLossBps / 100).toFixed(2)}% spread)`
+                : "Pass"
+              : "Sell-Route Blocked",
+          )}</span>
+        </div>`
+      : "";
+
+  const authorityContextRowHtml = token.risk.authorityContext
+    ? `<div class="sec-row">
+        <span class="sec-row-left">${buildSecurityIcon("neutral")}<span>Authority Governance</span></span>
+        <span class="sec-val-ink">${escapeHtml(token.risk.authorityContext)}</span>
+      </div>`
+    : "";
+
+  const originRowHtml = token.origin
+    ? `<div class="meta-row">
+        <div class="meta-key">Token Origin</div>
+        <div class="meta-val">
+          <span class="meta-pill">${escapeHtml(token.origin.label)}</span>
+          <span class="meta-muted"> ${escapeHtml(token.origin.detail)}</span>
+        </div>
+      </div>`
+    : "";
+
   const unifiedVenues = token.listedOn && token.listedOn.length > 0 ? token.listedOn : token.sources;
   const unifiedVenuePillsHtml =
     unifiedVenues.length > 0
@@ -2290,6 +2323,8 @@ ${SHARED_THEME_CSS}
                 ${launchpadRowHtml}
                 ${rugcheckRowHtml}
                 ${lpLockRowHtml}
+                ${sellabilityRowHtml}
+                ${authorityContextRowHtml}
                 <div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(advisoryRow.icon)}<span>Operator Advisory</span></span>
                   <span class="${advisoryRow.cls}">${advisoryRow.value}</span>
@@ -2342,6 +2377,7 @@ ${SHARED_THEME_CSS}
               <div class="meta-key">CoinGecko ID</div>
               <div class="meta-val meta-mono">${token.coingeckoId ? escapeHtml(token.coingeckoId) : "&mdash;"}</div>
             </div>
+            ${originRowHtml}
             <div class="meta-row">
               <div class="meta-key">Curated Lists</div>
               <div class="meta-val"><div class="meta-pills">${listPillsHtml}</div></div>

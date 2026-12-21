@@ -2677,5 +2677,120 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(dedupSnap.tokens.find((t) => t.mint === activeLeaderMint)).toBeDefined();
     expect(dedupSnap.tokens.find((t) => t.mint === deadCloneMint)).toBeUndefined();
     expect(dedupSnap.tokens.find((t) => t.mint === zeroLiqShellMint)).toBeUndefined();
+
+    // 7. Round-trip sellability probe, true on-chain origin classifier, and RFQ institutional blue-chip rescue
+    const { checkRoundTripSellability } = await import("./sources/sellability.js");
+    const { classifyTokenOrigin } = await import("./filtration.js");
+
+    const passQuoteFetch: typeof fetch = async (input) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (u.includes(`inputMint=${SOL_MINT}`)) {
+        return Response.json({ outAmount: "1000000000" });
+      }
+      return Response.json({ outAmount: "49200000" }); // ~1.6% spread -> pass
+    };
+    const passProbe = await checkRoundTripSellability(pumpMint, {
+      fetchImpl: passQuoteFetch,
+      bypassCache: true,
+    });
+    expect(passProbe.sellable).toBe(true);
+    expect(passProbe.roundtripLossBps).toBe(160);
+
+    const honeypotQuoteFetch: typeof fetch = async (input) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (u.includes(`inputMint=${SOL_MINT}`)) {
+        return Response.json({ outAmount: "1000000000" });
+      }
+      return Response.json({ errorCode: "NO_ROUTES_FOUND", error: "No route" }, { status: 400 });
+    };
+    const blockedProbe = await checkRoundTripSellability(pumpMint, {
+      fetchImpl: honeypotQuoteFetch,
+      bypassCache: true,
+    });
+    expect(blockedProbe.sellable).toBe(false);
+    expect(blockedProbe.reason).toBe("honeypot_sell_route_blocked");
+
+    expect(
+      classifyTokenOrigin({
+        mint: SOL_MINT,
+        symbol: "SOL",
+        name: "Solana",
+        lists: ["majors"],
+        sources: ["pennysia"],
+        launchpad: null,
+      }).origin.category,
+    ).toBe("native");
+    expect(
+      classifyTokenOrigin({
+        mint: "KeGv7bsf7y2W8x3n9P1qR4sT5uV6wX7yZ8aB9cD2eF3g",
+        symbol: "TSLAon",
+        name: "Tesla (Ondo Tokenized Stock)",
+        lists: ["stocks"],
+        sources: ["tokens.xyz", "jupiter"],
+        launchpad: null,
+      }).expectedIssuerAuthority,
+    ).toBe(true);
+
+    // RFQ blue-chip rescue (e.g. Ondo TSLAon with $169 AMM liq but $1.98M real volume)
+    const tslaOnMint = "KeGv7bsf7y2W8x3n9P1qR4sT5uV6wX7yZ8aB9cD2eF3g";
+    const rfqSnap = buildRegistrySnapshot({
+      jupiter: new Map([
+        [
+          tslaOnMint,
+          {
+            mint: tslaOnMint,
+            symbol: "TSLAon",
+            name: "Tesla (Ondo Tokenized Stock)",
+            decimals: 8,
+            program: "token-2022",
+            logoUrl: "https://cdn.example.com/tslaon.png",
+            website: null,
+            priceUsd: 265,
+            marketCapUsd: 27_000_000,
+            fdvUsd: 27_000_000,
+            liquidityUsd: 169,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 850,
+            organicScore: 70,
+            change24hPct: 1.5,
+            volume24hUsd: 1_980_000,
+            mintAuthorityRevoked: false,
+            freezeAuthorityRevoked: false,
+            tags: ["verified", "ondo"],
+          },
+        ],
+      ]),
+      d1TokenAudits: new Map([
+        [
+          tslaOnMint,
+          {
+            mint: tslaOnMint,
+            program: "token-2022",
+            decimals: 8,
+            rpcVerified: true,
+            mintAuthorityRevoked: false,
+            freezeAuthorityRevoked: false,
+            metadataMutable: true,
+            criticalFlags: [],
+            rugcheckScore: 10,
+            lpLockedPct: 95,
+            rugcheckDanger: false,
+            roundtripSellable: true,
+            roundtripLossBps: 45,
+            auditedAt: nowMs,
+          },
+        ],
+      ]),
+      nowMs,
+    });
+    const tslaToken = rfqSnap.tokens.find((t) => t.mint === tslaOnMint);
+    expect(tslaToken).toBeDefined();
+    expect(tslaToken?.origin?.category).toBe("regulated-issuer");
+    expect(tslaToken?.risk.rpcVerified).toBe(true);
+    expect(tslaToken?.risk.roundtripSellable).toBe(true);
+    const rfqPriv = toPrivateApiSnapshot(rfqSnap).tokens.find((t) => t.mint === tslaOnMint);
+    expect("origin" in (rfqPriv ?? {})).toBe(false);
+    expect("roundtripSellable" in (rfqPriv?.risk ?? {})).toBe(false);
   });
 });

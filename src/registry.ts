@@ -7,6 +7,7 @@ import {
 } from "./classifier.js";
 import {
   buildProtectedSymbolMap,
+  classifyTokenOrigin,
   computePriceDivergencePct,
   computeTokenRiskFlags,
   computeTrustTier,
@@ -49,12 +50,17 @@ import {
   clearSolanaRpcCache,
 } from "./sources/solana-rpc.js";
 import { clearRugCheckCache } from "./sources/rugcheck.js";
+import { clearSellabilityCache } from "./sources/sellability.js";
 import {
   clearMultiVenueDiscoveryCache,
   fetchMultiVenueDiscovery,
   type MultiVenueDiscoveryResult,
 } from "./sources/venues.js";
-import { loadAutoVerifiedFromD1 } from "./d1-store.js";
+import {
+  loadAutoVerifiedFromD1,
+  loadTokenAuditsFromD1,
+  type PersistedTokenAudit,
+} from "./d1-store.js";
 import {
   fetchTokensXyzSource,
   type TokensXyzTokenRecord,
@@ -330,6 +336,7 @@ export interface BuildRegistryOptions {
   orca?: ReadonlyMap<string, OrcaTokenRecord>;
   launchpads?: LaunchpadSourceResult;
   d1AutoVerified?: ReadonlyMap<string, LaunchpadTokenRecord>;
+  d1TokenAudits?: ReadonlyMap<string, PersistedTokenAudit>;
   venueDiscovery?: MultiVenueDiscoveryResult;
   coingecko?: CoinGeckoSourceData;
   nowMs?: number;
@@ -422,6 +429,7 @@ export function buildRegistrySnapshot(
   const orca = options.orca;
   const launchpads = options.launchpads;
   const d1AutoVerified = options.d1AutoVerified;
+  const d1TokenAudits = options.d1TokenAudits;
   const venueDiscovery = options.venueDiscovery;
   const coingecko = options.coingecko;
 
@@ -460,6 +468,7 @@ export function buildRegistrySnapshot(
     pipeline.singleVenuePromoted = launchpads.singleVenuePromoted ?? 0;
   }
   pipeline.d1AutoVerified = d1AutoVerified?.size ?? 0;
+  pipeline.d1AuditedTotal = d1TokenAudits?.size ?? 0;
   pipeline.venuesActive = venueDiscovery ? [...venueDiscovery.activeVenues] : [];
 
   const protectedSymbols = buildProtectedSymbolMap(seed);
@@ -507,6 +516,9 @@ export function buildRegistrySnapshot(
   if (raydium) {
     for (const mint of raydium.mints.keys()) allMints.add(mint);
   }
+  if (orca) {
+    for (const mint of orca.keys()) allMints.add(mint);
+  }
   for (const mint of mergedLaunchpads.keys()) {
     allMints.add(mint);
   }
@@ -548,6 +560,7 @@ export function buildRegistrySnapshot(
     const ray = raydium?.mints.get(mint);
     const orc = orca?.get(mint);
     const lp = mergedLaunchpads.get(mint);
+    const d1Audit = d1TokenAudits?.get(mint);
     const liveVenues = venueDiscovery?.venuesByMint.get(mint);
     const cg = resolveCoingeckoMatch(
       mint,
@@ -758,9 +771,15 @@ export function buildRegistrySnapshot(
         : (seedItem?.notes ?? null);
 
     const mintAuthorityRevoked =
-      jup?.mintAuthorityRevoked ?? lp?.mintAuthorityDisabled ?? null;
+      d1Audit?.mintAuthorityRevoked ??
+      jup?.mintAuthorityRevoked ??
+      lp?.mintAuthorityDisabled ??
+      null;
     const freezeAuthorityRevoked =
-      jup?.freezeAuthorityRevoked ?? lp?.freezeAuthorityDisabled ?? null;
+      d1Audit?.freezeAuthorityRevoked ??
+      jup?.freezeAuthorityRevoked ??
+      lp?.freezeAuthorityDisabled ??
+      null;
     const organicScore = jup?.organicScore ?? lp?.organicScore ?? null;
     const topHoldersPct = jup?.topHoldersPct ?? lp?.topHoldersPct ?? null;
     const devBalancePct = lp?.devBalancePct ?? jup?.devBalancePct ?? null;
@@ -769,12 +788,18 @@ export function buildRegistrySnapshot(
     const sellVolume24hUsd =
       lp?.sellVolume24hUsd ?? jup?.sellVolume24hUsd ?? null;
     const numSells24h = lp?.numSells24h ?? jup?.numSells24h ?? null;
-    const rpcVerified = lp?.rpcVerified ?? (isCoreCurated ? true : null);
-    const metadataMutable = lp?.metadataMutable ?? null;
+    const rpcVerified =
+      d1Audit?.rpcVerified === true
+        ? true
+        : (lp?.rpcVerified ?? (isCoreCurated ? true : null));
+    const metadataMutable =
+      d1Audit?.metadataMutable ?? lp?.metadataMutable ?? null;
     const graduatedPool = lp?.graduatedPool ?? jup?.graduatedPool ?? null;
     const createdAtMs = lp?.createdAtMs ?? null;
-    const rugcheckScore = lp?.rugcheckScore ?? null;
-    const lpLockedPct = lp?.lpLockedPct ?? null;
+    const rugcheckScore = d1Audit?.rugcheckScore ?? lp?.rugcheckScore ?? null;
+    const lpLockedPct = d1Audit?.lpLockedPct ?? lp?.lpLockedPct ?? null;
+    const roundtripSellable = d1Audit?.roundtripSellable ?? null;
+    const roundtripLossBps = d1Audit?.roundtripLossBps ?? null;
 
     // Stage 4: Anti-Spoofing & Wash-Trading Metric Sanity Checks
     const isStockLike = lists.includes("stocks");
@@ -882,28 +907,56 @@ export function buildRegistrySnapshot(
         pipeline.deprecatedExcluded += 1;
         continue;
       }
+      // Exclude non-core tokens if universal D1 audit confirmed an explicit honeypot/sell-block
+      // or RugCheck danger flag on a non-institutional token.
+      if (d1Audit?.roundtripSellable === false) {
+        pipeline.blocked += 1;
+        continue;
+      }
       if (market.priceUsd === null) {
         pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
       const liqUsd = market.liquidityUsd ?? 0;
       const volUsd = market.volume24hUsd ?? 0;
-      // Tokenized equities/ETFs must have active on-chain liquidity (>= $2,500) or strong volume
-      if (isStockLike && liqUsd < 2_500 && volUsd < 10_000) {
+      const holdersCount = market.holders ?? 0;
+      const isInstitutionalOrRfqAsset =
+        lists.includes("stablecoins") ||
+        lists.includes("rwas") ||
+        lists.includes("stocks");
+
+      // RFQ / mint-redeem / custom-pool institutional assets (e.g., AUSD, PAXG, EURCV, AUDD,
+      // Ondo *on stocks, Perena USD*) settle outside standard AMM LP pools: admit when verified
+      // by tokens.xyz or Jupiter with >= $25K real 24h volume (or >= 500 holders + >= $50K vol).
+      const passesRfqInstitutionalTrack =
+        (isInstitutionalOrRfqAsset &&
+          (Boolean(txyz) || Boolean(jup)) &&
+          volUsd >= 25_000) ||
+        (holdersCount >= 500 && volUsd >= 50_000 && Boolean(jup));
+
+      // Tokenized equities/ETFs without RFQ volume must have real AMM liquidity (>= $2,500)
+      if (isStockLike && !passesRfqInstitutionalTrack && liqUsd < 2_500 && volUsd < 10_000) {
         pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
-      // Enforce real Solana on-chain liquidity + activity floor across ALL non-core-curated
-      // tokens (including tokens.xyz shells with $0 liquidity & 1 holder like ULTRA/BLKGRWon).
+
+      // Enforce real Solana on-chain liquidity + activity floor across non-core tokens
       const hasRealSolanaLiquidity =
-        liqUsd >= 2_500 || (market.liquidityUsd === null && volUsd >= 50_000);
+        passesRfqInstitutionalTrack ||
+        liqUsd >= 2_500 ||
+        (market.liquidityUsd === null && volUsd >= 50_000);
       const hasHealthyActivity =
+        passesRfqInstitutionalTrack ||
         liqUsd >= 50_000 ||
         (liqUsd >= 10_000 && volUsd >= 250) ||
+        (liqUsd >= 5_000 && volUsd >= 500 && holdersCount >= 200) ||
         (liqUsd >= 2_500 && volUsd >= 2_500) ||
         (market.liquidityUsd === null && volUsd >= 50_000);
       const hasTinyHolderShell =
-        market.holders !== null && market.holders < 50 && liqUsd < 250_000;
+        market.holders !== null &&
+        market.holders < 50 &&
+        liqUsd < 250_000 &&
+        !(isInstitutionalOrRfqAsset && Boolean(txyz) && volUsd >= 1_000_000);
       if (
         logoUrl === null ||
         !hasRealSolanaLiquidity ||
@@ -920,12 +973,21 @@ export function buildRegistrySnapshot(
         const safeAuthorities =
           mintAuthorityRevoked === true &&
           freezeAuthorityRevoked === true &&
-          (market.holders ?? 0) >= 100;
+          holdersCount >= 100;
         if (hasDeepActivity && (Boolean(cg) || safeAuthorities)) {
           status = "verified";
         }
       }
     }
+
+    const originInfo = classifyTokenOrigin({
+      mint,
+      symbol,
+      name,
+      lists,
+      sources,
+      launchpad: lp?.launchpad ?? jup?.launchpad ?? null,
+    });
 
     const riskFlags = computeTokenRiskFlags({
       advisory,
@@ -943,6 +1005,8 @@ export function buildRegistrySnapshot(
       graduatedPool,
       rugcheckScore,
       lpLockedPct,
+      roundtripSellable,
+      expectedIssuerAuthority: originInfo.expectedIssuerAuthority,
       admissionSourceCount,
       isCoreCurated,
     });
@@ -976,6 +1040,9 @@ export function buildRegistrySnapshot(
       rugcheckScore,
       lpLockedPct,
       verificationTier,
+      roundtripSellable,
+      roundtripLossBps,
+      authorityContext: originInfo.authorityContext,
       flags: riskFlags,
     };
 
@@ -1024,6 +1091,7 @@ export function buildRegistrySnapshot(
       launchpad: lp?.launchpad ?? jup?.launchpad ?? null,
       priceDivergencePct,
       listedOn,
+      origin: originInfo.origin,
     });
   }
 
@@ -1253,6 +1321,9 @@ export function toPrivateApiSnapshot(
         rugcheckScore: _rc,
         lpLockedPct: _lpLock,
         verificationTier: _vt,
+        roundtripSellable: _rs,
+        roundtripLossBps: _rl,
+        authorityContext: _ac,
         flags: _fl,
         ...compactRisk
       } = token.risk;
@@ -1262,6 +1333,7 @@ export function toPrivateApiSnapshot(
         launchpad: _lp,
         priceDivergencePct: _pd,
         listedOn: _lo,
+        origin: _orig,
         ...compactToken
       } = token;
       return {
@@ -1318,6 +1390,7 @@ export function clearAllRegistryCaches(): void {
   clearSolanaPoolsCache();
   clearSolanaRpcCache();
   clearRugCheckCache();
+  clearSellabilityCache();
   clearMultiVenueDiscoveryCache();
 }
 
@@ -1363,6 +1436,7 @@ async function buildLiveRegistrySnapshot(
   const [
     overrides,
     d1AutoVerified,
+    d1TokenAudits,
     tokensXyz,
     jupiter,
     sanctum,
@@ -1373,6 +1447,7 @@ async function buildLiveRegistrySnapshot(
   ] = await Promise.all([
     listKvOverrides(env.OVERRIDES_KV),
     loadAutoVerifiedFromD1(env.REGISTRY_DB, nowMs),
+    loadTokenAuditsFromD1(env.REGISTRY_DB, nowMs),
     fetchTokensXyzSource({
       apiKey: env.TOKENS_XYZ_API_KEY,
       fetchImpl: options.fetchImpl,
@@ -1517,6 +1592,7 @@ async function buildLiveRegistrySnapshot(
     orca,
     launchpads,
     d1AutoVerified,
+    d1TokenAudits,
     venueDiscovery,
     coingecko,
     nowMs,
@@ -1572,6 +1648,7 @@ async function buildLiveRegistrySnapshot(
     orca,
     launchpads,
     d1AutoVerified,
+    d1TokenAudits,
     venueDiscovery,
     coingecko,
     nowMs,

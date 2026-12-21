@@ -35,10 +35,35 @@ const GECKOTERMINAL_VENUE_FEEDS = [
     inferredLaunchpad: "met-dbc",
     url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/meteora-damm-v2/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
   },
+  {
+    venueId: "orca",
+    inferredLaunchpad: null,
+    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/orca/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
+  },
+] as const;
+
+const GECKOTERMINAL_DEEP_EXTRA_FEEDS = [
+  {
+    venueId: "pumpswap",
+    inferredLaunchpad: "pump.fun",
+    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/pumpswap/pools?include=base_token&sort=h24_volume_usd_desc&page=2",
+  },
+  {
+    venueId: "raydium-launchlab",
+    inferredLaunchpad: "raydium-launchlab",
+    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/raydium-launchlab/pools?include=base_token&sort=h24_volume_usd_desc&page=2",
+  },
+  {
+    venueId: "meteora",
+    inferredLaunchpad: "met-dbc",
+    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/meteora/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
+  },
 ] as const;
 
 const RAYDIUM_TOP_POOLS_URL =
   "https://api-v3.raydium.io/pools/info/list?poolType=all&poolSortField=volume24h&sortType=desc&pageSize=100&page=1";
+const RAYDIUM_TOP_POOLS_PAGE2_URL =
+  "https://api-v3.raydium.io/pools/info/list?poolType=all&poolSortField=volume24h&sortType=desc&pageSize=100&page=2";
 const DEXSCREENER_BOOSTS_URL =
   "https://api.dexscreener.com/token-boosts/top/v1";
 const DEXSCREENER_PROFILES_URL =
@@ -190,7 +215,7 @@ function addVenueTag(
 function parseGeckoTerminalVenuePayload(
   payload: unknown,
   venueId: string,
-  inferredLaunchpad: string,
+  inferredLaunchpad: string | null,
   byMint: Map<string, VenueDiscoveryRecord>,
   venuesByMint: Map<string, Set<string>>,
 ): number {
@@ -226,7 +251,7 @@ function parseGeckoTerminalVenuePayload(
 
     const rec = ensureVenueRecord(byMint, venuesByMint, mint);
     addVenueTag(rec, venuesByMint, venueId);
-    if (!rec.launchpad) rec.launchpad = inferredLaunchpad;
+    if (!rec.launchpad && inferredLaunchpad) rec.launchpad = inferredLaunchpad;
 
     if (baseAttr) {
       rec.symbol ??= trimmedStringOrNull(baseAttr.symbol, 32);
@@ -459,9 +484,11 @@ export async function enrichMintsViaDexScreener(
   options: {
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
+    maxMints?: number;
   } = {},
 ): Promise<void> {
   const timeoutMs = Math.min(options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS, 4_500);
+  const maxMints = options.maxMints ?? 60;
   const cleanMints: string[] = [];
   const seen = new Set<string>();
   for (const m of mints) {
@@ -469,7 +496,7 @@ export async function enrichMintsViaDexScreener(
       seen.add(m);
       cleanMints.push(m);
     }
-    if (cleanMints.length >= 60) break;
+    if (cleanMints.length >= maxMints) break;
   }
 
   const chunks: string[][] = [];
@@ -505,9 +532,12 @@ export async function fetchMultiVenueDiscovery(options: {
   nowMs?: number;
   timeoutMs?: number;
   bypassCache?: boolean;
+  /** Enables paginated page-2 discovery (PumpSwap, LaunchLab, Meteora DLMM, Raydium p2) for Cron sweeps. */
+  deep?: boolean;
 } = {}): Promise<MultiVenueDiscoveryResult> {
   const now = options.nowMs ?? Date.now();
-  const useCache = !options.bypassCache && options.fetchImpl === undefined;
+  const useCache =
+    !options.bypassCache && !options.deep && options.fetchImpl === undefined;
   if (useCache && cachedDiscovery && now - cachedDiscovery.fetchedAt < VENUE_CACHE_TTL_MS) {
     return cachedDiscovery.result;
   }
@@ -518,33 +548,45 @@ export async function fetchMultiVenueDiscovery(options: {
     "user-agent": "PennysiaTokens/1.0 (+https://pennysia.com)",
   };
 
-  const [gtResults, raydiumPools, dsBoosts, dsProfiles] = await Promise.all([
-    Promise.all(
-      GECKOTERMINAL_VENUE_FEEDS.map(async (feed) => ({
-        feed,
-        payload: await fetchJsonWithTimeout(feed.url, {
-          headers,
-          timeoutMs,
-          fetchImpl: options.fetchImpl,
-        }),
-      })),
-    ),
-    fetchJsonWithTimeout(RAYDIUM_TOP_POOLS_URL, {
-      headers,
-      timeoutMs,
-      fetchImpl: options.fetchImpl,
-    }),
-    fetchJsonWithTimeout(DEXSCREENER_BOOSTS_URL, {
-      headers,
-      timeoutMs,
-      fetchImpl: options.fetchImpl,
-    }),
-    fetchJsonWithTimeout(DEXSCREENER_PROFILES_URL, {
-      headers,
-      timeoutMs,
-      fetchImpl: options.fetchImpl,
-    }),
-  ]);
+  const gtFeeds = options.deep
+    ? [...GECKOTERMINAL_VENUE_FEEDS, ...GECKOTERMINAL_DEEP_EXTRA_FEEDS]
+    : [...GECKOTERMINAL_VENUE_FEEDS];
+
+  const [gtResults, raydiumPools, raydiumPoolsP2, dsBoosts, dsProfiles] =
+    await Promise.all([
+      Promise.all(
+        gtFeeds.map(async (feed) => ({
+          feed,
+          payload: await fetchJsonWithTimeout(feed.url, {
+            headers,
+            timeoutMs,
+            fetchImpl: options.fetchImpl,
+          }),
+        })),
+      ),
+      fetchJsonWithTimeout(RAYDIUM_TOP_POOLS_URL, {
+        headers,
+        timeoutMs,
+        fetchImpl: options.fetchImpl,
+      }),
+      options.deep
+        ? fetchJsonWithTimeout(RAYDIUM_TOP_POOLS_PAGE2_URL, {
+            headers,
+            timeoutMs,
+            fetchImpl: options.fetchImpl,
+          })
+        : Promise.resolve(null),
+      fetchJsonWithTimeout(DEXSCREENER_BOOSTS_URL, {
+        headers,
+        timeoutMs,
+        fetchImpl: options.fetchImpl,
+      }),
+      fetchJsonWithTimeout(DEXSCREENER_PROFILES_URL, {
+        headers,
+        timeoutMs,
+        fetchImpl: options.fetchImpl,
+      }),
+    ]);
 
   const byMint = new Map<string, VenueDiscoveryRecord>();
   const venuesByMint = new Map<string, Set<string>>();
@@ -562,6 +604,9 @@ export async function fetchMultiVenueDiscovery(options: {
   }
 
   if (parseRaydiumPoolsPayload(raydiumPools, byMint, venuesByMint) > 0) {
+    activeVenuesSet.add("raydium");
+  }
+  if (raydiumPoolsP2 && parseRaydiumPoolsPayload(raydiumPoolsP2, byMint, venuesByMint) > 0) {
     activeVenuesSet.add("raydium");
   }
 
@@ -594,6 +639,7 @@ export async function fetchMultiVenueDiscovery(options: {
     await enrichMintsViaDexScreener(dsMintsToEnrich, byMint, venuesByMint, {
       fetchImpl: options.fetchImpl,
       timeoutMs,
+      maxMints: options.deep ? 90 : 60,
     });
     activeVenuesSet.add("dexscreener");
   }
