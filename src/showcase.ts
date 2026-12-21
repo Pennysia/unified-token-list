@@ -129,6 +129,192 @@ const HOLDERS_ICON_SVG = `<svg class="tc-ico" width="14" height="13" viewBox="0 
 const SORT_TRIANGLES_SVG = `<svg class="sort-triangles" width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><path class="sort-tri sort-tri-up" d="M4 1L7.2 4.6H0.8L4 1Z"/><path class="sort-tri sort-tri-down" d="M4 11L0.8 7.4H7.2L4 11Z"/></svg>`;
 const INFO_ICON_SVG = `<svg class="hero-info-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.35"/><path d="M8 7.2v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.85" fill="currentColor"/></svg>`;
 
+/**
+ * Generates a mathematically projected 3D upper-hemisphere wireframe + Pennysia
+ * dot-matrix SVG globe that wraps cleanly behind the centered hero stats.
+ * Computed once at module load; pure SVG attributes + CSS keyframes (100% CSP safe).
+ */
+function buildHeroHalfGlobeSvg(): string {
+  const cx = 600;
+  const cy = 415;
+  const R = 395;
+  const tilt = (16 * Math.PI) / 180;
+  const cosT = Math.cos(tilt);
+  const sinT = Math.sin(tilt);
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+
+  const project = (latDeg: number, lonDeg: number) => {
+    const lat = (latDeg * Math.PI) / 180;
+    const lon = (lonDeg * Math.PI) / 180;
+    const x0 = Math.cos(lat) * Math.sin(lon);
+    const y0 = Math.sin(lat);
+    const z0 = Math.cos(lat) * Math.cos(lon);
+    // Tilt forward around X axis so the north pole leans toward the viewer
+    const y1 = y0 * cosT - z0 * sinT;
+    const z1 = y0 * sinT + z0 * cosT;
+    return {
+      x: cx + R * x0,
+      y: cy - R * y1,
+      z: z1,
+    };
+  };
+
+  // 1. Latitude rings (front visible hemisphere, cropped to upper viewBox)
+  const latPaths: string[] = [];
+  for (const latDeg of [10, 22, 34, 46, 58, 70]) {
+    let seg = "";
+    let penDown = false;
+    for (let lon = -90; lon <= 90; lon += 4) {
+      const p = project(latDeg, lon);
+      if (p.z > 0.02 && p.y <= 326) {
+        seg += `${penDown ? "L" : "M"}${r1(p.x)} ${r1(p.y)}`;
+        penDown = true;
+      } else {
+        penDown = false;
+      }
+    }
+    if (seg) latPaths.push(`<path class="globe-lat" d="${seg}" />`);
+  }
+
+  // 2. Longitude meridians (curved 3D arcs sweeping across the dome)
+  const lonPaths: string[] = [];
+  for (const lonDeg of [-76, -57, -38, -19, 0, 19, 38, 57, 76]) {
+    let seg = "";
+    let penDown = false;
+    for (let lat = 6; lat <= 88; lat += 3) {
+      const p = project(lat, lonDeg);
+      if (p.z > 0.02 && p.y <= 326) {
+        seg += `${penDown ? "L" : "M"}${r1(p.x)} ${r1(p.y)}`;
+        penDown = true;
+      } else {
+        penDown = false;
+      }
+    }
+    if (seg) {
+      const cls = lonDeg === 0 ? "globe-meridian globe-meridian-core" : "globe-meridian";
+      lonPaths.push(`<path class="${cls}" d="${seg}" />`);
+    }
+  }
+
+  // 3. Depth-tiered Pennysia dot-matrix sphere lattice (front hemisphere)
+  let dotsNear = "";
+  let dotsMid = "";
+  let dotsFar = "";
+  const dotBands = [
+    { lat: 14, step: 7.5 },
+    { lat: 21, step: 8 },
+    { lat: 28, step: 8.5 },
+    { lat: 35, step: 9 },
+    { lat: 42, step: 10 },
+    { lat: 49, step: 11.5 },
+    { lat: 56, step: 13.5 },
+    { lat: 63, step: 16 },
+    { lat: 70, step: 20 },
+    { lat: 77, step: 28 },
+  ];
+  for (const band of dotBands) {
+    for (let lon = -86; lon <= 86; lon += band.step) {
+      const p = project(band.lat, lon);
+      if (p.z <= 0.08 || p.y > 316 || p.y < 18) continue;
+      const cmd = `M${r1(p.x)} ${r1(p.y)}h0`;
+      if (p.z > 0.72) dotsNear += cmd;
+      else if (p.z > 0.4) dotsMid += cmd;
+      else dotsFar += cmd;
+    }
+  }
+
+  // 4. Three great-circle orbital light trails matching the 3 hero card jewel tones
+  const buildOrbitArc = (
+    start: [number, number],
+    end: [number, number],
+    lift: number,
+  ): string => {
+    const a = project(start[0], start[1]);
+    const b = project(end[0], end[1]);
+    const mx = (a.x + b.x) / 2;
+    const my = Math.min(a.y, b.y) - lift;
+    return `M${r1(a.x)} ${r1(a.y)} Q${r1(mx)} ${r1(my)} ${r1(b.x)} ${r1(b.y)}`;
+  };
+  const orbitViolet = buildOrbitArc([24, -68], [52, 42], 74);
+  const orbitBlue = buildOrbitArc([46, -54], [22, 66], 62);
+  const orbitGreen = buildOrbitArc([18, -32], [40, 74], 54);
+
+  // 5. Network beacon nodes along the hemisphere
+  const beacons: Array<{ lat: number; lon: number; tone: string; delayCls: string }> = [
+    { lat: 54, lon: -42, tone: "violet", delayCls: "b-d1" },
+    { lat: 36, lon: -66, tone: "blue", delayCls: "b-d2" },
+    { lat: 64, lon: 14, tone: "violet", delayCls: "b-d3" },
+    { lat: 48, lon: 48, tone: "green", delayCls: "b-d1" },
+    { lat: 28, lon: 68, tone: "blue", delayCls: "b-d4" },
+    { lat: 68, lon: -18, tone: "green", delayCls: "b-d2" },
+    { lat: 24, lon: -56, tone: "violet", delayCls: "b-d4" },
+    { lat: 34, lon: 54, tone: "green", delayCls: "b-d3" },
+  ];
+  const beaconMarkup = beacons
+    .map((b) => {
+      const p = project(b.lat, b.lon);
+      const x = r1(p.x);
+      const y = r1(p.y);
+      return `<g class="globe-beacon tone-${b.tone} ${b.delayCls}"><circle class="globe-beacon-ring" cx="${x}" cy="${y}" r="5.5" /><circle class="globe-beacon-core" cx="${x}" cy="${y}" r="2.2" /></g>`;
+    })
+    .join("");
+
+  return `<svg class="hero-globe-svg" viewBox="0 0 1200 320" width="1200" height="320" preserveAspectRatio="xMidYMax slice" fill="none" aria-hidden="true">
+    <defs>
+      <radialGradient id="globe-aura-grad" cx="50%" cy="100%" r="65%" fx="50%" fy="92%">
+        <stop offset="0%" stop-color="var(--globe-glow-core)" stop-opacity="0.22" />
+        <stop offset="48%" stop-color="var(--globe-glow-mid)" stop-opacity="0.08" />
+        <stop offset="100%" stop-color="var(--globe-glow-mid)" stop-opacity="0" />
+      </radialGradient>
+      <linearGradient id="globe-rim-grad" x1="0%" y1="50%" x2="100%" y2="50%">
+        <stop offset="0%" stop-color="var(--globe-rim)" stop-opacity="0" />
+        <stop offset="18%" stop-color="var(--promo-violet)" stop-opacity="0.5" />
+        <stop offset="50%" stop-color="var(--globe-rim)" stop-opacity="0.72" />
+        <stop offset="82%" stop-color="var(--chart-up)" stop-opacity="0.5" />
+        <stop offset="100%" stop-color="var(--globe-rim)" stop-opacity="0" />
+      </linearGradient>
+      <linearGradient id="globe-vert-fade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96" />
+        <stop offset="68%" stop-color="#ffffff" stop-opacity="0.82" />
+        <stop offset="92%" stop-color="#ffffff" stop-opacity="0.22" />
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+      </linearGradient>
+      <radialGradient id="globe-center-veil" cx="50%" cy="62%" r="32%">
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.58" />
+        <stop offset="55%" stop-color="#000000" stop-opacity="0.2" />
+        <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+      </radialGradient>
+      <mask id="globe-fade-mask">
+        <rect x="0" y="0" width="1200" height="320" fill="url(#globe-vert-fade)" />
+        <rect x="0" y="0" width="1200" height="320" fill="url(#globe-center-veil)" />
+      </mask>
+    </defs>
+    <g mask="url(#globe-fade-mask)">
+      <circle cx="${cx}" cy="${cy}" r="${R + 28}" fill="url(#globe-aura-grad)" />
+      <circle class="globe-rim-outer" cx="${cx}" cy="${cy}" r="${R + 12}" />
+      <circle class="globe-rim" cx="${cx}" cy="${cy}" r="${R}" stroke="url(#globe-rim-grad)" />
+      <g class="globe-wire-group">
+        ${latPaths.join("")}
+        ${lonPaths.join("")}
+      </g>
+      <g class="globe-dots-drift">
+        <path class="globe-dots-far" d="${dotsFar}" />
+        <path class="globe-dots-mid" d="${dotsMid}" />
+        <path class="globe-dots-near" d="${dotsNear}" />
+      </g>
+      <path class="globe-orbit-track" d="${orbitViolet}" />
+      <path class="globe-orbit-track" d="${orbitBlue}" />
+      <path class="globe-orbit-track" d="${orbitGreen}" />
+      <path class="globe-orbit-pulse orbit-violet" d="${orbitViolet}" pathLength="100" />
+      <path class="globe-orbit-pulse orbit-blue" d="${orbitBlue}" pathLength="100" />
+      <path class="globe-orbit-pulse orbit-green" d="${orbitGreen}" pathLength="100" />
+      ${beaconMarkup}
+    </g>
+  </svg>`;
+}
+
+const HERO_HALF_GLOBE_SVG = buildHeroHalfGlobeSvg();
+
 function hasSparkline(token: RegistryToken): boolean {
   return Boolean(
     token.market.sparkline7d && token.market.sparkline7d.length >= 2,
@@ -480,10 +666,218 @@ ${renderHtmlTagOpen(input.theme)}
   <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
-    /* Registry Stats Hero Strip — centered 3-stat band with short vertical dividers */
-    .hero-stats {
+    /* Hero Stage — Animated 3D Half-Globe wrapping centered 3-stat band */
+    :root {
+      --globe-wire: rgba(17, 17, 17, 0.11);
+      --globe-wire-strong: rgba(17, 17, 17, 0.18);
+      --globe-dot: #1f2937;
+      --globe-rim: rgba(17, 17, 17, 0.24);
+      --globe-glow-core: #6366f1;
+      --globe-glow-mid: #3b82f6;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --globe-wire: rgba(255, 255, 255, 0.1);
+        --globe-wire-strong: rgba(255, 255, 255, 0.18);
+        --globe-dot: #d4d4d8;
+        --globe-rim: rgba(255, 255, 255, 0.34);
+        --globe-glow-core: #8b5cf6;
+        --globe-glow-mid: #2563eb;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --globe-wire: rgba(255, 255, 255, 0.1);
+      --globe-wire-strong: rgba(255, 255, 255, 0.18);
+      --globe-dot: #d4d4d8;
+      --globe-rim: rgba(255, 255, 255, 0.34);
+      --globe-glow-core: #8b5cf6;
+      --globe-glow-mid: #2563eb;
+    }
+
+    .hero-stage {
+      position: relative;
+      isolation: isolate;
       margin: 0 auto;
-      padding: 44px 0 40px;
+    }
+
+    .hero-globe-wrap {
+      position: absolute;
+      inset: 0 -28px -18px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .hero-globe-svg {
+      display: block;
+      width: min(1160px, 100%);
+      height: 100%;
+      min-height: 210px;
+    }
+
+    .globe-rim {
+      stroke-width: 1.35;
+      fill: none;
+    }
+
+    .globe-rim-outer {
+      stroke: var(--globe-wire);
+      stroke-width: 1;
+      stroke-dasharray: 2 7;
+      fill: none;
+      animation: globeRimDrift 24s linear infinite;
+    }
+
+    .globe-lat {
+      stroke: var(--globe-wire);
+      stroke-width: 1;
+      fill: none;
+      stroke-dasharray: 3 5;
+      animation: globeFlow 20s linear infinite;
+    }
+
+    .globe-meridian {
+      stroke: var(--globe-wire);
+      stroke-width: 1;
+      fill: none;
+    }
+
+    .globe-meridian-core {
+      stroke: var(--globe-wire-strong);
+      stroke-dasharray: 4 4;
+      animation: globeFlow 16s linear infinite reverse;
+    }
+
+    .globe-dots-drift {
+      transform-origin: 600px 415px;
+      animation: globeRock 18s ease-in-out infinite alternate;
+    }
+
+    .globe-dots-far {
+      stroke: var(--globe-dot);
+      stroke-width: 1.7;
+      stroke-opacity: 0.16;
+      stroke-linecap: round;
+    }
+
+    .globe-dots-mid {
+      stroke: var(--globe-dot);
+      stroke-width: 2.2;
+      stroke-opacity: 0.28;
+      stroke-linecap: round;
+    }
+
+    .globe-dots-near {
+      stroke: var(--globe-dot);
+      stroke-width: 2.7;
+      stroke-opacity: 0.42;
+      stroke-linecap: round;
+    }
+
+    .globe-orbit-track {
+      stroke: var(--globe-wire);
+      stroke-width: 1;
+      fill: none;
+      opacity: 0.55;
+    }
+
+    .globe-orbit-pulse {
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-dasharray: 14 86;
+      animation: globeOrbit 7.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    .orbit-violet {
+      stroke: var(--promo-violet);
+      animation-duration: 7.2s;
+    }
+
+    .orbit-blue {
+      stroke: var(--promo-blue);
+      animation-duration: 8.8s;
+      animation-delay: -2.4s;
+    }
+
+    .orbit-green {
+      stroke: var(--chart-up);
+      animation-duration: 9.6s;
+      animation-delay: -5.1s;
+    }
+
+    .globe-beacon-ring {
+      fill: none;
+      stroke-width: 1.1;
+      opacity: 0.35;
+      animation: globePulse 3.4s ease-in-out infinite;
+    }
+
+    .globe-beacon-core {
+      opacity: 0.82;
+    }
+
+    .globe-beacon.tone-violet .globe-beacon-core { fill: var(--promo-violet); }
+    .globe-beacon.tone-violet .globe-beacon-ring { stroke: var(--promo-violet); }
+    .globe-beacon.tone-blue .globe-beacon-core { fill: var(--promo-blue); }
+    .globe-beacon.tone-blue .globe-beacon-ring { stroke: var(--promo-blue); }
+    .globe-beacon.tone-green .globe-beacon-core { fill: var(--chart-up); }
+    .globe-beacon.tone-green .globe-beacon-ring { stroke: var(--chart-up); }
+
+    .b-d1 .globe-beacon-ring { animation-delay: 0s; }
+    .b-d2 .globe-beacon-ring { animation-delay: -0.9s; }
+    .b-d3 .globe-beacon-ring { animation-delay: -1.8s; }
+    .b-d4 .globe-beacon-ring { animation-delay: -2.6s; }
+
+    @keyframes globeFlow {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: -64; }
+    }
+
+    @keyframes globeRimDrift {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: -90; }
+    }
+
+    @keyframes globeRock {
+      0% { transform: rotate(-2.2deg); }
+      100% { transform: rotate(2.2deg); }
+    }
+
+    @keyframes globeOrbit {
+      0% { stroke-dashoffset: 100; opacity: 0; }
+      14% { opacity: 0.92; }
+      82% { opacity: 0.92; }
+      100% { stroke-dashoffset: -14; opacity: 0; }
+    }
+
+    @keyframes globePulse {
+      0%, 100% { opacity: 0.16; }
+      50% { opacity: 0.65; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .globe-rim-outer,
+      .globe-lat,
+      .globe-meridian-core,
+      .globe-dots-drift,
+      .globe-orbit-pulse,
+      .globe-beacon-ring {
+        animation: none;
+      }
+    }
+
+    /* Registry Stats Hero Strip — centered 3-stat band inside the half-globe center */
+    .hero-stats {
+      position: relative;
+      z-index: 1;
+      margin: 0 auto;
+      padding: 78px 0 60px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1346,7 +1740,9 @@ ${SHARED_THEME_CSS}
 
     @media (max-width: 680px) {
       .highlights { grid-template-columns: 1fr; margin: 0 0 34px; }
-      .hero-stats { padding: 28px 0 26px; }
+      .hero-globe-wrap { inset: 0 -14px -10px; }
+      .hero-globe-svg { min-height: 150px; }
+      .hero-stats { padding: 48px 0 36px; }
       .hero-stat { padding: 6px 16px; }
       .hero-stat-val { font-size: 26px; }
     }
@@ -1390,35 +1786,40 @@ ${SHARED_THEME_CSS}
   ${renderStickyHeaderHtml(tradeBaseUrl)}
 
   <div class="page-shell">
-    <section class="hero-stats" aria-label="Registry overview statistics">
-      <div class="hero-stat">
-        <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}+</div>
-        <div class="hero-stat-label">
-          <span>Verified Tokens</span>
-          <span class="hero-info" tabindex="0" aria-label="${escapeHtml(verifiedSub)}">
-            ${INFO_ICON_SVG}
-            <span class="hero-tooltip" role="tooltip">${escapeHtml(verifiedSub)}</span>
-          </span>
-        </div>
+    <section class="hero-stage" aria-label="Registry overview statistics">
+      <div class="hero-globe-wrap" aria-hidden="true">
+        ${HERO_HALF_GLOBE_SVG}
       </div>
-      <div class="hero-stat">
-        <div class="hero-stat-val tnum">${escapeHtml(liquidityValue)}</div>
-        <div class="hero-stat-label">
-          <span>Tracked Liquidity</span>
-          <span class="hero-info" tabindex="0" aria-label="${escapeHtml(liquiditySub)}">
-            ${INFO_ICON_SVG}
-            <span class="hero-tooltip" role="tooltip">${escapeHtml(liquiditySub)}</span>
-          </span>
+      <div class="hero-stats">
+        <div class="hero-stat">
+          <div class="hero-stat-val tnum">${escapeHtml(verifiedCount.toLocaleString("en-US"))}+</div>
+          <div class="hero-stat-label">
+            <span>Verified Tokens</span>
+            <span class="hero-info" tabindex="0" aria-label="${escapeHtml(verifiedSub)}">
+              ${INFO_ICON_SVG}
+              <span class="hero-tooltip" role="tooltip">${escapeHtml(verifiedSub)}</span>
+            </span>
+          </div>
         </div>
-      </div>
-      <div class="hero-stat">
-        <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}+</div>
-        <div class="hero-stat-label">
-          <span>Trusted Sources</span>
-          <span class="hero-info" tabindex="0" aria-label="${escapeHtml(sourceSummary)}">
-            ${INFO_ICON_SVG}
-            <span class="hero-tooltip" role="tooltip">${escapeHtml(sourceSummary)}</span>
-          </span>
+        <div class="hero-stat">
+          <div class="hero-stat-val tnum">${escapeHtml(liquidityValue)}</div>
+          <div class="hero-stat-label">
+            <span>Tracked Liquidity</span>
+            <span class="hero-info" tabindex="0" aria-label="${escapeHtml(liquiditySub)}">
+              ${INFO_ICON_SVG}
+              <span class="hero-tooltip" role="tooltip">${escapeHtml(liquiditySub)}</span>
+            </span>
+          </div>
+        </div>
+        <div class="hero-stat">
+          <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}+</div>
+          <div class="hero-stat-label">
+            <span>Trusted Sources</span>
+            <span class="hero-info" tabindex="0" aria-label="${escapeHtml(sourceSummary)}">
+              ${INFO_ICON_SVG}
+              <span class="hero-tooltip" role="tooltip">${escapeHtml(sourceSummary)}</span>
+            </span>
+          </div>
         </div>
       </div>
     </section>
