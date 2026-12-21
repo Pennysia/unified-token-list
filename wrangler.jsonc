@@ -24,6 +24,8 @@
   "triggers": {
     "crons": ["*/10 * * * *"]
   },
+  // Forks: run `npx wrangler d1 create <your-db-name>` and replace database_name
+  // and database_id below with your own Cloudflare D1 database before deploying.
   "d1_databases": [
     {
       "binding": "REGISTRY_DB",
@@ -33,7 +35,7 @@
     }
   ]
 
-  // Production custom domain for the public showcase & private API:
+  // Pennysia production custom domain (forks: replace with your own domain or leave commented for *.workers.dev):
   // "routes": [
   //   { "pattern": "tokens.pennysia.com", "custom_domain": true }
   // ],
@@ -49,5 +51,6 @@
   //   wrangler secret put ADMIN_TOKEN
   //   wrangler secret put TOKENS_XYZ_API_KEY
   //   wrangler secret put JUPITER_API_KEY
+  //   wrangler secret put SUNRISE_API_KEY
   //   wrangler secret put COINGECKO_API_KEY
 }

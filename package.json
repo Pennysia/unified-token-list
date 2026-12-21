@@ -3,7 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Pennysia Curated Token Registry — public Solana directory showcase and strictly private registry API.",
+  "description": "Open-source Solana unified token list and verification engine powering tokens.pennysia.com.",
+  "license": "MIT",
+  "homepage": "https://tokens.pennysia.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Pennysia/unified-token-list.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Pennysia/unified-token-list/issues"
+  },
   "engines": {
     "node": ">=22.0.0"
   },

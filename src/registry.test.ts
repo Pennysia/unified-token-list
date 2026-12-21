@@ -3556,6 +3556,7 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(showcaseHtml).toContain("sp-mkt-head");
     expect(showcaseHtml).toContain('id="sp-cards"');
     expect(showcaseHtml).toContain("sp-keys");
+    expect(showcaseHtml).toContain("max-width: 1400px;");
     expect(showcaseNoScript).not.toMatch(/\sstyle\s*=/i);
     expect(showcaseNoScript).not.toMatch(/\son[a-z]+\s*=/i);
 
@@ -3684,6 +3685,9 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(methHtml).toContain("sp-mkt-head");
     expect(methHtml).toContain('id="sp-cards"');
     expect(methHtml).toContain("sp-keys");
+    expect(methHtml).toContain('id="open-source"');
+    expect(methHtml).toContain("https://github.com/Pennysia/unified-token-list");
+    expect(methHtml).toContain("wrangler d1 create");
     expect(methHtml).toContain("data-filter-avatar");
     expect(methHtml).toContain("social-banner.jpg");
     expect(methHtml).toContain('name="twitter:card" content="summary_large_image"');

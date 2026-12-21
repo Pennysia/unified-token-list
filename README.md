@@ -1,145 +1,136 @@
-# Pennysia Token Directory & Registry (`tokens.pennysia.com`)
+# Pennysia Unified Token List (`tokens.pennysia.com`)
 
-Standalone Cloudflare Worker powering Pennysia's multi-source 1,400+ Solana mainnet token aggregator, `tokens.xyz`-parity public asset directory, and strictly private registry API (`Pennysia/tokens`).
+Open-source Cloudflare Worker and multi-source Solana token verification engine powering [tokens.pennysia.com](https://tokens.pennysia.com) and Pennysia's web application, shared with the Solana community under the MIT License.
 
-## Multi-Source Aggregation & Precedence
+- **Live directory:** [tokens.pennysia.com](https://tokens.pennysia.com)
+- **Verification specification:** [tokens.pennysia.com/methodology](https://tokens.pennysia.com/methodology)
+- **Source & PRs:** [github.com/Pennysia/unified-token-list](https://github.com/Pennysia/unified-token-list)
+- **Main website:** [pennysia.com](https://pennysia.com)
 
-The Worker aggregates up to four upstream & curated sources in parallel with a 3-minute in-memory cache and single-flight promise deduplication:
+## Why This Exists
 
-1. **KV Operator Overrides (`OVERRIDES_KV`)** — `blocked` mints are excluded from `tokens` and added to `blockedMints`; `verified` / `listed` overrides take highest metadata & status precedence.
-2. **Pennysia Curated Seed (`data/curated.json`)** — canonical Solana mainnet tokens with `"pennysia"` provenance, `verified` status, and curated categories.
-3. **Solana Foundation (`tokens.xyz` v2)** — enabled when `TOKENS_XYZ_API_KEY` is configured; fetches all 8 curated lists (`majors`, `currencies`, `lsts`, `rwas`, `etfs`, `metals`, `stocks`, `pre-ipo-t-tokens`) plus bounded `/v2/variants` market and operator advisory enrichment.
-4. **Jupiter Verified v2** — fetches `lite-api.jup.ag/tokens/v2/tag?query=verified` (or `api.jup.ag/tokens/v2/tag?query=verified` with `JUPITER_API_KEY`), enriching `decimals`, `program` (SPL vs Token-2022), mint/freeze authority safety, `organicScore`, `liquidityUsd`, and `holders`.
-5. **CoinGecko Solana Ecosystem** — fetches `coins/markets?category=solana-ecosystem` (2 pages / 500 coins) + `coins/list?include_platform=true`, enriching live spot price, 1h/24h/7d changes, market cap, FDV, rank, 24h volume, and supply metrics.
-   - **Compliance invariant:** CoinGecko data lives **only** in short-lived in-memory cache (<= 5 min fresh TTL, hard ceiling <= 15 min) and is **never** written to Cloudflare KV or disk.
+Solana mints thousands of tokens every day, and legitimate assets often launch on a single venue before major token lists index them. At the same time, most new mints are spoofed, inactive, or carry dangerous Token-2022 extensions.
 
-Every upstream source fails closed silently to an empty map on missing key, timeout (5s), HTTP 429, or upstream error — never synthesizing fake prices or quotes.
+Pennysia Unified Token List aggregates established registries and live Solana DEX venues into one curated, continuously audited directory while separating **who issued the asset** from **which data source observed it**.
 
-## Access Model
+## Key Features & Filtration Highlights
 
-1. **Public Asset Directory (`GET /`) & Dedicated Asset Detail (`GET /token/:mint`)**
-   - `GET /`: Dark/light obsidian directory with KPI strip (`Total Tokens`, `Verified`, `Curated Lists`, `Active Sources`), category tabs with live counts, instant search (symbol, name, mint), `All` / `Verified` filter, sorting (`Market Cap`, `24h Volume`, `24h Change`, `Rank`, `Symbol`), progressive pagination (50 rows per page + "Show more"), copyable mints, and `Trade →` links to `https://upb.pennysia.com/t/[symbol]`.
-   - `GET /token/:mint`: Dedicated asset detail page with identity header, Solscan & website links, Market & Supply grid (`—` for missing metrics — never synthesized `0`), Risk & Safety Signals (`Mint Authority`, `Freeze Authority`, `Operator Advisory`, `Organic Score`), 4-source Attestation Matrix, and curated categories/notes. Returns a clean `404` HTML page for unknown, invalid, or blocked mints.
-   - Both pages enforce a strict rotating-nonce CSP (`script-src 'nonce-...'`, `style-src 'nonce-...'`, `connect-src 'none'`), zero inline styles or event handlers, and zero leaked secrets or private routes.
+- **2,250+ verified Solana tokens across 14+ sources:** Pennysia curated seed (`data/curated.json`), `tokens.xyz`, Jupiter Verified v2, Sanctum LSTs, Raydium, Orca, Backpack Exchange (crypto + `.US` tokenized equities), Sunrise (Wormhole/LayerZero gateway assets), PumpSwap, Raydium LaunchLab, Meteora DLMM/DAMM v2, DexScreener, and GeckoTerminal pools.
+- **6-stage deterministic filtration pipeline:**
+  1. Blocklist & emergency kill-switch (`data/blocked.json`, Raydium blacklist, optional `OVERRIDES_KV`).
+  2. Unified multi-venue discovery (Solana mainnet only).
+  3. Direct Solana Mainnet RPC & Token-2022 extension audits (`getMultipleAccounts`, revoked authorities, rejecting critical extensions like `PermanentDelegate`, active `TransferHook`, mutable/non-zero `TransferFeeConfig`, `Pausable`, `NonTransferable`, `DefaultAccountState=Frozen`, and `MintCloseAuthority`).
+  4. RugCheck risk scoring, LP lock checks, sniper-correlation guards, and two-sided sellability verification for graduated launchpad tokens.
+  5. 3-source price consensus, anti-spoof ticker collision defense, and wash-pool filtering.
+  6. Continuous Cloudflare Cron (`*/10 * * * *`) + D1 sweeps with auto-revocation when liquidity collapses or safety checks degrade.
+- **Structured Asset Issuer vs. Data Source categorization:** filter by issuer (BlackRock, Circle, Ondo, Backed / xStocks, Backpack Securities, Superstate, Jito, Pump.fun, and more), data source, **Trading Hours** (`24/7` vs `Weekdays` for equities/commodities), and **Settlement** (`AMM` vs `Mint/Redeem`).
+- **Native SOL L1 handling:** correctly distinguishes native `SOL` as a gas token rather than an SPL token wrapper.
+- **UPB-style GlobalSearch modal:** interactive header search bar (`/` or `⌘K` / `Ctrl+K`) with a left category rail, 5-tab LED dot-sparkline feed carousel, `All` / `Watchlist` / `Recent` sortable market table, and full-screen mobile/tablet modal.
+- **Interactive 1D/7D LED dot-matrix sparklines & token detail pages (`/token/:mint`):** flat borderless specs, canonical mint + program ID copy controls, stacked pair logos for Solana DEX markets, and on-demand live telemetry fallbacks.
+- **Hard security invariants:**
+  - Zero CoinGecko data persisted to D1, KV, or disk (in-memory cache only).
+  - Fail-closed `null` for any missing or unobserved metric (never synthesized `0`).
+  - Strict rotating-nonce CSP (`script-src 'nonce-...'`, `style-src 'nonce-...'`, `connect-src 'none'`), zero inline `style=""` or `on*=` attributes.
 
-2. **Strictly Private API & Service Binding RPC (Zero Public JSON Token Endpoints)**
-   - All public JSON paths (`/list.json`, `/tokens.json`, `/api/v1/tokens/curated`, etc.) return opaque `404 Not Found`.
-   - `GET /private/v1/tokens` — requires `Authorization: Bearer <PENNYSIA_TOKENS_API_KEY>` (SHA-256 + constant-time compare). Returns opaque `404 Not Found` whenever unconfigured, missing, or invalid.
-   - Payload shape (`PennysiaPrivateRegistryPayload`):
-     `{ updatedAt, totalCount, verifiedCount, sourcesActive, lists, tokens, verifiedMints, blockedMints }`
-   - `GET /private/v1/overrides`, `POST /private/v1/overrides`, `DELETE /private/v1/overrides/:mint` — requires `Authorization: Bearer <ADMIN_TOKEN>` (opaque `404` on auth failure). Backed by optional `OVERRIDES_KV`.
-   - `GET /health` — minimal `{ ok, count, totalCount, sourcesActive }` probe (never exposes mints or secrets).
-   - **Cloudflare Service Binding RPC**: default export `PennysiaTokensWorker` extends `WorkerEntrypoint` and exposes `getPrivateRegistry()` for zero-hop Worker-to-Worker calls from `upb.pennysia.com`.
+## Access Model & Hosted Resources
 
-## Local Development
+- **Public SSR UI (`tokens.pennysia.com`):**
+  - `GET /` (verified Solana token directory & highlights)
+  - `GET /token/:mint` (asset detail page, security audit signals, Solana markets)
+  - `GET /methodology` (live verification specification and pipeline counts)
+  - `GET /health` (minimal health probe without exposing mints or secrets)
+  - `GET /robots.txt` and `GET /sitemap.xml`
+- **Strictly Private API (Pennysia's hosted instance):**
+  - `GET /private/v1/tokens` and `/private/v1/overrides*` require bearer authentication (`PENNYSIA_TOKENS_API_KEY` / `ADMIN_TOKEN`, SHA-256 + timing-safe compare) and return opaque `404 Not Found` whenever unconfigured, missing, or invalid.
+  - Cloudflare Service Binding RPC (`env.PENNYSIA_TOKENS.getPrivateRegistry()`) is reserved for Pennysia's own web application so external traffic never consumes Pennysia's Workers or D1 quota.
+  - **Want programmatic access?** Fork this repository and deploy your own instance on your Cloudflare account using the steps below.
 
-```bash
-corepack enable
-pnpm install --frozen-lockfile
-```
+## Fork & Self-Host on Cloudflare Workers
 
-Create a local Wrangler secrets file (gitignored — never commit `.dev.vars` or `.env*`):
+Anyone can fork this repository and run an independent instance on their own Cloudflare Workers + D1 account without consuming Pennysia's resources.
 
-```bash
-cat <<'EOF' > .dev.vars
-PENNYSIA_TOKENS_API_KEY=replace-with-local-dev-secret
-ADMIN_TOKEN=replace-with-local-admin-secret
-# Optional upstream enrichment keys:
-# TOKENS_XYZ_API_KEY=
-# JUPITER_API_KEY=
-# COINGECKO_API_KEY=
-# COINGECKO_PLAN=demo
-EOF
-```
+1. **Fork and install dependencies:**
+   ```bash
+   git clone https://github.com/<YOUR_USER>/unified-token-list.git
+   cd unified-token-list
+   corepack enable
+   pnpm install --frozen-lockfile
+   ```
 
-Run checks, operator CLIs, and local Worker server:
+2. **Create your own Cloudflare D1 database:**
+   ```bash
+   npx wrangler d1 create my-solana-tokens
+   ```
+   Copy the returned `database_id` into `wrangler.jsonc` under `d1_databases[0].database_id` (and update `name` / `database_name` as desired).
 
-```bash
-pnpm validate           # Strictly validate data/curated.json (unique 32-byte Base58 mints, lists, HTTPS logos)
-pnpm audit:registry     # Schema, coverage, and symbol-collision audit (add --rpc for live Solana mainnet RPC verification)
-pnpm curate add ...     # Safely add or update a curated mint in data/curated.json
-pnpm override list      # Manage live KV overrides via /private/v1/overrides (requires ADMIN_TOKEN)
-pnpm typecheck          # TypeScript strict check against @cloudflare/workers-types
-pnpm test               # Vitest suite (classifier, SWR cache, blocked precedence, fail-closed upstreams, CSP, SEO, private API)
-pnpm dev                # Start local Cloudflare Worker via wrangler dev
-```
+3. **Apply D1 migrations:**
+   ```bash
+   npx wrangler d1 migrations apply my-solana-tokens --remote
+   ```
+   (For local development, run `npx wrangler d1 migrations apply my-solana-tokens --local`.)
 
-## Deploying to Cloudflare Workers (`tokens.pennysia.com`)
-
-1. Configure custom domain and optional `OVERRIDES_KV` namespace in `wrangler.jsonc`:
+4. **Optional: create an `OVERRIDES_KV` namespace** for instant kill-switch overrides without redeploying:
    ```bash
    npx wrangler kv namespace create OVERRIDES_KV
    ```
-   Uncomment `routes` (`tokens.pennysia.com`) and `kv_namespaces` in `wrangler.jsonc`.
+   Then uncomment `kv_namespaces` in `wrangler.jsonc` with your namespace ID.
 
-2. Set production secrets via Wrangler (never put secrets in `wrangler.jsonc`):
+5. **Configure your own secrets** (never commit secrets or `.dev.vars`):
    ```bash
    npx wrangler secret put PENNYSIA_TOKENS_API_KEY
    npx wrangler secret put ADMIN_TOKEN
+   # Optional upstream enrichment keys:
    npx wrangler secret put TOKENS_XYZ_API_KEY
    npx wrangler secret put JUPITER_API_KEY
+   npx wrangler secret put SUNRISE_API_KEY
    npx wrangler secret put COINGECKO_API_KEY
    ```
 
-3. Validate, test, and deploy:
+6. **Validate and deploy:**
    ```bash
-   pnpm validate && pnpm typecheck && pnpm test && pnpm deploy
+   pnpm typecheck && pnpm validate && pnpm test && pnpm deploy
    ```
 
-## Connecting `universal-prime-broker`
+7. **Connect your own app** via authenticated HTTPS (`Authorization: Bearer <PENNYSIA_TOKENS_API_KEY>` on `GET /private/v1/tokens`) or a Cloudflare Service Binding (`getPrivateRegistry()`).
 
-### Option A: Private HTTPS API
+## Local Development
 
-Set in `universal-prime-broker`'s server environment (never commit secrets):
-
-```bash
-PENNYSIA_TOKENS_URL=https://tokens.pennysia.com
-PENNYSIA_TOKENS_API_KEY=<same secret configured via wrangler secret put>
-```
-
-Verify with `curl`:
+Create a gitignored `.dev.vars` file based on `.env.example`:
 
 ```bash
-# Unauthenticated requests return opaque 404 Not Found:
-curl -i https://tokens.pennysia.com/private/v1/tokens
-
-# Authenticated private fetch:
-curl -sS https://tokens.pennysia.com/private/v1/tokens \
-  -H "Authorization: Bearer ${PENNYSIA_TOKENS_API_KEY}" | jq '{updatedAt, totalCount, verifiedCount, sourcesActive, blocked: .blockedMints}'
+cp .env.example .dev.vars
+# Fill in local PENNYSIA_TOKENS_API_KEY and ADMIN_TOKEN (e.g. openssl rand -hex 32)
 ```
 
-### Option B: Cloudflare Service Binding RPC (Zero Internet Hop)
-
-Add a service binding in the consuming Worker's `wrangler.jsonc`:
-
-```jsonc
-{
-  "services": [
-    { "binding": "PENNYSIA_TOKENS", "service": "pennysia-tokens" }
-  ]
-}
-```
-
-Then invoke directly inside the Worker:
-
-```ts
-const registry = await env.PENNYSIA_TOKENS.getPrivateRegistry();
-```
-
-## Live Operator Overrides (`OVERRIDES_KV`)
-
-Use the built-in CLI (`ADMIN_TOKEN` + `PENNYSIA_TOKENS_URL` in your environment):
+Available commands:
 
 ```bash
-# List active KV overrides
-PENNYSIA_TOKENS_URL=https://tokens.pennysia.com pnpm override list
-
-# Block a mint immediately (no redeploy required)
-PENNYSIA_TOKENS_URL=https://tokens.pennysia.com pnpm override block --mint <SOLANA_MINT> --notes "Compromised mint"
-
-# Upsert a live verified override
-PENNYSIA_TOKENS_URL=https://tokens.pennysia.com pnpm override upsert --mint <SOLANA_MINT> --status verified --lists defi
-
-# Remove an override (restores data/curated.json state)
-PENNYSIA_TOKENS_URL=https://tokens.pennysia.com pnpm override delete --mint <SOLANA_MINT>
+pnpm dev              # Start local Cloudflare Worker via wrangler dev
+pnpm typecheck        # TypeScript strict check
+pnpm validate         # Validate data/curated.json (unique Base58 Solana mints, lists, HTTPS logos)
+pnpm audit:registry   # Schema, coverage, and symbol-collision audit (add --rpc --logos for live checks)
+pnpm curate add ...   # Safely add or update a curated mint in data/curated.json
+pnpm override list    # Manage live KV overrides via /private/v1/overrides (requires ADMIN_TOKEN)
+pnpm test             # Run Vitest unit & integration suite
+pnpm deploy           # Deploy Worker to your Cloudflare account
 ```
+
+## Contributing via Pull Request
+
+Community contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for full details and invariants:
+
+- **Add a verified Solana token:** run `pnpm curate add ...`, verify on-chain with `pnpm audit:registry --rpc --logos`, run `pnpm typecheck && pnpm validate && pnpm test`, and open a PR using the `add-token.md` template.
+- **Report a malicious or insolvent mint:** submit evidence for `data/blocked.json` (or see [SECURITY.md](SECURITY.md) for urgent zero-day threats).
+- **Improve filtration gates, connectors, or UI:** open a PR against `main`. All CI checks run automatically.
+
+## Pennysia Production Deployment (`tokens.pennysia.com`)
+
+For Pennysia's own deployment:
+1. Ensure D1 migrations in `migrations/` are applied to `pennysia-tokens-registry`.
+2. Uncomment the `routes` entry (`tokens.pennysia.com` custom domain) in `wrangler.jsonc`.
+3. Confirm secrets (`PENNYSIA_TOKENS_API_KEY`, `ADMIN_TOKEN`, and optional enrichment keys) are configured via `wrangler secret put`.
+4. Run `pnpm typecheck && pnpm validate && pnpm audit:registry && pnpm test && pnpm deploy`.
+
+## License
+
+MIT License. See [LICENSE](LICENSE).

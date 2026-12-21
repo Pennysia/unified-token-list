@@ -108,6 +108,7 @@ const TOC_ITEMS = [
   { id: "launchpads", label: "Launchpad & Venue Rules" },
   { id: "cadence", label: "Refresh & Revocation" },
   { id: "developers", label: "For Users & Developers" },
+  { id: "open-source", label: "Open Source & Self-Hosting" },
 ] as const;
 
 export function renderMethodologyHtml(
@@ -1099,6 +1100,27 @@ ${renderHtmlTagOpen(options.initialTheme)}
       font-weight: 600;
     }
 
+    .doc-code {
+      padding: 14px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border-light);
+      background: var(--surface);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: var(--text-extra-high);
+      margin: 14px 0 0;
+    }
+
+    .doc-code code {
+      font-family: inherit;
+      background: transparent;
+      padding: 0;
+      border: 0;
+      font-size: inherit;
+    }
+
     @media (max-width: 960px) {
       .doc-shell {
         grid-template-columns: 1fr;
@@ -1793,10 +1815,48 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <li><strong>Key everything by <code>mint</code>.</strong> Symbols can legally collide across bridge wrappers; never deduplicate or route by ticker string alone.</li>
               <li><strong>Treat <code>null</code> as missing, never zero.</strong> Every market and risk metric fails closed to <code>null</code> when unobserved so downstream UIs and routers never make unsafe assumptions.</li>
               <li><strong>Filter by <code>status === "verified"</code> and <code>advisory === "none"</code>.</strong> Advisory-flagged assets remain inspectable by mint so apps can display caution banners while blocking default routing.</li>
-              <li><strong>Private programmatic access.</strong> Pennysia Prime Broker consumes this registry over authenticated private API (<code>/private/v1/tokens</code>) and zero-hop Cloudflare Service Binding RPC.</li>
+              <li><strong>Private programmatic access.</strong> The hosted private API (<code>/private/v1/tokens</code>) and Service Binding RPC on <code>tokens.pennysia.com</code> serve Pennysia's own web application exclusively. External teams should fork the repository and self-host their own instance below.</li>
             </ul>
           </div>
         </div>
+      </section>
+
+      <section class="doc-section" id="open-source">
+        <div class="doc-section-kicker">08 / Open Source &amp; Self-Hosting</div>
+        <h2 class="doc-h2">Built for Pennysia, open sourced for Solana</h2>
+        <p class="doc-p">
+          The full verification engine, curated seed (<code>data/curated.json</code>), exploit
+          blocklist (<code>data/blocked.json</code>), and public directory UI are MIT-licensed at
+          <a class="doc-link" href="https://github.com/Pennysia/unified-token-list" target="_blank" rel="noopener noreferrer">github.com/Pennysia/unified-token-list</a>
+          as a contribution to the Solana community.
+        </p>
+
+        <div class="doc-audience-grid">
+          <div class="doc-audience-card">
+            <h3 class="doc-audience-title">Contribute via Pull Request</h3>
+            <ul class="doc-bullet-list">
+              <li><strong>Add or update a Solana mint.</strong> Run <code>pnpm curate add ...</code> and <code>pnpm audit:registry --rpc</code> to verify exact on-chain decimals and token program before opening a PR.</li>
+              <li><strong>Flag malicious or insolvent mints.</strong> Submit exploit evidence for <code>data/blocked.json</code> so compromised assets are blocked before downstream rules run.</li>
+              <li><strong>Improve gates and connectors.</strong> Propose tighter Token-2022 checks, additional Solana venue connectors, or UI fixes at <a class="doc-link" href="https://github.com/Pennysia/unified-token-list" target="_blank" rel="noopener noreferrer">Pennysia/unified-token-list</a>.</li>
+            </ul>
+          </div>
+
+          <div class="doc-audience-card">
+            <h3 class="doc-audience-title">Fork and self-host your own instance</h3>
+            <ul class="doc-bullet-list">
+              <li><strong>Dedicated resources per team.</strong> Pennysia keeps <code>/private/v1/tokens</code> private to <code>pennysia.com</code> so external API traffic never drains Pennysia's Cloudflare Workers or D1 quota.</li>
+              <li><strong>Deploy on your own Cloudflare account.</strong> Fork the repo, run <code>npx wrangler d1 create</code>, replace <code>database_id</code> in <code>wrangler.jsonc</code>, apply migrations, set your own secrets, and deploy.</li>
+              <li><strong>Use your own keys.</strong> Configure your own <code>PENNYSIA_TOKENS_API_KEY</code>, <code>ADMIN_TOKEN</code>, and optional upstream keys via <code>wrangler secret put</code>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <pre class="doc-code"><code>pnpm install --frozen-lockfile
+npx wrangler d1 create my-solana-tokens
+# Replace database_id in wrangler.jsonc with the output ID
+npx wrangler d1 migrations apply my-solana-tokens --remote
+npx wrangler secret put PENNYSIA_TOKENS_API_KEY
+pnpm deploy</code></pre>
       </section>
     </main>
   </div>
