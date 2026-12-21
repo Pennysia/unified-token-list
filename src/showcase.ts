@@ -807,7 +807,9 @@ ${SHARED_THEME_CSS}
     .hero-globe-svg {
       position: relative;
       display: block;
-      width: min(1180px, 100%);
+      flex: 0 0 auto;
+      width: 1180px;
+      max-width: none;
       height: 345px;
       margin-top: 2px;
     }
@@ -1875,14 +1877,22 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 680px) {
-      .hero-stage { margin: 0 auto 34px; padding-top: 4px; }
+      .hero-stage { margin: 0 auto 32px; padding-top: 2px; }
       .highlights { grid-template-columns: 1fr; }
-      .hero-globe-wrap { inset: 0 -14px -16px; }
-      .hero-globe-svg { height: 220px; }
+      .hero-globe-wrap { inset: 0 -16px -16px; }
+      .hero-globe-svg {
+        width: 640px;
+        height: 188px;
+        margin-top: 0;
+      }
       .hero-stats {
         width: 100%;
-        padding: 76px 0 38px;
+        padding: 56px 0 32px;
         justify-content: center;
+      }
+      .hero-stats::before {
+        top: 58%;
+        height: 92px;
       }
       .hero-stat {
         flex: 0 1 auto;
@@ -1925,6 +1935,7 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 600px) {
+      .hero-globe-wrap { inset: 0 -14px -16px; }
       .col-rank { display: none; }
     }
 
