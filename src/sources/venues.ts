@@ -43,34 +43,42 @@ const GECKOTERMINAL_VENUE_FEEDS = [
   },
 ] as const;
 
-const GECKOTERMINAL_DEEP_EXTRA_FEEDS = [
-  {
-    venueId: "pumpswap",
-    inferredLaunchpad: "pump.fun",
-    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/pumpswap/pools?include=base_token&sort=h24_volume_usd_desc&page=2",
-  },
-  {
-    venueId: "raydium-launchlab",
-    inferredLaunchpad: "raydium-launchlab",
-    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/raydium-launchlab/pools?include=base_token&sort=h24_volume_usd_desc&page=2",
-  },
-  {
-    venueId: "meteora",
-    inferredLaunchpad: "met-dbc",
-    url: "https://api.geckoterminal.com/api/v2/networks/solana/dexes/meteora/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
-  },
-] as const;
-
-const RAYDIUM_TOP_POOLS_URL =
-  "https://api-v3.raydium.io/pools/info/list?poolType=all&poolSortField=volume24h&sortType=desc&pageSize=100&page=1";
-const RAYDIUM_TOP_POOLS_PAGE2_URL =
-  "https://api-v3.raydium.io/pools/info/list?poolType=all&poolSortField=volume24h&sortType=desc&pageSize=100&page=2";
+const RAYDIUM_TOP_POOLS_BASE_URL =
+  "https://api-v3.raydium.io/pools/info/list?poolType=all&poolSortField=volume24h&sortType=desc&pageSize=100";
+const METEORA_DLMM_POOLS_BASE_URL =
+  "https://dlmm.datapi.meteora.ag/pools?page_size=50";
+const ORCA_V2_POOLS_BASE_URL =
+  "https://api.orca.so/v2/solana/pools?sortBy=volume&sortDirection=desc&size=50";
+const PUMPFUN_LIVE_BASE_URL =
+  "https://frontend-api-v3.pump.fun/coins/currently-live?limit=50&includeNsfw=false";
 const DEXSCREENER_BOOSTS_URL =
   "https://api.dexscreener.com/token-boosts/top/v1";
 const DEXSCREENER_PROFILES_URL =
   "https://api.dexscreener.com/token-profiles/latest/v1";
 const DEXSCREENER_TOKENS_BASE_URL =
   "https://api.dexscreener.com/tokens/v1/solana";
+
+export interface CrawlCursorState {
+  raydiumPage: number;
+  meteoraDlmmPage: number;
+  orcaPage: number;
+  orcaCursor: string | null;
+  pumpswapPage: number;
+  launchlabPage: number;
+  meteoraDammPage: number;
+  pumpLiveOffset: number;
+}
+
+export const DEFAULT_CRAWL_CURSORS: CrawlCursorState = {
+  raydiumPage: 2,
+  meteoraDlmmPage: 1,
+  orcaPage: 1,
+  orcaCursor: null,
+  pumpswapPage: 2,
+  launchlabPage: 2,
+  meteoraDammPage: 2,
+  pumpLiveOffset: 0,
+};
 
 const QUOTE_MINTS = new Set<string>([
   SOL_NATIVE_MINT,
@@ -113,6 +121,7 @@ export interface MultiVenueDiscoveryResult {
   byMint: Map<string, VenueDiscoveryRecord>;
   venuesByMint: Map<string, Set<string>>;
   activeVenues: string[];
+  nextCursors?: CrawlCursorState;
 }
 
 let cachedDiscovery: {
@@ -373,6 +382,187 @@ function parseRaydiumPoolsPayload(
   return parsed;
 }
 
+function parseMeteoraDlmmPoolsPayload(
+  payload: unknown,
+  byMint: Map<string, VenueDiscoveryRecord>,
+  venuesByMint: Map<string, Set<string>>,
+): number {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) return 0;
+  let parsed = 0;
+  for (const pool of payload.data) {
+    if (!isRecord(pool) || pool.is_blacklisted === true) continue;
+    const poolAddr = trimmedStringOrNull(pool.address, 64);
+    const tvl = nonNegativeNumberOrNull(pool.tvl);
+    const volObj = isRecord(pool.volume) ? pool.volume : null;
+    const vol24 = nonNegativeNumberOrNull(volObj?.["24h"]);
+    const createdMs = parseTimestampMs(pool.created_at);
+    const rawLp = trimmedStringOrNull(pool.launchpad, 48)?.toLowerCase() ?? null;
+
+    for (const rawTok of [pool.token_x, pool.token_y]) {
+      if (!isRecord(rawTok)) continue;
+      const addr = typeof rawTok.address === "string" ? rawTok.address.trim() : "";
+      if (!isValidSolanaMint(addr) || QUOTE_MINTS.has(addr)) continue;
+
+      const rec = ensureVenueRecord(byMint, venuesByMint, addr);
+      addVenueTag(rec, venuesByMint, "meteora");
+      if (!rec.launchpad && rawLp) rec.launchpad = rawLp;
+      rec.symbol ??= trimmedStringOrNull(rawTok.symbol, 32);
+      rec.name ??= trimmedStringOrNull(rawTok.name, 96);
+      const dec = rawTok.decimals;
+      if (
+        rec.decimals === null &&
+        typeof dec === "number" &&
+        Number.isInteger(dec) &&
+        dec >= 0 &&
+        dec <= 18
+      ) {
+        rec.decimals = dec;
+      }
+      const price = positiveNumberOrNull(rawTok.price);
+      if (tvl !== null && (rec.liquidityUsd === null || tvl > rec.liquidityUsd)) {
+        rec.liquidityUsd = tvl;
+        if (poolAddr) rec.graduatedPool = poolAddr;
+        if (price !== null) rec.priceUsd = price;
+      } else if (!rec.graduatedPool && poolAddr) {
+        rec.graduatedPool = poolAddr;
+      }
+      if (vol24 !== null && (rec.volume24hUsd === null || vol24 > rec.volume24hUsd)) {
+        rec.volume24hUsd = vol24;
+      }
+      rec.marketCapUsd ??= positiveNumberOrNull(rawTok.market_cap);
+      if (
+        createdMs !== null &&
+        (rec.pairCreatedAtMs === null || createdMs < rec.pairCreatedAtMs)
+      ) {
+        rec.pairCreatedAtMs = createdMs;
+      }
+      parsed += 1;
+    }
+  }
+  return parsed;
+}
+
+function parseOrcaV2PoolsPayload(
+  payload: unknown,
+  byMint: Map<string, VenueDiscoveryRecord>,
+  venuesByMint: Map<string, Set<string>>,
+): { parsed: number; nextCursor: string | null } {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    return { parsed: 0, nextCursor: null };
+  }
+  const meta = isRecord(payload.meta) ? payload.meta : null;
+  const cursorObj = meta && isRecord(meta.cursor) ? meta.cursor : null;
+  const nextCursor =
+    typeof cursorObj?.next === "string" && cursorObj.next.trim().length > 0
+      ? cursorObj.next.trim()
+      : null;
+
+  let parsed = 0;
+  for (const pool of payload.data) {
+    if (!isRecord(pool) || pool.hasWarning === true) continue;
+    const poolAddr = trimmedStringOrNull(pool.address, 64);
+    const tvl = nonNegativeNumberOrNull(
+      typeof pool.tvlUsdc === "string" ? Number(pool.tvlUsdc) : pool.tvlUsdc,
+    );
+    const stats = isRecord(pool.stats) ? pool.stats : null;
+    const s24 = stats && isRecord(stats["24h"]) ? stats["24h"] : null;
+    const vol24 = nonNegativeNumberOrNull(
+      typeof s24?.volume === "string" ? Number(s24.volume) : s24?.volume,
+    );
+
+    for (const rawTok of [pool.tokenA, pool.tokenB]) {
+      if (!isRecord(rawTok)) continue;
+      const addr = typeof rawTok.address === "string" ? rawTok.address.trim() : "";
+      if (!isValidSolanaMint(addr) || QUOTE_MINTS.has(addr)) continue;
+
+      const rec = ensureVenueRecord(byMint, venuesByMint, addr);
+      addVenueTag(rec, venuesByMint, "orca");
+      rec.symbol ??= trimmedStringOrNull(rawTok.symbol, 32);
+      rec.name ??= trimmedStringOrNull(rawTok.name, 96);
+      const dec = rawTok.decimals;
+      if (
+        rec.decimals === null &&
+        typeof dec === "number" &&
+        Number.isInteger(dec) &&
+        dec >= 0 &&
+        dec <= 18
+      ) {
+        rec.decimals = dec;
+      }
+      const logo = typeof rawTok.imageUrl === "string" ? rawTok.imageUrl.trim() : "";
+      if (!rec.logoUrl && logo && isSafeHttpsUrl(logo)) {
+        rec.logoUrl = logo;
+      }
+      if (tvl !== null && (rec.liquidityUsd === null || tvl > rec.liquidityUsd)) {
+        rec.liquidityUsd = tvl;
+        if (poolAddr) rec.graduatedPool = poolAddr;
+      } else if (!rec.graduatedPool && poolAddr) {
+        rec.graduatedPool = poolAddr;
+      }
+      if (vol24 !== null && (rec.volume24hUsd === null || vol24 > rec.volume24hUsd)) {
+        rec.volume24hUsd = vol24;
+      }
+      parsed += 1;
+    }
+  }
+  return { parsed, nextCursor };
+}
+
+function parsePumpFunLivePayload(
+  payload: unknown,
+  byMint: Map<string, VenueDiscoveryRecord>,
+  venuesByMint: Map<string, Set<string>>,
+): number {
+  if (!Array.isArray(payload)) return 0;
+  let parsed = 0;
+  for (const item of payload) {
+    if (!isRecord(item)) continue;
+    if (item.complete !== true || item.is_banned === true || item.nsfw === true) {
+      continue;
+    }
+    const mint = typeof item.mint === "string" ? item.mint.trim() : "";
+    if (!isValidSolanaMint(mint) || QUOTE_MINTS.has(mint)) continue;
+    const poolAddr =
+      trimmedStringOrNull(item.pump_swap_pool, 64) ??
+      trimmedStringOrNull(item.pool_address, 64);
+    if (!poolAddr) continue;
+
+    const rec = ensureVenueRecord(byMint, venuesByMint, mint);
+    addVenueTag(rec, venuesByMint, "pumpswap");
+    rec.launchpad = "pump.fun";
+    rec.graduatedPool ??= poolAddr;
+    rec.symbol ??= trimmedStringOrNull(item.symbol, 32);
+    rec.name ??= trimmedStringOrNull(item.name, 96);
+    const img = typeof item.image_uri === "string" ? item.image_uri.trim() : "";
+    if (!rec.logoUrl && img && isSafeHttpsUrl(img)) rec.logoUrl = img;
+    const tw = typeof item.twitter === "string" ? item.twitter.trim() : "";
+    if (!rec.twitter && tw && isSafeHttpsUrl(tw)) rec.twitter = tw;
+
+    const liq = nonNegativeNumberOrNull(item.canonical_pool_liquidity_usd);
+    const vol24 = nonNegativeNumberOrNull(item.volume_24h_usd);
+    const price = positiveNumberOrNull(item.price_usd);
+    const mcap = positiveNumberOrNull(item.market_cap_usd ?? item.usd_market_cap);
+    const createdMs = parseTimestampMs(item.created_timestamp);
+    if (liq !== null && (rec.liquidityUsd === null || liq > rec.liquidityUsd)) {
+      rec.liquidityUsd = liq;
+      rec.graduatedPool = poolAddr;
+      if (price !== null) rec.priceUsd = price;
+    }
+    if (vol24 !== null && (rec.volume24hUsd === null || vol24 > rec.volume24hUsd)) {
+      rec.volume24hUsd = vol24;
+    }
+    rec.marketCapUsd ??= mcap;
+    if (
+      createdMs !== null &&
+      (rec.pairCreatedAtMs === null || createdMs < rec.pairCreatedAtMs)
+    ) {
+      rec.pairCreatedAtMs = createdMs;
+    }
+    parsed += 1;
+  }
+  return parsed;
+}
+
 function parseDexScreenerPairsPayload(
   payload: unknown,
   byMint: Map<string, VenueDiscoveryRecord>,
@@ -534,8 +724,9 @@ export async function fetchMultiVenueDiscovery(options: {
   nowMs?: number;
   timeoutMs?: number;
   bypassCache?: boolean;
-  /** Enables paginated page-2 discovery (PumpSwap, LaunchLab, Meteora DLMM, Raydium p2) for Cron sweeps. */
+  /** Enables paginated direct DEX crawlers (Raydium, Meteora DLMM, Orca v2, Pump.fun, GeckoTerminal cursors) for Cron sweeps. */
   deep?: boolean;
+  cursors?: Partial<CrawlCursorState>;
 } = {}): Promise<MultiVenueDiscoveryResult> {
   const now = options.nowMs ?? Date.now();
   const useCache =
@@ -550,49 +741,120 @@ export async function fetchMultiVenueDiscovery(options: {
     "user-agent": "PennysiaTokens/1.0 (+https://pennysia.com)",
   };
 
-  const gtFeeds = options.deep
-    ? [...GECKOTERMINAL_VENUE_FEEDS, ...GECKOTERMINAL_DEEP_EXTRA_FEEDS]
-    : [...GECKOTERMINAL_VENUE_FEEDS];
+  const cur: CrawlCursorState = {
+    raydiumPage: Math.max(2, options.cursors?.raydiumPage ?? DEFAULT_CRAWL_CURSORS.raydiumPage),
+    meteoraDlmmPage: Math.max(1, options.cursors?.meteoraDlmmPage ?? DEFAULT_CRAWL_CURSORS.meteoraDlmmPage),
+    orcaPage: Math.max(1, options.cursors?.orcaPage ?? DEFAULT_CRAWL_CURSORS.orcaPage),
+    orcaCursor: options.cursors?.orcaCursor ?? null,
+    pumpswapPage: Math.max(2, options.cursors?.pumpswapPage ?? DEFAULT_CRAWL_CURSORS.pumpswapPage),
+    launchlabPage: Math.max(2, options.cursors?.launchlabPage ?? DEFAULT_CRAWL_CURSORS.launchlabPage),
+    meteoraDammPage: Math.max(2, options.cursors?.meteoraDammPage ?? DEFAULT_CRAWL_CURSORS.meteoraDammPage),
+    pumpLiveOffset: Math.max(0, options.cursors?.pumpLiveOffset ?? DEFAULT_CRAWL_CURSORS.pumpLiveOffset),
+  };
+
+  const gtDeepFeeds = options.deep
+    ? [
+        {
+          venueId: "pumpswap",
+          inferredLaunchpad: "pump.fun",
+          url: `https://api.geckoterminal.com/api/v2/networks/solana/dexes/pumpswap/pools?include=base_token&sort=h24_volume_usd_desc&page=${cur.pumpswapPage}`,
+        },
+        {
+          venueId: "raydium-launchlab",
+          inferredLaunchpad: "raydium-launchlab",
+          url: `https://api.geckoterminal.com/api/v2/networks/solana/dexes/raydium-launchlab/pools?include=base_token&sort=h24_volume_usd_desc&page=${cur.launchlabPage}`,
+        },
+        {
+          venueId: "meteora",
+          inferredLaunchpad: "met-dbc",
+          url: `https://api.geckoterminal.com/api/v2/networks/solana/dexes/meteora-damm-v2/pools?include=base_token&sort=h24_volume_usd_desc&page=${cur.meteoraDammPage}`,
+        },
+      ]
+    : [];
+
+  const gtFeeds = [...GECKOTERMINAL_VENUE_FEEDS, ...gtDeepFeeds];
 
   const gtResults: Array<{
-    feed: (typeof gtFeeds)[number];
+    feed: { venueId: string; inferredLaunchpad: string | null; url: string };
     payload: unknown;
   }> = [];
 
-  const [_, raydiumPools, raydiumPoolsP2, dsBoosts, dsProfiles] =
-    await Promise.all([
-      // Bound GeckoTerminal concurrency to 2 to avoid public 429 burst throttling
-      runWithConcurrency(gtFeeds, 2, async (feed) => {
-        const payload = await fetchJsonWithTimeout(feed.url, {
+  const orcaUrl = cur.orcaCursor
+    ? `${ORCA_V2_POOLS_BASE_URL}&after=${encodeURIComponent(cur.orcaCursor)}`
+    : ORCA_V2_POOLS_BASE_URL;
+
+  const [
+    _,
+    raydiumPoolsP1,
+    raydiumPoolsCursor,
+    meteoraDlmmPools,
+    orcaV2Pools,
+    pumpLiveCoins,
+    dsBoosts,
+    dsProfiles,
+  ] = await Promise.all([
+    // Bound GeckoTerminal concurrency to 2 to avoid public 429 burst throttling
+    runWithConcurrency(gtFeeds, 2, async (feed) => {
+      const payload = await fetchJsonWithTimeout(feed.url, {
+        headers,
+        timeoutMs,
+        fetchImpl: options.fetchImpl,
+      });
+      gtResults.push({ feed, payload });
+    }),
+    fetchJsonWithTimeout(`${RAYDIUM_TOP_POOLS_BASE_URL}&page=1`, {
+      headers,
+      timeoutMs,
+      fetchImpl: options.fetchImpl,
+    }),
+    options.deep
+      ? fetchJsonWithTimeout(`${RAYDIUM_TOP_POOLS_BASE_URL}&page=${cur.raydiumPage}`, {
           headers,
           timeoutMs,
           fetchImpl: options.fetchImpl,
-        });
-        gtResults.push({ feed, payload });
-      }),
-      fetchJsonWithTimeout(RAYDIUM_TOP_POOLS_URL, {
-        headers,
-        timeoutMs,
-        fetchImpl: options.fetchImpl,
-      }),
-      options.deep
-        ? fetchJsonWithTimeout(RAYDIUM_TOP_POOLS_PAGE2_URL, {
+        })
+      : Promise.resolve(null),
+    options.deep
+      ? fetchJsonWithTimeout(
+          `${METEORA_DLMM_POOLS_BASE_URL}&page=${cur.meteoraDlmmPage}`,
+          {
             headers,
             timeoutMs,
             fetchImpl: options.fetchImpl,
-          })
-        : Promise.resolve(null),
-      fetchJsonWithTimeout(DEXSCREENER_BOOSTS_URL, {
-        headers,
-        timeoutMs,
-        fetchImpl: options.fetchImpl,
-      }),
-      fetchJsonWithTimeout(DEXSCREENER_PROFILES_URL, {
-        headers,
-        timeoutMs,
-        fetchImpl: options.fetchImpl,
-      }),
-    ]);
+          },
+        )
+      : Promise.resolve(null),
+    options.deep
+      ? fetchJsonWithTimeout(orcaUrl, {
+          headers,
+          timeoutMs,
+          fetchImpl: options.fetchImpl,
+        })
+      : Promise.resolve(null),
+    options.deep
+      ? fetchJsonWithTimeout(
+          `${PUMPFUN_LIVE_BASE_URL}&offset=${cur.pumpLiveOffset}`,
+          {
+            headers: {
+              ...headers,
+              origin: "https://pump.fun",
+            },
+            timeoutMs,
+            fetchImpl: options.fetchImpl,
+          },
+        )
+      : Promise.resolve(null),
+    fetchJsonWithTimeout(DEXSCREENER_BOOSTS_URL, {
+      headers,
+      timeoutMs,
+      fetchImpl: options.fetchImpl,
+    }),
+    fetchJsonWithTimeout(DEXSCREENER_PROFILES_URL, {
+      headers,
+      timeoutMs,
+      fetchImpl: options.fetchImpl,
+    }),
+  ]);
   void _;
 
   const byMint = new Map<string, VenueDiscoveryRecord>();
@@ -610,12 +872,28 @@ export async function fetchMultiVenueDiscovery(options: {
     if (count > 0) activeVenuesSet.add(feed.venueId);
   }
 
-  if (parseRaydiumPoolsPayload(raydiumPools, byMint, venuesByMint) > 0) {
+  if (parseRaydiumPoolsPayload(raydiumPoolsP1, byMint, venuesByMint) > 0) {
     activeVenuesSet.add("raydium");
   }
-  if (raydiumPoolsP2 && parseRaydiumPoolsPayload(raydiumPoolsP2, byMint, venuesByMint) > 0) {
-    activeVenuesSet.add("raydium");
-  }
+  const rayCursorCount = raydiumPoolsCursor
+    ? parseRaydiumPoolsPayload(raydiumPoolsCursor, byMint, venuesByMint)
+    : 0;
+  if (rayCursorCount > 0) activeVenuesSet.add("raydium");
+
+  const meteoraDlmmCount = meteoraDlmmPools
+    ? parseMeteoraDlmmPoolsPayload(meteoraDlmmPools, byMint, venuesByMint)
+    : 0;
+  if (meteoraDlmmCount > 0) activeVenuesSet.add("meteora");
+
+  const orcaParsed = orcaV2Pools
+    ? parseOrcaV2PoolsPayload(orcaV2Pools, byMint, venuesByMint)
+    : { parsed: 0, nextCursor: null };
+  if (orcaParsed.parsed > 0) activeVenuesSet.add("orca");
+
+  const pumpLiveCount = pumpLiveCoins
+    ? parsePumpFunLivePayload(pumpLiveCoins, byMint, venuesByMint)
+    : 0;
+  if (pumpLiveCount > 0) activeVenuesSet.add("pumpswap");
 
   // Collect DexScreener trending/profiled Solana mints + enrich all discovered mints via DexScreener
   const dsMintsToEnrich: string[] = [];
@@ -634,7 +912,7 @@ export async function fetchMultiVenueDiscovery(options: {
   };
   collectDsList(dsBoosts);
   collectDsList(dsProfiles);
-  // Also include PumpSwap / LaunchLab / Meteora discovered mints so we get cross-venue pairs & 24h buys/sells
+  // Also include PumpSwap / LaunchLab / Meteora / Raydium / Orca discovered mints so we get cross-venue pairs & 24h buys/sells
   for (const mint of byMint.keys()) {
     if (!dsSeen.has(mint)) {
       dsSeen.add(mint);
@@ -646,7 +924,7 @@ export async function fetchMultiVenueDiscovery(options: {
     await enrichMintsViaDexScreener(dsMintsToEnrich, byMint, venuesByMint, {
       fetchImpl: options.fetchImpl,
       timeoutMs,
-      maxMints: options.deep ? 90 : 60,
+      maxMints: options.deep ? 180 : 60,
     });
     activeVenuesSet.add("dexscreener");
   }
@@ -655,6 +933,19 @@ export async function fetchMultiVenueDiscovery(options: {
   for (const rec of byMint.values()) {
     rec.launchpad ??= inferLaunchpadFromMintAndVenues(rec.mint, rec.venues);
   }
+
+  // Advance rotating pagination cursors cleanly for D1 stateful crawling
+  const nextCursors: CrawlCursorState = {
+    raydiumPage: cur.raydiumPage >= 25 || rayCursorCount === 0 ? 2 : cur.raydiumPage + 1,
+    meteoraDlmmPage:
+      cur.meteoraDlmmPage >= 40 || meteoraDlmmCount === 0 ? 1 : cur.meteoraDlmmPage + 1,
+    orcaPage: cur.orcaPage >= 30 || !orcaParsed.nextCursor ? 1 : cur.orcaPage + 1,
+    orcaCursor: cur.orcaPage >= 30 ? null : orcaParsed.nextCursor,
+    pumpswapPage: cur.pumpswapPage >= 10 ? 2 : cur.pumpswapPage + 1,
+    launchlabPage: cur.launchlabPage >= 10 ? 2 : cur.launchlabPage + 1,
+    meteoraDammPage: cur.meteoraDammPage >= 10 ? 2 : cur.meteoraDammPage + 1,
+    pumpLiveOffset: cur.pumpLiveOffset >= 200 || pumpLiveCount === 0 ? 0 : cur.pumpLiveOffset + 50,
+  };
 
   // If GeckoTerminal transiently 429'd while we still have a recent (<15m) cached discovery,
   // carry forward cached venue tags for any missing venues so live reads never lose PumpSwap/LaunchLab/Meteora.
@@ -680,6 +971,7 @@ export async function fetchMultiVenueDiscovery(options: {
     byMint,
     venuesByMint,
     activeVenues: Array.from(activeVenuesSet),
+    nextCursors,
   };
 
   // Always warm cache from live discovery (including Cron `deep: true` sweeps)

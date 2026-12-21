@@ -35,6 +35,9 @@ const JUPITER_LAUNCHPAD_DISCOVERY_PATHS = [
   "toptraded/24h?limit=100",
   "toptrending/24h?limit=100",
   "toporganicscore/6h?limit=100",
+  "toptraded/6h?limit=100",
+  "toporganicscore/1h?limit=100",
+  "toptrending/6h?limit=100",
 ] as const;
 
 const GECKOTERMINAL_SOLANA_DISCOVERY_URLS = [
@@ -96,7 +99,36 @@ export const TRUSTED_SOLANA_LAUNCHPADS = [
     label: "Bags",
     migrationDex: "Meteora DBC",
   },
+  {
+    id: "daos.fun",
+    label: "daos.fun",
+    migrationDex: "Meteora / Raydium",
+  },
+  {
+    id: "stonkfun",
+    label: "StonkFun",
+    migrationDex: "Meteora / Raydium",
+  },
+  {
+    id: "dex-native",
+    label: "Solana DEX Native",
+    migrationDex: "Raydium / Orca / Meteora",
+  },
 ] as const;
+
+const LAUNCHPAD_ALIAS_MAP: Record<string, string> = {
+  "bags.fun": "bags",
+  "moonit": "moonshot",
+  "bonk.fun": "letsbonk.fun",
+  "letsbonk": "letsbonk.fun",
+  "pump": "pump.fun",
+  "pumpswap": "pump.fun",
+};
+
+function normalizeLaunchpadId(raw: string): string {
+  const clean = raw.trim().toLowerCase();
+  return LAUNCHPAD_ALIAS_MAP[clean] ?? clean;
+}
 
 const TRUSTED_LAUNCHPAD_SET = new Set<string>(
   TRUSTED_SOLANA_LAUNCHPADS.map((lp) => lp.id),
@@ -104,37 +136,36 @@ const TRUSTED_LAUNCHPAD_SET = new Set<string>(
 
 export const LAUNCHPAD_SAFETY_THRESHOLDS = {
   minAgeHours: 24,
-  minLiquidityUsd: 25_000,
-  minHolders: 1_000,
-  minOrganicScore: 70,
-  minOrganicVolume24hUsd: 25_000,
+  minLiquidityUsd: 10_000,
+  minHolders: 300,
+  minOrganicScore: 55,
+  minOrganicVolume24hUsd: 5_000,
   /**
-   * Dual-corroboration bar when RugCheck independently confirms ultra-clean safety
-   * (risk <= 25/100, LP locked >= 80%, zero danger flags) + deep liquidity & balanced DEX flow
-   * (fixes legitimate PumpSwap/LaunchLab tokens like CBUCKS where Jupiter organicScore is 55-69).
+   * Dual-corroboration bar when RugCheck independently confirms clean safety
+   * (risk <= 25/100, LP locked >= 70%, zero danger flags) + solid liquidity & balanced DEX flow.
    */
-  rugcheckCorroboratedMinOrganicScore: 55,
-  rugcheckCorroboratedMinOrganicVolUsd: 10_000,
+  rugcheckCorroboratedMinOrganicScore: 40,
+  rugcheckCorroboratedMinOrganicVolUsd: 2_500,
   rugcheckCorroboratedMaxRiskScore: 25,
-  rugcheckCorroboratedMinLiquidityUsd: 50_000,
-  rugcheckCorroboratedMinVolume24hUsd: 40_000,
-  rugcheckCorroboratedMinTraders24h: 100,
+  rugcheckCorroboratedMinLiquidityUsd: 20_000,
+  rugcheckCorroboratedMinVolume24hUsd: 15_000,
+  rugcheckCorroboratedMinTraders24h: 40,
   minSells24h: 10,
-  minTraders24h: 50,
-  maxTopHoldersPct: 40,
+  minTraders24h: 25,
+  maxTopHoldersPct: 45,
   maxDevBalancePct: 5,
   serialDeployerMinMints: 20,
   serialDeployerMinMigrationRatio: 0.05,
   /**
-   * Stricter thresholds for single-venue tokens (e.g. PumpSwap-only or LaunchLab-only)
-   * not yet scored by Jupiter Organic Score — independently verified via Solana RPC + RugCheck.
+   * Single-venue independent thresholds (PumpSwap / LaunchLab / Meteora) not yet scored
+   * by Jupiter Organic Score — independently verified via Solana RPC + RugCheck + DEX flow.
    */
-  singleVenueMinLiquidityUsd: 50_000,
-  singleVenueMinVolume24hUsd: 50_000,
-  singleVenueMinSells24h: 25,
-  singleVenueMinBuys24h: 25,
+  singleVenueMinLiquidityUsd: 15_000,
+  singleVenueMinVolume24hUsd: 10_000,
+  singleVenueMinSells24h: 15,
+  singleVenueMinBuys24h: 15,
   singleVenueMaxVolToLiqRatio: 50,
-  singleVenueMinLpLockedPct: 80,
+  singleVenueMinLpLockedPct: 70,
 } as const;
 
 export interface RawLaunchpadCandidate {
@@ -259,7 +290,7 @@ export function evaluateLaunchpadCandidate(
   const reasons: string[] = [];
 
   // 1. Audited launchpad allowlist
-  const lpKey = candidate.launchpad.trim().toLowerCase();
+  const lpKey = normalizeLaunchpadId(candidate.launchpad);
   if (!TRUSTED_LAUNCHPAD_SET.has(lpKey)) {
     reasons.push("untrusted_launchpad_program");
   }
@@ -507,10 +538,29 @@ function parseRawLaunchpadCandidate(
 ): RawLaunchpadCandidate | null {
   if (!isRecord(item)) return null;
   const launchpadRaw = trimmedStringOrNull(item.launchpad, 64);
-  if (!launchpadRaw) return null;
+  const firstPool = isRecord(item.firstPool) ? item.firstPool : null;
+  const firstPoolId =
+    typeof firstPool?.id === "string" && firstPool.id.trim().length > 0
+      ? firstPool.id.trim()
+      : null;
+  const rawGradPool =
+    typeof item.graduatedPool === "string" && item.graduatedPool.trim().length > 0
+      ? item.graduatedPool.trim()
+      : null;
 
   const mint = typeof item.id === "string" ? item.id.trim() : "";
   if (!isValidSolanaMint(mint)) return null;
+
+  // Accept either explicit launchpad mints OR active DEX-native pools (Raydium/Orca/Meteora)
+  // that have an indexed pool and meaningful liquidity, running both through the exact same
+  // 12-point RPC + RugCheck + Round-Trip Sellability anti-rug gates.
+  const liqPre = nonNegativeNumberOrNull(item.liquidity) ?? 0;
+  const effectiveLaunchpad = launchpadRaw
+    ? normalizeLaunchpadId(launchpadRaw)
+    : (rawGradPool || firstPoolId) && liqPre >= LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd
+      ? "dex-native"
+      : null;
+  if (!effectiveLaunchpad) return null;
 
   const symbol = trimmedStringOrNull(item.symbol, 32);
   const name = trimmedStringOrNull(item.name, 96);
@@ -524,11 +574,8 @@ function parseRawLaunchpadCandidate(
   const website = isSafeHttpsUrl(webRaw) ? webRaw : null;
 
   const graduatedPool =
-    typeof item.graduatedPool === "string" && item.graduatedPool.trim().length > 0
-      ? item.graduatedPool.trim()
-      : null;
+    rawGradPool ?? (effectiveLaunchpad === "dex-native" ? firstPoolId : null);
 
-  const firstPool = isRecord(item.firstPool) ? item.firstPool : null;
   const createdAtMs =
     parseIsoMs(item.createdAt) ?? parseIsoMs(firstPool?.createdAt);
 
@@ -590,7 +637,7 @@ function parseRawLaunchpadCandidate(
     website,
     twitter: normalizeSocialUrl(item.twitter, "twitter"),
     telegram: normalizeSocialUrl(item.telegram, "telegram"),
-    launchpad: launchpadRaw.toLowerCase(),
+    launchpad: effectiveLaunchpad,
     graduatedPool,
     createdAtMs,
     priceUsd,
@@ -632,8 +679,23 @@ function parseRawLaunchpadCandidate(
 function venueRecordToLaunchpadCandidate(
   rec: VenueDiscoveryRecord,
 ): RawLaunchpadCandidate | null {
-  if (!rec.launchpad || !TRUSTED_LAUNCHPAD_SET.has(rec.launchpad)) return null;
   if (!rec.symbol || !rec.name || !rec.graduatedPool) return null;
+  const rawLp = rec.launchpad ? normalizeLaunchpadId(rec.launchpad) : null;
+  const hasAuditedDex = rec.venues.some(
+    (v) =>
+      v === "raydium" ||
+      v === "orca" ||
+      v === "meteora" ||
+      v === "pumpswap" ||
+      v === "raydium-launchlab",
+  );
+  const effectiveLp =
+    rawLp && TRUSTED_LAUNCHPAD_SET.has(rawLp)
+      ? rawLp
+      : hasAuditedDex
+        ? "dex-native"
+        : null;
+  if (!effectiveLp) return null;
   return {
     mint: rec.mint,
     symbol: rec.symbol,
@@ -644,7 +706,7 @@ function venueRecordToLaunchpadCandidate(
     website: rec.website,
     twitter: rec.twitter,
     telegram: rec.telegram,
-    launchpad: rec.launchpad,
+    launchpad: effectiveLp,
     graduatedPool: rec.graduatedPool,
     createdAtMs: rec.pairCreatedAtMs,
     priceUsd: rec.priceUsd,
@@ -768,8 +830,14 @@ export async function fetchVerifiedLaunchpadSource(options: {
   };
 
   if (options.venueDiscovery) {
-    for (const rec of options.venueDiscovery.byMint.values()) {
-      if (rec.launchpad && rec.graduatedPool) {
+    const sortedVenueRecs = Array.from(options.venueDiscovery.byMint.values()).sort(
+      (a, b) =>
+        (b.liquidityUsd ?? 0) +
+        (b.volume24hUsd ?? 0) -
+        ((a.liquidityUsd ?? 0) + (a.volume24hUsd ?? 0)),
+    );
+    for (const rec of sortedVenueRecs) {
+      if (rec.graduatedPool) {
         queueExtra(rec.mint);
       }
     }
@@ -788,28 +856,31 @@ export async function fetchVerifiedLaunchpadSource(options: {
 
   if (extraMints.length > 0) {
     const searchBase = apiKey ? JUPITER_PRO_SEARCH_URL : JUPITER_LITE_SEARCH_URL;
-    const chunk = extraMints.slice(0, 80);
-    const enriched = await fetchJsonWithTimeout(
-      `${searchBase}?query=${encodeURIComponent(chunk.join(","))}`,
-      {
-        headers,
-        timeoutMs,
-        fetchImpl: options.fetchImpl,
-      },
-    );
-    if (Array.isArray(enriched)) {
-      for (const item of enriched) {
-        const c = parseRawLaunchpadCandidate(item);
-        if (c && !byMint.has(c.mint)) {
-          const venueRec = options.venueDiscovery?.byMint.get(c.mint);
-          if (venueRec) {
-            c.listedVenues = [...venueRec.venues];
-            c.logoUrl ??= venueRec.logoUrl;
-            c.website ??= venueRec.website;
-            c.twitter ??= venueRec.twitter;
-            c.telegram ??= venueRec.telegram;
+    const capped = extraMints.slice(0, 200);
+    for (let i = 0; i < capped.length; i += 100) {
+      const chunk = capped.slice(i, i + 100);
+      const enriched = await fetchJsonWithTimeout(
+        `${searchBase}?query=${encodeURIComponent(chunk.join(","))}`,
+        {
+          headers,
+          timeoutMs,
+          fetchImpl: options.fetchImpl,
+        },
+      );
+      if (Array.isArray(enriched)) {
+        for (const item of enriched) {
+          const c = parseRawLaunchpadCandidate(item);
+          if (c && !byMint.has(c.mint)) {
+            const venueRec = options.venueDiscovery?.byMint.get(c.mint);
+            if (venueRec) {
+              c.listedVenues = [...venueRec.venues];
+              c.logoUrl ??= venueRec.logoUrl;
+              c.website ??= venueRec.website;
+              c.twitter ??= venueRec.twitter;
+              c.telegram ??= venueRec.telegram;
+            }
+            byMint.set(c.mint, c);
           }
-          byMint.set(c.mint, c);
         }
       }
     }
@@ -903,7 +974,7 @@ export async function fetchVerifiedLaunchpadSource(options: {
           fetchRugCheckSummaries(auditMints, {
             fetchImpl: options.fetchImpl,
             nowMs: now,
-            maxMints: 32,
+            maxMints: 64,
           }),
         ])
       : [

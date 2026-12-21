@@ -282,9 +282,11 @@ export function classifyTokenOrigin(input: {
     }
   }
 
-  if (input.launchpad || input.mint.endsWith("pump") || input.mint.endsWith("bonk")) {
+  const realLaunchpad =
+    input.launchpad && input.launchpad !== "dex-native" ? input.launchpad : null;
+  if (realLaunchpad || input.mint.endsWith("pump") || input.mint.endsWith("bonk")) {
     const lpKey =
-      input.launchpad ??
+      realLaunchpad ??
       (input.mint.endsWith("pump") ? "pump.fun" : "letsbonk.fun");
     const lpLabel = LAUNCHPAD_ORIGIN_LABELS[lpKey] ?? `${lpKey} Launchpad`;
     return {

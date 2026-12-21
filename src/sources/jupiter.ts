@@ -24,6 +24,10 @@ export const JUPITER_LITE_LST_URL =
   "https://lite-api.jup.ag/tokens/v2/tag?query=lst";
 export const JUPITER_PRO_LST_URL =
   "https://api.jup.ag/tokens/v2/tag?query=lst";
+export const JUPITER_LITE_STOCKS_URL =
+  "https://lite-api.jup.ag/tokens/v2/stocks/24h?limit=100";
+export const JUPITER_PRO_STOCKS_URL =
+  "https://api.jup.ag/tokens/v2/stocks/24h?limit=100";
 export const JUPITER_LITE_SEARCH_URL =
   "https://lite-api.jup.ag/tokens/v2/search";
 export const JUPITER_PRO_SEARCH_URL =
@@ -97,6 +101,8 @@ export interface JupiterTokenRecord {
   mintAuthorityRevoked: boolean | null;
   freezeAuthorityRevoked: boolean | null;
   tags: string[];
+  /** True when loaded via `/search` or D1 enrichment cache (telemetry only, not Jupiter Verified admission). */
+  enrichmentOnly?: boolean;
 }
 
 export interface FetchJupiterOptions {
@@ -273,6 +279,12 @@ export async function fetchJupiterVerifiedSource(
         ? JUPITER_PRO_LST_URL
         : JUPITER_LITE_LST_URL
       : null;
+  const stocksEndpoint =
+    options.endpoint === undefined
+      ? apiKey
+        ? JUPITER_PRO_STOCKS_URL
+        : JUPITER_LITE_STOCKS_URL
+      : null;
 
   const now = options.nowMs ?? Date.now();
   const useCache = !options.bypassCache && options.fetchImpl === undefined;
@@ -293,7 +305,7 @@ export async function fetchJupiterVerifiedSource(
   }
   const timeoutMs = options.timeoutMs ?? JUPITER_VERIFIED_TIMEOUT_MS;
 
-  const [payload, lstPayload] = await Promise.all([
+  const [payload, lstPayload, stocksPayload] = await Promise.all([
     fetchJsonWithTimeout(endpoint, {
       headers,
       timeoutMs,
@@ -301,6 +313,13 @@ export async function fetchJupiterVerifiedSource(
     }),
     lstEndpoint
       ? fetchJsonWithTimeout(lstEndpoint, {
+          headers,
+          timeoutMs,
+          fetchImpl: options.fetchImpl,
+        })
+      : Promise.resolve(null),
+    stocksEndpoint
+      ? fetchJsonWithTimeout(stocksEndpoint, {
           headers,
           timeoutMs,
           fetchImpl: options.fetchImpl,
@@ -320,6 +339,16 @@ export async function fetchJupiterVerifiedSource(
       const rec = parseJupiterRecord(item, false);
       if (rec && !result.has(rec.mint)) {
         if (!rec.tags.includes("lst")) rec.tags.push("lst");
+        result.set(rec.mint, rec);
+      }
+    }
+  }
+
+  if (Array.isArray(stocksPayload)) {
+    for (const item of stocksPayload) {
+      const rec = parseJupiterRecord(item, false);
+      if (rec && !result.has(rec.mint)) {
+        if (!rec.tags.includes("stock")) rec.tags.push("stock");
         result.set(rec.mint, rec);
       }
     }
@@ -375,7 +404,12 @@ export async function fetchJupiterTokensByMints(
     if (!Array.isArray(payload)) continue;
     for (const item of payload) {
       const rec = parseJupiterRecord(item, true);
-      if (rec) result.set(rec.mint, rec);
+      if (rec) {
+        if (!rec.tags.includes("verified") && !rec.tags.includes("lst")) {
+          rec.enrichmentOnly = true;
+        }
+        result.set(rec.mint, rec);
+      }
     }
   }
 

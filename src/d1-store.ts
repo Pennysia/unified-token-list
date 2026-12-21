@@ -5,11 +5,20 @@ import {
   type LaunchpadTokenRecord,
   type RawLaunchpadCandidate,
 } from "./sources/launchpads.js";
-import { fetchJupiterVerifiedSource } from "./sources/jupiter.js";
+import {
+  fetchJupiterTokensByMints,
+  fetchJupiterVerifiedSource,
+  type JupiterTokenRecord,
+} from "./sources/jupiter.js";
+import { fetchOrcaWhitelistedSource } from "./sources/orca.js";
+import { fetchRaydiumMintListSource } from "./sources/raydium.js";
 import { fetchRugCheckSummaries } from "./sources/rugcheck.js";
+import { fetchSanctumLstSource } from "./sources/sanctum.js";
 import { checkRoundTripSellabilityBatch } from "./sources/sellability.js";
 import { inspectSolanaMintsOnChain } from "./sources/solana-rpc.js";
 import {
+  type CrawlCursorState,
+  DEFAULT_CRAWL_CURSORS,
   enrichMintsViaDexScreener,
   fetchMultiVenueDiscovery,
   type VenueDiscoveryRecord,
@@ -21,11 +30,14 @@ import {
   type WorkerEnv,
 } from "./types.js";
 
-/** Auto-verified D1 entries older than 24h without re-verification are excluded (fail closed). */
-export const D1_AUTO_VERIFIED_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Auto-verified D1 entries older than 72h without re-verification are excluded (fail closed). */
+export const D1_AUTO_VERIFIED_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 /** Re-verify oldest auto-verified entries every 2 hours during Cron sweeps for auto-revocation. */
 const D1_REVERIFY_INTERVAL_MS = 2 * 60 * 60 * 1000;
-const D1_REVERIFY_BATCH_SIZE = 20;
+const D1_REVERIFY_BATCH_SIZE = 40;
+/** D1 Jupiter/DEX enrichment cache TTL for Orca/Raydium/Sanctum mints (zero CoinGecko data). */
+export const D1_REGISTRY_ENRICHMENT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const D1_ENRICHMENT_BATCH_SIZE = 500;
 
 interface DiscoveredTokenRow {
   mint: string;
@@ -114,7 +126,40 @@ export interface SweepRunResult {
   rugcheckRejected: number;
   sellabilityRejected?: number;
   universalAuditedCount?: number;
+  enrichedRegistryCount?: number;
   durationMs: number;
+}
+
+interface CrawlCursorRow {
+  source_id: string;
+  next_page: number;
+  next_cursor: string | null;
+}
+
+interface RegistryEnrichmentRow {
+  mint: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  program: string;
+  logo_url: string | null;
+  website: string | null;
+  twitter: string | null;
+  telegram: string | null;
+  price_usd: number | null;
+  market_cap_usd: number | null;
+  fdv_usd: number | null;
+  liquidity_usd: number | null;
+  volume_24h_usd: number | null;
+  change_24h_pct: number | null;
+  holders: number | null;
+  organic_score: number | null;
+  mint_authority_revoked: number | null;
+  freeze_authority_revoked: number | null;
+  launchpad: string | null;
+  graduated_pool: string | null;
+  tags: string;
+  updated_at: number;
 }
 
 function parseJsonStringArray(raw: unknown): string[] {
@@ -202,8 +247,229 @@ function rowToLaunchpadRecord(row: DiscoveredTokenRow): LaunchpadTokenRecord | n
   };
 }
 
+export async function loadCrawlCursorsFromD1(
+  db: D1Database | undefined,
+): Promise<CrawlCursorState> {
+  const cursors: CrawlCursorState = { ...DEFAULT_CRAWL_CURSORS };
+  if (!db) return cursors;
+  try {
+    const res = await db
+      .prepare("SELECT source_id, next_page, next_cursor FROM crawl_cursors")
+      .all<CrawlCursorRow>();
+    for (const row of res.results ?? []) {
+      const p = Number.isFinite(row.next_page) && row.next_page >= 1 ? Math.trunc(row.next_page) : 1;
+      switch (row.source_id) {
+        case "raydium-v3":
+          cursors.raydiumPage = Math.max(2, p);
+          break;
+        case "meteora-dlmm":
+          cursors.meteoraDlmmPage = p;
+          break;
+        case "orca-v2":
+          cursors.orcaPage = p;
+          cursors.orcaCursor = row.next_cursor ?? null;
+          break;
+        case "pumpswap-gt":
+          cursors.pumpswapPage = Math.max(2, p);
+          break;
+        case "launchlab-gt":
+          cursors.launchlabPage = Math.max(2, p);
+          break;
+        case "meteora-damm-gt":
+          cursors.meteoraDammPage = Math.max(2, p);
+          break;
+        case "pumpfun-live":
+          cursors.pumpLiveOffset = Math.max(0, Number.isFinite(row.next_page) ? Math.trunc(row.next_page) : 0);
+          break;
+      }
+    }
+  } catch {
+    // Non-fatal when migration 0003 is not yet applied
+  }
+  return cursors;
+}
+
+export async function saveCrawlCursorsInD1(
+  db: D1Database | undefined,
+  next: CrawlCursorState | undefined,
+  discoveredDelta: number,
+  nowMs: number,
+): Promise<void> {
+  if (!db || !next) return;
+  const entries: Array<[string, number, string | null]> = [
+    ["raydium-v3", next.raydiumPage, null],
+    ["meteora-dlmm", next.meteoraDlmmPage, null],
+    ["orca-v2", next.orcaPage, next.orcaCursor],
+    ["pumpswap-gt", next.pumpswapPage, null],
+    ["launchlab-gt", next.launchlabPage, null],
+    ["meteora-damm-gt", next.meteoraDammPage, null],
+    ["pumpfun-live", next.pumpLiveOffset, null],
+  ];
+  try {
+    await db.batch(
+      entries.map(([sourceId, nextPage, nextCursor]) =>
+        db
+          .prepare(
+            `INSERT INTO crawl_cursors (source_id, next_page, next_cursor, total_discovered, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(source_id) DO UPDATE SET
+               next_page = excluded.next_page,
+               next_cursor = excluded.next_cursor,
+               total_discovered = crawl_cursors.total_discovered + excluded.total_discovered,
+               updated_at = excluded.updated_at`,
+          )
+          .bind(sourceId, nextPage, nextCursor, Math.max(0, discoveredDelta), nowMs),
+      ),
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
 /**
- * Loads freshly auto-verified tokens (verified within the last 24h) from Cloudflare D1.
+ * Loads freshly cached Jupiter/DEX on-chain enrichment records for Orca/Raydium/Sanctum mints
+ * from D1 `registry_enrichment` (24h TTL, strictly zero CoinGecko data).
+ */
+export async function loadRegistryEnrichmentFromD1(
+  db: D1Database | undefined,
+  nowMs: number = Date.now(),
+): Promise<Map<string, JupiterTokenRecord>> {
+  const result = new Map<string, JupiterTokenRecord>();
+  if (!db) return result;
+  const minUpdatedAt = nowMs - D1_REGISTRY_ENRICHMENT_MAX_AGE_MS;
+  try {
+    const query = await db
+      .prepare(
+        `SELECT * FROM registry_enrichment
+         WHERE updated_at >= ?
+         LIMIT 5000`,
+      )
+      .bind(minUpdatedAt)
+      .all<RegistryEnrichmentRow>();
+    for (const row of query.results ?? []) {
+      if (!isValidSolanaMint(row.mint)) continue;
+      result.set(row.mint, {
+        mint: row.mint,
+        symbol: row.symbol,
+        name: row.name,
+        decimals: row.decimals,
+        program: row.program === "token-2022" ? "token-2022" : "spl-token",
+        logoUrl: row.logo_url && isSafeHttpsUrl(row.logo_url) ? row.logo_url : null,
+        website: row.website && isSafeHttpsUrl(row.website) ? row.website : null,
+        twitter: row.twitter && isSafeHttpsUrl(row.twitter) ? row.twitter : null,
+        telegram: row.telegram && isSafeHttpsUrl(row.telegram) ? row.telegram : null,
+        priceUsd: row.price_usd,
+        marketCapUsd: row.market_cap_usd,
+        fdvUsd: row.fdv_usd,
+        liquidityUsd: row.liquidity_usd,
+        circulatingSupply: null,
+        totalSupply: null,
+        holders: row.holders,
+        organicScore: row.organic_score,
+        change24hPct: row.change_24h_pct,
+        volume24hUsd: row.volume_24h_usd,
+        mintAuthorityRevoked: boolFromInt(row.mint_authority_revoked),
+        freezeAuthorityRevoked: boolFromInt(row.freeze_authority_revoked),
+        launchpad: row.launchpad,
+        graduatedPool: row.graduated_pool,
+        tags: parseJsonStringArray(row.tags),
+        enrichmentOnly: true,
+      });
+    }
+  } catch {
+    // Non-fatal if migration 0003 not yet applied
+  }
+  return result;
+}
+
+export async function upsertRegistryEnrichmentInD1(
+  db: D1Database | undefined,
+  records: ReadonlyMap<string, JupiterTokenRecord>,
+  nowMs: number = Date.now(),
+): Promise<number> {
+  if (!db || records.size === 0) return 0;
+  const statements: D1PreparedStatement[] = [];
+  for (const r of records.values()) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO registry_enrichment (
+             mint, symbol, name, decimals, program, logo_url, website, twitter, telegram,
+             price_usd, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd,
+             change_24h_pct, holders, organic_score, mint_authority_revoked,
+             freeze_authority_revoked, launchpad, graduated_pool, tags, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(mint) DO UPDATE SET
+             symbol = excluded.symbol,
+             name = excluded.name,
+             decimals = excluded.decimals,
+             program = excluded.program,
+             logo_url = COALESCE(excluded.logo_url, registry_enrichment.logo_url),
+             website = COALESCE(excluded.website, registry_enrichment.website),
+             twitter = COALESCE(excluded.twitter, registry_enrichment.twitter),
+             telegram = COALESCE(excluded.telegram, registry_enrichment.telegram),
+             price_usd = excluded.price_usd,
+             market_cap_usd = excluded.market_cap_usd,
+             fdv_usd = excluded.fdv_usd,
+             liquidity_usd = excluded.liquidity_usd,
+             volume_24h_usd = excluded.volume_24h_usd,
+             change_24h_pct = excluded.change_24h_pct,
+             holders = excluded.holders,
+             organic_score = excluded.organic_score,
+             mint_authority_revoked = excluded.mint_authority_revoked,
+             freeze_authority_revoked = excluded.freeze_authority_revoked,
+             launchpad = COALESCE(excluded.launchpad, registry_enrichment.launchpad),
+             graduated_pool = COALESCE(excluded.graduated_pool, registry_enrichment.graduated_pool),
+             tags = excluded.tags,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(
+          r.mint,
+          r.symbol,
+          r.name,
+          r.decimals,
+          r.program,
+          r.logoUrl,
+          r.website,
+          r.twitter ?? null,
+          r.telegram ?? null,
+          r.priceUsd,
+          r.marketCapUsd,
+          r.fdvUsd,
+          r.liquidityUsd,
+          r.volume24hUsd,
+          r.change24hPct,
+          r.holders,
+          r.organicScore,
+          intFromBool(r.mintAuthorityRevoked),
+          intFromBool(r.freezeAuthorityRevoked),
+          r.launchpad ?? null,
+          r.graduatedPool ?? null,
+          JSON.stringify(r.tags),
+          nowMs,
+        ),
+    );
+  }
+  let written = 0;
+  try {
+    // D1 batch limit safety: chunk writes in groups of 80 statements
+    for (let i = 0; i < statements.length; i += 80) {
+      await db.batch(statements.slice(i, i + 80));
+      written += Math.min(80, statements.length - i);
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 upsertRegistryEnrichmentInD1 failed",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+  return written;
+}
+
+/**
+ * Loads freshly auto-verified tokens (verified within the last 72h) from Cloudflare D1.
  * Fails closed to an empty map if `REGISTRY_DB` is not bound or schema is uninitialized.
  * Strictly zero CoinGecko data is ever persisted or read from D1.
  */
@@ -452,20 +718,32 @@ export async function runScheduledVerificationSweep(
   const nowMs = options.nowMs ?? startMs;
   const db = env.REGISTRY_DB;
 
-  const [existingAudits, jupVerified, venueDiscovery] = await Promise.all([
-    loadTokenAuditsFromD1(db, nowMs),
-    fetchJupiterVerifiedSource({
-      apiKey: env.JUPITER_API_KEY,
-      fetchImpl: options.fetchImpl,
-      nowMs,
-    }),
-    fetchMultiVenueDiscovery({
-      fetchImpl: options.fetchImpl,
-      nowMs,
-      bypassCache: true,
-      deep: true,
-    }),
-  ]);
+  const crawlCursors = await loadCrawlCursorsFromD1(db);
+
+  const [existingAudits, existingEnrichment, jupVerified, venueDiscovery] =
+    await Promise.all([
+      loadTokenAuditsFromD1(db, nowMs),
+      loadRegistryEnrichmentFromD1(db, nowMs),
+      fetchJupiterVerifiedSource({
+        apiKey: env.JUPITER_API_KEY,
+        fetchImpl: options.fetchImpl,
+        nowMs,
+      }),
+      fetchMultiVenueDiscovery({
+        fetchImpl: options.fetchImpl,
+        nowMs,
+        bypassCache: true,
+        deep: true,
+        cursors: crawlCursors,
+      }),
+    ]);
+
+  await saveCrawlCursorsInD1(
+    db,
+    venueDiscovery.nextCursors,
+    venueDiscovery.byMint.size,
+    nowMs,
+  );
 
   const launchpads = await fetchVerifiedLaunchpadSource({
     apiKey: env.JUPITER_API_KEY,
@@ -696,6 +974,53 @@ export async function runScheduledVerificationSweep(
     );
   }
 
+  // Batch-enrich unenriched Orca-whitelisted, Raydium Official, and Sanctum LST mints
+  // into D1 `registry_enrichment` (up to 500 mints/tick -> 100% coverage in 3 ticks, zero GET / latency).
+  let enrichedRegistryCount = 0;
+  try {
+    const [orcaMap, raydiumData, sanctumMap] = await Promise.all([
+      fetchOrcaWhitelistedSource({ fetchImpl: options.fetchImpl }),
+      fetchRaydiumMintListSource({ fetchImpl: options.fetchImpl }),
+      fetchSanctumLstSource({ fetchImpl: options.fetchImpl }),
+    ]);
+    const toEnrich: string[] = [];
+    const seenEnrich = new Set<string>();
+    const queue = (mint: string) => {
+      if (
+        !jupVerified.has(mint) &&
+        !existingEnrichment.has(mint) &&
+        !seenEnrich.has(mint) &&
+        toEnrich.length < D1_ENRICHMENT_BATCH_SIZE
+      ) {
+        seenEnrich.add(mint);
+        toEnrich.push(mint);
+      }
+    };
+    for (const m of sanctumMap.keys()) queue(m);
+    for (const m of raydiumData.mints.keys()) queue(m);
+    for (const m of orcaMap.keys()) queue(m);
+    if (toEnrich.length > 0) {
+      const freshRecords = await fetchJupiterTokensByMints(toEnrich, {
+        apiKey: env.JUPITER_API_KEY,
+        fetchImpl: options.fetchImpl,
+      });
+      if (freshRecords.size > 0) {
+        enrichedRegistryCount = await upsertRegistryEnrichmentInD1(
+          db,
+          freshRecords,
+          nowMs,
+        );
+      }
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 registry enrichment batch skipped",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+
   // Continuous auto-revocation sweep on oldest auto-verified entries not just refreshed
   let revokedCount = 0;
   try {
@@ -828,6 +1153,7 @@ export async function runScheduledVerificationSweep(
       rugcheckRejected: launchpads.rugcheckRejected ?? 0,
       sellabilityRejected,
       universalAuditedCount,
+      enrichedRegistryCount,
       durationMs,
     };
   } catch (err) {
@@ -846,6 +1172,7 @@ export async function runScheduledVerificationSweep(
       rugcheckRejected: launchpads.rugcheckRejected ?? 0,
       sellabilityRejected,
       universalAuditedCount,
+      enrichedRegistryCount,
       durationMs: Math.max(0, Date.now() - startMs),
     };
   }

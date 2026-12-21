@@ -2792,5 +2792,151 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     const rfqPriv = toPrivateApiSnapshot(rfqSnap).tokens.find((t) => t.mint === tslaOnMint);
     expect("origin" in (rfqPriv ?? {})).toBe(false);
     expect("roundtripSellable" in (rfqPriv?.risk ?? {})).toBe(false);
+
+    // 8. Paginated direct DEX crawlers (Meteora DLMM, Orca v2, Pump.fun live) + Launchpads tab + enrichmentOnly guard
+    const meteoraMint = "METE111111111111111111111111111111111111111";
+    const orcaMint = "orca222222222222222222222222222222222222222";
+    const pumpLiveMint = "PMP333333333333333333333333333333333333pump";
+    const directFetch: typeof fetch = async (input) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (u.includes("dlmm.datapi.meteora.ag/pools")) {
+        return Response.json({
+          data: [
+            {
+              address: "PoolMet111111111111111111111111111111111111",
+              is_blacklisted: false,
+              tvl: 85_000,
+              volume: { "24h": 140_000 },
+              created_at: nowMs - 72 * 3600_000,
+              launchpad: "met-dbc",
+              token_x: {
+                address: meteoraMint,
+                symbol: "METX",
+                name: "Meteora Graduated",
+                decimals: 6,
+                price: 0.12,
+                market_cap: 12_000_000,
+              },
+              token_y: { address: SOL_MINT, symbol: "SOL", name: "Solana", decimals: 9 },
+            },
+          ],
+        });
+      }
+      if (u.includes("api.orca.so/v2/solana/pools")) {
+        return Response.json({
+          data: [
+            {
+              address: "PoolOrc111111111111111111111111111111111111",
+              hasWarning: false,
+              tvlUsdc: "120000",
+              stats: { "24h": { volume: "95000" } },
+              tokenA: {
+                address: orcaMint,
+                symbol: "ORCX",
+                name: "Orca Active",
+                decimals: 6,
+                imageUrl: "https://cdn.example.com/orcx.png",
+              },
+              tokenB: { address: SOL_MINT, symbol: "SOL", name: "Solana", decimals: 9 },
+            },
+          ],
+          meta: { cursor: { next: "CURSOR_PAGE_2" } },
+        });
+      }
+      if (u.includes("frontend-api-v3.pump.fun/coins/currently-live")) {
+        return Response.json([
+          {
+            mint: pumpLiveMint,
+            symbol: "PLIVE",
+            name: "Pump Live Graduated",
+            complete: true,
+            is_banned: false,
+            nsfw: false,
+            pump_swap_pool: "PoolPmp111111111111111111111111111111111111",
+            image_uri: "https://cdn.example.com/plive.png",
+            canonical_pool_liquidity_usd: 42_000,
+            volume_24h_usd: 90_000,
+            price_usd: 0.005,
+            market_cap_usd: 5_000_000,
+            created_timestamp: nowMs - 48 * 3600_000,
+          },
+        ]);
+      }
+      return Response.json({ data: [] });
+    };
+
+    const deepDisc = await fetchMultiVenueDiscovery({
+      fetchImpl: directFetch,
+      nowMs,
+      bypassCache: true,
+      deep: true,
+      cursors: { meteoraDlmmPage: 1, orcaPage: 1, pumpLiveOffset: 0 },
+    });
+    expect(deepDisc.byMint.get(meteoraMint)?.launchpad).toBe("met-dbc");
+    expect(deepDisc.byMint.get(orcaMint)?.venues).toContain("orca");
+    expect(deepDisc.byMint.get(pumpLiveMint)?.launchpad).toBe("pump.fun");
+    expect(deepDisc.nextCursors?.meteoraDlmmPage).toBe(2);
+    expect(deepDisc.nextCursors?.orcaCursor).toBe("CURSOR_PAGE_2");
+    expect(deepDisc.nextCursors?.pumpLiveOffset).toBe(50);
+
+    // enrichmentOnly guard: Orca-only mint with Jupiter search telemetry must NOT claim "jupiter" verified source
+    const orcaOnlySnap = buildRegistrySnapshot({
+      orca: new Map([
+        [
+          orcaMint,
+          {
+            mint: orcaMint,
+            symbol: "ORCX",
+            name: "Orca Active",
+            decimals: 6,
+            program: "spl-token",
+            logoUrl: "https://cdn.example.com/orcx.png",
+            coingeckoId: null,
+            whitelisted: true,
+          },
+        ],
+      ]),
+      jupiter: new Map([
+        [
+          orcaMint,
+          {
+            mint: orcaMint,
+            symbol: "ORCX",
+            name: "Orca Active",
+            decimals: 6,
+            program: "spl-token",
+            logoUrl: "https://cdn.example.com/orcx.png",
+            website: null,
+            priceUsd: 1.25,
+            marketCapUsd: 2_000_000,
+            fdvUsd: 2_000_000,
+            liquidityUsd: 45_000,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 600,
+            organicScore: 70,
+            change24hPct: 2.0,
+            volume24hUsd: 22_000,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: [],
+            enrichmentOnly: true,
+          },
+        ],
+      ]),
+      nowMs,
+    });
+    const orcaTok = orcaOnlySnap.tokens.find((t) => t.mint === orcaMint);
+    expect(orcaTok?.status).toBe("verified");
+    expect(orcaTok?.sources).toContain("orca");
+    expect(orcaTok?.sources).not.toContain("jupiter");
+
+    // Launchpads tab rendered on GET /
+    const homeWithLpRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/"),
+      makeEnv(),
+      { fetchImpl: createMultiSourceFixtureFetch() },
+    );
+    expect(await homeWithLpRes.text()).toContain('data-tab="launchpads"');
   });
 });

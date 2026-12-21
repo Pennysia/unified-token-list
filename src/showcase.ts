@@ -61,6 +61,7 @@ const DIRECTORY_TABS: readonly DirectoryTabSpec[] = [
   { id: "defi", label: "DeFi" },
   { id: "perps", label: "Perps" },
   { id: "memes", label: "Memes" },
+  { id: "launchpads", label: "Launchpads" },
   { id: "ai-depin", label: "AI & DePIN" },
   { id: "trending", label: "Trending" },
 ];
@@ -81,6 +82,7 @@ interface CompactClientToken {
   hd: number | null; // holders
   sp: readonly number[] | null; // compact real 24h sparkline points (null if unavailable)
   dup?: 1; // 1 when another active token shares this uppercase symbol
+  lp?: 1; // 1 when token originated from a verified Solana launchpad
 }
 
 function toCompactClientToken(
@@ -89,6 +91,9 @@ function toCompactClientToken(
 ): CompactClientToken {
   const spark24 = sliceSparkline24h(token.market.sparkline7d);
   const isDup = dupSymbols?.has(token.symbol.trim().toUpperCase()) ?? false;
+  const isLaunchpad =
+    (token.launchpad !== null && token.launchpad !== "dex-native") ||
+    token.origin?.category === "launchpad-graduated";
   return {
     m: token.mint,
     s: token.symbol,
@@ -105,6 +110,7 @@ function toCompactClientToken(
     hd: token.market.holders,
     sp: spark24,
     ...(isDup ? { dup: 1 as const } : {}),
+    ...(isLaunchpad ? { lp: 1 as const } : {}),
   };
 }
 
@@ -2344,6 +2350,7 @@ ${rowsHtml}
         if (tab === "all") return true;
         if (tab === "crypto") return t.l.some((id) => CRYPTO_LISTS.has(id));
         if (tab === "currencies") return t.l.includes("stablecoins");
+        if (tab === "launchpads") return t.lp === 1;
         if (tab === "ai-depin") return t.l.includes("ai") || t.l.includes("depin");
         if (tab === "trending") return typeof t.v24 === "number" || typeof t.c24 === "number";
         return t.l.includes(tab);

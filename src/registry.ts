@@ -59,6 +59,7 @@ import {
 } from "./sources/venues.js";
 import {
   loadAutoVerifiedFromD1,
+  loadRegistryEnrichmentFromD1,
   loadTokenAuditsFromD1,
   type PersistedTokenAudit,
 } from "./d1-store.js";
@@ -626,8 +627,9 @@ export function buildRegistrySnapshot(
     const advisory: TokenAdvisory =
       txyz?.advisory === "flagged" ? "flagged" : "none";
 
+    const isJupVerified = Boolean(jup && !jup.enrichmentOnly);
     const isLaunchpadOnly = Boolean(
-      lp && !isCoreCurated && !txyz && !jup && !sanc && !ray,
+      lp && !isCoreCurated && !txyz && !isJupVerified && !sanc && !ray,
     );
 
     // Status precedence:
@@ -641,7 +643,7 @@ export function buildRegistrySnapshot(
       status = seedItem.status;
     } else if (advisory === "flagged") {
       status = "listed";
-    } else if (txyz || jup || sanc || ray || lp) {
+    } else if (txyz || isJupVerified || sanc || ray || lp) {
       status = "verified";
     } else {
       status = "listed";
@@ -662,7 +664,7 @@ export function buildRegistrySnapshot(
     if (override) sources.push("kv-override");
     if (seedItem) sources.push("pennysia");
     if (txyz) sources.push("tokens.xyz");
-    if (jup) sources.push("jupiter");
+    if (isJupVerified) sources.push("jupiter");
     if (sanc) sources.push("sanctum");
     if (ray) sources.push("raydium");
     if (orc) sources.push("orca");
@@ -670,7 +672,7 @@ export function buildRegistrySnapshot(
     if (cg) sources.push("coingecko");
 
     // Stage 3: Protected Blue-Chip Symbol Impersonation Guard
-    const admissionSourceCount = [txyz, jup, sanc, ray, orc].filter(Boolean).length;
+    const admissionSourceCount = [txyz, isJupVerified, sanc, ray, orc].filter(Boolean).length;
     if (
       isSymbolImpersonation({
         mint,
@@ -944,14 +946,14 @@ export function buildRegistrySnapshot(
       // Enforce real Solana on-chain liquidity + activity floor across non-core tokens
       const hasRealSolanaLiquidity =
         passesRfqInstitutionalTrack ||
-        liqUsd >= 2_500 ||
+        liqUsd >= 1_000 ||
         (market.liquidityUsd === null && volUsd >= 50_000);
       const hasHealthyActivity =
         passesRfqInstitutionalTrack ||
-        liqUsd >= 50_000 ||
-        (liqUsd >= 10_000 && volUsd >= 250) ||
-        (liqUsd >= 5_000 && volUsd >= 500 && holdersCount >= 200) ||
-        (liqUsd >= 2_500 && volUsd >= 2_500) ||
+        liqUsd >= 25_000 ||
+        (liqUsd >= 10_000 && volUsd >= 150) ||
+        (liqUsd >= 2_500 && volUsd >= 250 && holdersCount >= 100) ||
+        (liqUsd >= 1_000 && volUsd >= 500 && holdersCount >= 200) ||
         (market.liquidityUsd === null && volUsd >= 50_000);
       const hasTinyHolderShell =
         market.holders !== null &&
@@ -967,10 +969,10 @@ export function buildRegistrySnapshot(
         pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
-      // Orca-only whitelisted tokens earn verified status only when backed by real
-      // liquidity/volume plus CoinGecko corroboration or revoked authorities & >=100 holders.
+      // Orca-only whitelisted tokens earn verified status once backed by real liquidity/volume
+      // plus CoinGecko corroboration or revoked authorities & >=100 holders.
       if (status === "listed" && advisory === "none" && orc) {
-        const hasDeepActivity = liqUsd >= 10_000 || volUsd >= 5_000;
+        const hasDeepActivity = liqUsd >= 5_000 || volUsd >= 2_500;
         const safeAuthorities =
           mintAuthorityRevoked === true &&
           freezeAuthorityRevoked === true &&
@@ -1439,6 +1441,7 @@ async function buildLiveRegistrySnapshot(
     overrides,
     d1AutoVerified,
     d1TokenAudits,
+    d1RegistryEnrichment,
     tokensXyz,
     jupiter,
     sanctum,
@@ -1450,6 +1453,7 @@ async function buildLiveRegistrySnapshot(
     listKvOverrides(env.OVERRIDES_KV),
     loadAutoVerifiedFromD1(env.REGISTRY_DB, nowMs),
     loadTokenAuditsFromD1(env.REGISTRY_DB, nowMs),
+    loadRegistryEnrichmentFromD1(env.REGISTRY_DB, nowMs),
     fetchTokensXyzSource({
       apiKey: env.TOKENS_XYZ_API_KEY,
       fetchImpl: options.fetchImpl,
@@ -1478,6 +1482,14 @@ async function buildLiveRegistrySnapshot(
       bypassCache: options.bypassCache,
     }),
   ]);
+
+  // Overlay D1-cached Jupiter/DEX enrichment for Orca, Raydium Official, and Sanctum LST mints
+  // (zero extra upstream HTTP latency on GET /).
+  for (const [m, rec] of d1RegistryEnrichment) {
+    if (!jupiter.has(m)) {
+      jupiter.set(m, rec);
+    }
+  }
 
   const launchpads = await fetchVerifiedLaunchpadSource({
     apiKey: env.JUPITER_API_KEY,
