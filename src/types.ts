@@ -159,6 +159,10 @@ export interface CuratedSeedToken {
   logoUrl: string | null;
   coingeckoId: string | null;
   website: string | null;
+  twitter?: string | null;
+  telegram?: string | null;
+  discord?: string | null;
+  github?: string | null;
   notes: string | null;
   updatedAt: number;
 }
@@ -202,6 +206,7 @@ export interface TokenSocials {
   twitter: string | null;
   telegram: string | null;
   discord?: string | null;
+  github?: string | null;
 }
 
 export interface SolanaPoolMarket {
@@ -226,6 +231,8 @@ export interface TokenProfileDetails {
   website: string | null;
   twitter: string | null;
   telegram: string | null;
+  discord?: string | null;
+  github?: string | null;
 }
 
 export interface TokenMarket {
@@ -322,6 +329,10 @@ export interface TokenOverride {
   logoUrl?: string | null;
   coingeckoId?: string | null;
   website?: string | null;
+  twitter?: string | null;
+  telegram?: string | null;
+  discord?: string | null;
+  github?: string | null;
   notes?: string | null;
   updatedAt: number;
 }
@@ -365,6 +376,10 @@ const CURATED_SEED_ALLOWED_KEYS = new Set<string>([
   "logoUrl",
   "coingeckoId",
   "website",
+  "twitter",
+  "telegram",
+  "discord",
+  "github",
   "notes",
   "updatedAt",
 ]);
@@ -380,6 +395,10 @@ const OVERRIDE_ALLOWED_KEYS = new Set<string>([
   "logoUrl",
   "coingeckoId",
   "website",
+  "twitter",
+  "telegram",
+  "discord",
+  "github",
   "notes",
 ]);
 
@@ -459,6 +478,185 @@ export function isSafeHttpsUrl(value: unknown): value is string {
     return true;
   } catch {
     return false;
+  }
+}
+
+const DISALLOWED_WEBSITE_HOSTS = new Set<string>([
+  "x.com",
+  "twitter.com",
+  "t.me",
+  "telegram.me",
+  "discord.gg",
+  "discord.com",
+  "discordapp.com",
+  "dexscreener.com",
+  "birdeye.so",
+  "solscan.io",
+  "coingecko.com",
+  "coinmarketcap.com",
+  "geckoterminal.com",
+]);
+
+function stripWwwHost(hostname: string): string {
+  const lower = hostname.toLowerCase();
+  return lower.startsWith("www.") ? lower.slice(4) : lower;
+}
+
+/**
+ * Validates that a URL is a safe HTTPS official project website (never a social,
+ * chat, explorer, aggregator, or pump.fun coin page link).
+ */
+export function isSafeWebsiteUrl(value: unknown): value is string {
+  if (!isSafeHttpsUrl(value)) return false;
+  try {
+    const parsed = new URL(value);
+    const host = stripWwwHost(parsed.hostname);
+    if (DISALLOWED_WEBSITE_HOSTS.has(host)) return false;
+    if (host === "pump.fun" && parsed.pathname.toLowerCase().startsWith("/coin/")) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const TWITTER_HANDLE_RE = /^[A-Za-z0-9_]{1,30}$/;
+const TELEGRAM_HANDLE_RE = /^[A-Za-z0-9_]{3,64}$/;
+const GITHUB_SEGMENT_RE = /^[A-Za-z0-9_.-]{1,100}$/;
+const GITHUB_RESERVED_SEGMENTS = new Set<string>([
+  "issues",
+  "pull",
+  "pulls",
+  "blob",
+  "tree",
+  "commit",
+  "commits",
+  "actions",
+  "discussions",
+  "releases",
+  "wiki",
+  "settings",
+  "security",
+]);
+
+/**
+ * Accepts only a canonical X/Twitter profile URL (`https://x.com/<handle>` or
+ * `https://twitter.com/<handle>`) or a bare handle; rejects tweets, communities,
+ * search/intent links, query strings, and non-X hosts.
+ */
+export function normalizeOfficialTwitterUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!trimmed.includes("://")) {
+    const handle = trimmed.replace(/^@+/, "");
+    return TWITTER_HANDLE_RE.test(handle) ? `https://x.com/${handle}` : null;
+  }
+  if (!isSafeHttpsUrl(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = stripWwwHost(parsed.hostname);
+    if (host !== "x.com" && host !== "twitter.com") return null;
+    if (parsed.search || parsed.hash) return null;
+    const match = /^\/([A-Za-z0-9_]{1,30})\/?$/.exec(parsed.pathname);
+    if (!match) return null;
+    const handle = match[1]!;
+    const lower = handle.toLowerCase();
+    if (
+      lower === "i" ||
+      lower === "home" ||
+      lower === "search" ||
+      lower === "explore" ||
+      lower === "intent" ||
+      lower === "share" ||
+      lower === "hashtag"
+    ) {
+      return null;
+    }
+    return `https://x.com/${handle}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Accepts only a canonical Telegram channel/group URL (`https://t.me/<handle>` or
+ * `https://telegram.me/<handle>`) or a bare handle; rejects `/s/`, `/c/`, `/+`,
+ * `/joinchat/`, query strings, and non-Telegram hosts.
+ */
+export function normalizeOfficialTelegramUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!trimmed.includes("://")) {
+    const handle = trimmed.replace(/^@+/, "");
+    return TELEGRAM_HANDLE_RE.test(handle) ? `https://t.me/${handle}` : null;
+  }
+  if (!isSafeHttpsUrl(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = stripWwwHost(parsed.hostname);
+    if (host !== "t.me" && host !== "telegram.me") return null;
+    if (parsed.search || parsed.hash) return null;
+    const match = /^\/([A-Za-z0-9_]{3,64})\/?$/.exec(parsed.pathname);
+    if (!match) return null;
+    const handle = match[1]!;
+    if (handle.toLowerCase() === "joinchat") return null;
+    return `https://t.me/${handle}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Accepts only a canonical Discord invite URL (`https://discord.gg/<code>` or
+ * `https://discord.com/invite/<code>`); rejects arbitrary paths, queries, and hosts.
+ */
+export function normalizeOfficialDiscordUrl(value: unknown): string | null {
+  if (!isSafeHttpsUrl(value)) return null;
+  try {
+    const parsed = new URL(value);
+    const host = stripWwwHost(parsed.hostname);
+    if (parsed.search || parsed.hash) return null;
+    if (host === "discord.gg") {
+      const match = /^\/([A-Za-z0-9-]{2,64})\/?$/.exec(parsed.pathname);
+      return match ? `https://discord.gg/${match[1]!}` : null;
+    }
+    if (host === "discord.com") {
+      const match = /^\/invite\/([A-Za-z0-9-]{2,64})\/?$/.exec(parsed.pathname);
+      return match ? `https://discord.com/invite/${match[1]!}` : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Accepts only a canonical GitHub org or repository URL (`https://github.com/<org>`
+ * or `https://github.com/<org>/<repo>`); rejects deep paths (`/issues`, `/pull`,
+ * `/blob`, etc.), query strings, and non-GitHub hosts.
+ */
+export function normalizeOfficialGithubUrl(value: unknown): string | null {
+  if (!isSafeHttpsUrl(value)) return null;
+  try {
+    const parsed = new URL(value);
+    const host = stripWwwHost(parsed.hostname);
+    if (host !== "github.com") return null;
+    if (parsed.search || parsed.hash) return null;
+    const parts = parsed.pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+    if (parts.length < 1 || parts.length > 2) return null;
+    const org = parts[0]!;
+    if (!GITHUB_SEGMENT_RE.test(org) || org === "." || org === "..") return null;
+    if (GITHUB_RESERVED_SEGMENTS.has(org.toLowerCase())) return null;
+    if (parts.length === 1) return `https://github.com/${org}`;
+    const repo = parts[1]!;
+    if (!GITHUB_SEGMENT_RE.test(repo) || repo === "." || repo === "..") return null;
+    if (GITHUB_RESERVED_SEGMENTS.has(repo.toLowerCase())) return null;
+    return `https://github.com/${org}/${repo}`;
+  } catch {
+    return null;
   }
 }
 
@@ -561,6 +759,27 @@ function validateNullableString(
   return raw.trim();
 }
 
+function validateOptionalOfficialSocial(
+  raw: unknown,
+  field: "twitter" | "telegram" | "discord" | "github",
+  normalize: (v: unknown) => string | null,
+  prefix: string,
+  errors: string[],
+): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== "string" || !raw.includes("://")) {
+    errors.push(`${prefix}${field} must be null or a canonical https:// official URL`);
+    return null;
+  }
+  const normalized = normalize(raw);
+  if (!normalized) {
+    errors.push(`${prefix}${field} must be null or a canonical https:// official URL`);
+    return null;
+  }
+  return normalized;
+}
+
 export function validateCuratedSeedToken(
   raw: unknown,
   index?: number,
@@ -634,6 +853,34 @@ export function validateCuratedSeedToken(
     prefix,
     errors,
   );
+  const twitter = validateOptionalOfficialSocial(
+    raw.twitter,
+    "twitter",
+    normalizeOfficialTwitterUrl,
+    prefix,
+    errors,
+  );
+  const telegram = validateOptionalOfficialSocial(
+    raw.telegram,
+    "telegram",
+    normalizeOfficialTelegramUrl,
+    prefix,
+    errors,
+  );
+  const discord = validateOptionalOfficialSocial(
+    raw.discord,
+    "discord",
+    normalizeOfficialDiscordUrl,
+    prefix,
+    errors,
+  );
+  const github = validateOptionalOfficialSocial(
+    raw.github,
+    "github",
+    normalizeOfficialGithubUrl,
+    prefix,
+    errors,
+  );
 
   let coingeckoId: string | null = null;
   if (raw.coingeckoId !== null) {
@@ -674,6 +921,10 @@ export function validateCuratedSeedToken(
       logoUrl,
       coingeckoId,
       website,
+      ...(twitter !== undefined ? { twitter } : {}),
+      ...(telegram !== undefined ? { telegram } : {}),
+      ...(discord !== undefined ? { discord } : {}),
+      ...(github !== undefined ? { github } : {}),
       notes,
       updatedAt: raw.updatedAt as number,
     },
@@ -783,6 +1034,34 @@ export function validateOverrideInput(
   if (raw.website !== undefined) {
     website = validateNullableHttpsUrl(raw.website, "website", "", errors);
   }
+  const twitter = validateOptionalOfficialSocial(
+    raw.twitter,
+    "twitter",
+    normalizeOfficialTwitterUrl,
+    "",
+    errors,
+  );
+  const telegram = validateOptionalOfficialSocial(
+    raw.telegram,
+    "telegram",
+    normalizeOfficialTelegramUrl,
+    "",
+    errors,
+  );
+  const discord = validateOptionalOfficialSocial(
+    raw.discord,
+    "discord",
+    normalizeOfficialDiscordUrl,
+    "",
+    errors,
+  );
+  const github = validateOptionalOfficialSocial(
+    raw.github,
+    "github",
+    normalizeOfficialGithubUrl,
+    "",
+    errors,
+  );
 
   let coingeckoId: string | null | undefined;
   if (raw.coingeckoId !== undefined) {
@@ -816,6 +1095,10 @@ export function validateOverrideInput(
   if (logoUrl !== undefined) result.logoUrl = logoUrl;
   if (coingeckoId !== undefined) result.coingeckoId = coingeckoId;
   if (website !== undefined) result.website = website;
+  if (twitter !== undefined) result.twitter = twitter;
+  if (telegram !== undefined) result.telegram = telegram;
+  if (discord !== undefined) result.discord = discord;
+  if (github !== undefined) result.github = github;
   if (notes !== undefined) result.notes = notes;
 
   return { ok: true, value: result };

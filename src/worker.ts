@@ -641,8 +641,6 @@ export async function handleRequest(
       });
     }
 
-    const mergedTwitter = token.socials?.twitter ?? onDemandJup?.twitter ?? null;
-    const mergedTelegram = token.socials?.telegram ?? onDemandJup?.telegram ?? null;
     const enrichedToken =
       onDemandJup || rpcValid || mergedSpark !== token.market.sparkline7d || derived7d !== token.market.change7dPct
         ? {
@@ -650,14 +648,6 @@ export async function handleRequest(
             decimals:
               token.decimals ?? (rpcValid ? onDemandRpc!.decimals : null) ?? onDemandJup?.decimals ?? null,
             program: rpcValid ? onDemandRpc!.program : token.program,
-            socials:
-              mergedTwitter || mergedTelegram
-                ? {
-                    ...token.socials,
-                    twitter: mergedTwitter,
-                    telegram: mergedTelegram,
-                  }
-                : token.socials,
             market: mergedMarket,
             risk: mergedRisk,
           }

@@ -27,6 +27,7 @@ import {
   COINGECKO_PUBLIC_BASE_URL,
   compactSparkline7d,
   fetchCoinGeckoSource,
+  fetchCoinGeckoTokenProfile,
   resolveCoinGeckoEndpoint,
 } from "./sources/coingecko.js";
 import {
@@ -47,6 +48,7 @@ import {
 import { fetchOrcaWhitelistedSource } from "./sources/orca.js";
 import { fetchRaydiumMintListSource } from "./sources/raydium.js";
 import { renderShowcaseHtml } from "./showcase.js";
+import { renderTokenDetailHtml } from "./token-detail.js";
 import { fetchSanctumLstSource } from "./sources/sanctum.js";
 import {
   type OnChainMintInspection,
@@ -66,7 +68,12 @@ import {
 } from "./sources/tokens-xyz.js";
 import {
   isSafeHttpsUrl,
+  isSafeWebsiteUrl,
   isValidSolanaMint,
+  normalizeOfficialDiscordUrl,
+  normalizeOfficialGithubUrl,
+  normalizeOfficialTelegramUrl,
+  normalizeOfficialTwitterUrl,
   type PennysiaPrivateRegistryPayload,
   type RegistryToken,
   TOKEN_2022_PROGRAM_ID,
@@ -5564,5 +5571,160 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(methHtml).toContain("href=\"/?source=coingecko\"");
     expect(methHtml).not.toContain("innerHTML");
     expect(methHtml).not.toMatch(/\.style\./);
+  });
+
+  it("enforces official-only social links, CoinGecko profile extraction, and token detail icon buttons", async () => {
+    // 1. Official URL validators
+    expect(isSafeWebsiteUrl("https://solana.com/")).toBe(true);
+    expect(isSafeWebsiteUrl("https://pump.fun/board")).toBe(true);
+    expect(isSafeWebsiteUrl("https://x.com/i/communities/123")).toBe(false);
+    expect(isSafeWebsiteUrl("https://twitter.com/solana")).toBe(false);
+    expect(isSafeWebsiteUrl("https://t.me/solana")).toBe(false);
+    expect(isSafeWebsiteUrl("https://discord.gg/solana")).toBe(false);
+    expect(isSafeWebsiteUrl("https://dexscreener.com/solana/abc")).toBe(false);
+    expect(isSafeWebsiteUrl("https://solscan.io/token/abc")).toBe(false);
+    expect(isSafeWebsiteUrl("https://pump.fun/coin/abc")).toBe(false);
+
+    expect(normalizeOfficialTwitterUrl("solana")).toBe("https://x.com/solana");
+    expect(normalizeOfficialTwitterUrl("@JupiterExchange")).toBe("https://x.com/JupiterExchange");
+    expect(normalizeOfficialTwitterUrl("https://twitter.com/circle/")).toBe("https://x.com/circle");
+    expect(normalizeOfficialTwitterUrl("https://x.com/foo/status/123")).toBeNull();
+    expect(normalizeOfficialTwitterUrl("https://x.com/i/communities/123")).toBeNull();
+    expect(normalizeOfficialTwitterUrl("https://x.com/search?q=sol")).toBeNull();
+    expect(normalizeOfficialTwitterUrl("https://evil.example/solana")).toBeNull();
+
+    expect(normalizeOfficialTelegramUrl("maplefinance")).toBe("https://t.me/maplefinance");
+    expect(normalizeOfficialTelegramUrl("https://telegram.me/raydiumprotocol")).toBe("https://t.me/raydiumprotocol");
+    expect(normalizeOfficialTelegramUrl("https://t.me/+invitehash")).toBeNull();
+    expect(normalizeOfficialTelegramUrl("https://t.me/s/channel")).toBeNull();
+    expect(normalizeOfficialTelegramUrl("https://t.me/joinchat/abc")).toBeNull();
+
+    expect(normalizeOfficialDiscordUrl("https://discord.gg/jup")).toBe("https://discord.gg/jup");
+    expect(normalizeOfficialDiscordUrl("https://www.discord.com/invite/solana/")).toBe("https://discord.com/invite/solana");
+    expect(normalizeOfficialDiscordUrl("https://discord.com/channels/123/456")).toBeNull();
+    expect(normalizeOfficialDiscordUrl("https://evil.example/invite/solana")).toBeNull();
+
+    expect(normalizeOfficialGithubUrl("https://github.com/solana-labs/solana")).toBe("https://github.com/solana-labs/solana");
+    expect(normalizeOfficialGithubUrl("https://www.github.com/jup-ag/")).toBe("https://github.com/jup-ag");
+    expect(normalizeOfficialGithubUrl("https://github.com/org/repo/issues")).toBeNull();
+    expect(normalizeOfficialGithubUrl("https://github.com/org/repo?tab=readme")).toBeNull();
+
+    // 2. CoinGecko profile extraction skips social homepage & pulls Discord/GitHub
+    const profile = await fetchCoinGeckoTokenProfile("jupiter-exchange-solana", {
+      bypassCache: true,
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            description: { en: "<p>Jupiter DEX aggregator.</p>" },
+            links: {
+              homepage: ["https://x.com/JupiterExchange", "https://jup.ag/"],
+              twitter_screen_name: "JupiterExchange",
+              telegram_channel_identifier: "jup_marketing",
+              chat_url: ["https://station.jup.ag/blog/", "https://discord.com/invite/jup"],
+              repos_url: {
+                github: ["https://github.com/jup-ag"],
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )) as typeof fetch,
+    });
+    expect(profile).toEqual({
+      description: "Jupiter DEX aggregator.",
+      website: "https://jup.ag/",
+      twitter: "https://x.com/JupiterExchange",
+      telegram: "https://t.me/jup_marketing",
+      discord: "https://discord.com/invite/jup",
+      github: "https://github.com/jup-ag",
+    });
+
+    // 3. Registry & token detail never surface untrusted Jupiter/Launchpad socials or spoofed websites
+    const spoofMint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const jupMap = new Map([
+      [
+        spoofMint,
+        {
+          mint: spoofMint,
+          symbol: "BONK",
+          name: "Bonk",
+          decimals: 5,
+          program: "spl-token" as const,
+          logoUrl: "https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg",
+          website: "https://x.com/i/communities/999",
+          twitter: "https://x.com/spoofed_bonk_scam",
+          telegram: "https://t.me/spoofed_bonk_scam",
+          priceUsd: 0.00002,
+          change24hPct: null,
+          volume24hUsd: null,
+          marketCapUsd: 1_000_000_000,
+          fdvUsd: 1_000_000_000,
+          liquidityUsd: 5_000_000,
+          circulatingSupply: null,
+          totalSupply: null,
+          holders: 500_000,
+          organicScore: 90,
+          mintAuthorityRevoked: true,
+          freezeAuthorityRevoked: true,
+          tags: ["verified"],
+        },
+      ],
+    ]);
+    const snap = buildRegistrySnapshot({
+      seed: getCuratedSeed(),
+      jupiter: jupMap,
+      nowMs: 1_797_800_000_000,
+    });
+    const bonk = snap.tokens.find((t) => t.mint === spoofMint)!;
+    expect(bonk.socials).toBeNull();
+    expect(bonk.website).not.toContain("x.com");
+
+    const sol = snap.tokens.find((t) => t.mint === SOL_MINT)!;
+    expect(sol.socials?.twitter).toBe("https://x.com/solana");
+    expect(sol.socials?.discord).toBe("https://discord.com/invite/solana");
+    expect(sol.socials?.github).toBe("https://github.com/solana-labs/solana");
+
+    // 4. Token detail renders Solscan + CoinGecko + Website + X + Telegram + Discord + GitHub
+    const jupToken = snap.tokens.find(
+      (t) => t.mint === "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    )!;
+    const jupHtml = renderTokenDetailHtml({
+      token: jupToken,
+      profile,
+      updatedAt: 1_797_800_000_000,
+      nonce: "testnonce123",
+    });
+    expect(jupHtml).toContain('href="https://www.coingecko.com/en/coins/jupiter-exchange-solana"');
+    expect(jupHtml).toContain('title="View on CoinGecko"');
+    expect(jupHtml).toContain('href="https://jup.ag/"');
+    expect(jupHtml).toContain('href="https://x.com/JupiterExchange"');
+    expect(jupHtml).toContain('href="https://t.me/jup_marketing"');
+    expect(jupHtml).toContain('href="https://discord.com/invite/jup"');
+    expect(jupHtml).toContain('href="https://github.com/jup-ag"');
+    expect(jupHtml).toContain('title="Official website"');
+
+    // 5. Omits CoinGecko icon when coingeckoId is null and rejects spoofed socials passed on token
+    const noCgHtml = renderTokenDetailHtml({
+      token: {
+        ...bonk,
+        coingeckoId: null,
+        website: "https://x.com/i/communities/999",
+        socials: {
+          twitter: "https://x.com/foo/status/123",
+          telegram: "https://t.me/+badinvite",
+          discord: "https://evil.example/invite/abc",
+          github: "https://github.com/org/repo/issues",
+        },
+      },
+      profile: null,
+      updatedAt: 1_797_800_000_000,
+      nonce: "testnonce456",
+    });
+    expect(noCgHtml).not.toContain('title="View on CoinGecko"');
+    expect(noCgHtml).not.toContain("coingecko.com/en/coins/");
+    expect(noCgHtml).not.toContain("communities/999");
+    expect(noCgHtml).not.toContain("/status/123");
+    expect(noCgHtml).not.toContain("+badinvite");
+    expect(noCgHtml).not.toContain("evil.example");
+    expect(noCgHtml).not.toContain("/issues");
   });
 });

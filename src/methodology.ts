@@ -1796,7 +1796,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <tr>
                 <td class="tnum"><strong>On-demand</strong></td>
                 <td><span class="doc-tag">Token Detail Page</span></td>
-                <td>Loads live pool liquidity breakdown, project profile metadata, full interactive 24H/7D dot charts, and live Jupiter telemetry plus Solana Mainnet RPC mint authority fallbacks whenever a stat or security signal is missing from the directory cache.</td>
+                <td>Loads live pool liquidity breakdown, official project links and descriptions (sourced strictly from curated canonical records and live CoinGecko profiles — never unverified deployer or aggregator metadata), full interactive 24H/7D dot charts, and live Jupiter telemetry plus Solana Mainnet RPC mint authority fallbacks whenever a stat or security signal is missing from the directory cache.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Daily (06:00 UTC)</strong></td>

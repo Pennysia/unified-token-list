@@ -13,6 +13,9 @@
     "logoUrl": "https://coin-images.coingecko.com/coins/images/4128/large/solana.png?1718769756",
     "coingeckoId": "solana",
     "website": "https://solana.com/",
+    "twitter": "https://x.com/solana",
+    "discord": "https://discord.com/invite/solana",
+    "github": "https://github.com/solana-labs/solana",
     "notes": "Native gas and staking asset of the Solana network.",
     "updatedAt": 1797724800000
   },
@@ -30,6 +33,7 @@
     "logoUrl": "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602",
     "coingeckoId": "usd-coin",
     "website": "https://www.circle.com/en/usdc",
+    "twitter": "https://x.com/circle",
     "notes": "Fiat-backed USD stablecoin issued by Circle on Solana.",
     "updatedAt": 1797724800000
   },
@@ -47,6 +51,7 @@
     "logoUrl": "https://coin-images.coingecko.com/coins/images/325/large/Tether.png?1696501661",
     "coingeckoId": "tether",
     "website": "https://tether.to/",
+    "twitter": "https://x.com/Tether_to",
     "notes": "Fiat-backed USD stablecoin issued by Tether on Solana.",
     "updatedAt": 1797724800000
   },
@@ -64,7 +69,7 @@
     ],
     "logoUrl": "https://coin-images.coingecko.com/coins/images/34188/large/jup.png?1704266489",
     "coingeckoId": "jupiter-exchange-solana",
-    "website": null,
+    "website": "https://jup.ag/",
     "notes": "Governance token of Jupiter, Solana’s leading liquidity aggregator and perps platform.",
     "updatedAt": 1797724800000
   },
@@ -361,6 +366,7 @@
     "logoUrl": "https://coin-images.coingecko.com/coins/images/26045/large/EURC.png?1769615705",
     "coingeckoId": "euro-coin",
     "website": "https://www.circle.com",
+    "twitter": "https://x.com/circle",
     "notes": "Euro-backed regulated stablecoin issued by Circle on Solana.",
     "updatedAt": 1797724800000
   },

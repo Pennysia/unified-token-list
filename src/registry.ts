@@ -85,8 +85,13 @@ import {
   CURATED_LIST_SPECS,
   type CuratedListId,
   type CuratedSeedToken,
+  isSafeWebsiteUrl,
   isValidSolanaMint,
   type MarketProvenance,
+  normalizeOfficialDiscordUrl,
+  normalizeOfficialGithubUrl,
+  normalizeOfficialTelegramUrl,
+  normalizeOfficialTwitterUrl,
   type PennysiaPrivateRegistryPayload,
   type RegistryListInfo,
   type RegistryToken,
@@ -962,13 +967,16 @@ export function buildRegistrySnapshot(
           cg?.coingeckoId ??
           txyz?.coingeckoId ??
           orc?.coingeckoId ??
+          bp?.coingeckoId ??
           coingecko?.mintToId?.get(mint) ??
           null);
 
-    const website =
+    const rawWebsite =
       override?.website !== undefined
         ? override.website
-        : (seedItem?.website ?? txyz?.website ?? jup?.website ?? lp?.website ?? null);
+        : (seedItem?.website ?? txyz?.website ?? null);
+    const website =
+      rawWebsite && isSafeWebsiteUrl(rawWebsite) ? rawWebsite : null;
 
     const notes =
       override?.notes !== undefined
@@ -1441,9 +1449,22 @@ export function buildRegistrySnapshot(
       flags: riskFlags,
     };
 
-    const twitter = jup?.twitter ?? lp?.twitter ?? null;
-    const telegram = jup?.telegram ?? lp?.telegram ?? null;
-    const socials = twitter || telegram ? { twitter, telegram } : null;
+    const twitter = normalizeOfficialTwitterUrl(
+      override?.twitter !== undefined ? override.twitter : seedItem?.twitter,
+    );
+    const telegram = normalizeOfficialTelegramUrl(
+      override?.telegram !== undefined ? override.telegram : seedItem?.telegram,
+    );
+    const discord = normalizeOfficialDiscordUrl(
+      override?.discord !== undefined ? override.discord : seedItem?.discord,
+    );
+    const github = normalizeOfficialGithubUrl(
+      override?.github !== undefined ? override.github : seedItem?.github,
+    );
+    const socials =
+      twitter || telegram || discord || github
+        ? { twitter, telegram, discord, github }
+        : null;
 
     // Unified cross-platform presence (registries + live Solana DEX venues + launchpad)
     const listedOnSet = new Set<string>();
