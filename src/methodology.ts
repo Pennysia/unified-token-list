@@ -121,7 +121,7 @@ export function renderMethodologyHtml(
       id: "launchpads",
       name: "Audited Solana Launchpads",
       role: "Zero-Trust Gate",
-      trust: "Graduated tokens from 9 allowlisted launchpads passing 10-point RPC anti-rug checks",
+      trust: "Graduated tokens from 9 allowlisted launchpads passing 12-point RPC anti-rug checks",
       count: pipe.sourceCounts.launchpads ?? 0,
       live: activeSet.has("launchpads") || pipe.launchpadEvaluated > 0,
     },
@@ -167,7 +167,7 @@ export function renderMethodologyHtml(
   );
   const lpRejectionNote =
     pipe.launchpadEvaluated > 0
-      ? `Live snapshot evaluated ${formatInteger(pipe.launchpadEvaluated)} launchpad candidates: ${formatInteger(pipe.launchpadAdmitted)} passed all 10 gates, ${formatInteger(pipe.launchpadRejected)} rejected${
+      ? `Live snapshot evaluated ${formatInteger(pipe.launchpadEvaluated)} launchpad candidates: ${formatInteger(pipe.launchpadAdmitted)} passed all 12 gates, ${formatInteger(pipe.launchpadRejected)} rejected${
           rejectionEntries.length > 0
             ? ` (${rejectionEntries
                 .slice(0, 4)
@@ -183,7 +183,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>How It Works — Pennysia Tokens</title>
-  <meta name="description" content="How Pennysia Tokens verifies, filters, and continuously audits Solana tokens across 8 independent sources, Solana Mainnet RPC Token-2022 checks, and 10-point launchpad anti-rug gates." />
+  <meta name="description" content="How Pennysia Tokens verifies, filters, and continuously audits Solana tokens across 8 independent sources, Solana Mainnet RPC Token-2022 checks, and 12-point launchpad anti-rug gates." />
   <meta property="og:title" content="How It Works — Pennysia Tokens" />
   <meta property="og:description" content="Zero-trust automated Solana token filtration framework, Token-2022 honeypot protection, and live pipeline telemetry." />
   <meta property="og:type" content="website" />
@@ -674,7 +674,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
         <div class="m-tier-card">
           <div class="m-tier-name">Launchpad Graduated</div>
           <div class="m-tier-count tnum">${escapeHtml(formatInteger(pipe.tierCounts["launchpad-graduated"]))}</div>
-          <div class="m-tier-desc">Passed all 10 anti-rug &amp; Token-2022 RPC gates</div>
+          <div class="m-tier-desc">Passed all 12 anti-rug &amp; Solana RPC gates</div>
         </div>
         <div class="m-tier-card">
           <div class="m-tier-name">Advisory / Caution</div>

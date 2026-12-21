@@ -6,7 +6,8 @@ import {
 import { isRecord, nonNegativeIntOrNull } from "./fetch-utils.js";
 
 export const DEFAULT_SOLANA_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
-const RPC_TIMEOUT_MS = 4_000;
+const FALLBACK_SOLANA_MAINNET_RPC = "https://solana-rpc.publicnode.com";
+const RPC_TIMEOUT_MS = 7_000;
 const RPC_CACHE_TTL_MS = 30 * 60 * 1000; // 30 min in-memory cache
 const RPC_CACHE_MAX_ENTRIES = 500;
 
@@ -271,52 +272,59 @@ export async function inspectSolanaMintsOnChain(
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   if (typeof fetchImpl !== "function") return result;
 
-  const rpcUrl = options.rpcUrl?.trim() || DEFAULT_SOLANA_MAINNET_RPC;
+  const primaryRpcUrl = options.rpcUrl?.trim() || DEFAULT_SOLANA_MAINNET_RPC;
+  const rpcEndpoints =
+    options.rpcUrl?.trim() || options.fetchImpl !== undefined
+      ? [primaryRpcUrl]
+      : [primaryRpcUrl, FALLBACK_SOLANA_MAINNET_RPC];
   const timeoutMs = options.timeoutMs ?? RPC_TIMEOUT_MS;
 
   const BATCH = 100;
   for (let i = 0; i < toFetch.length; i += BATCH) {
     const chunk = toFetch.slice(i, i + BATCH);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetchImpl(rpcUrl, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json",
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "getMultipleAccounts",
-          params: [chunk, { encoding: "jsonParsed" }],
-        }),
-        signal: controller.signal,
-      });
-      if (!res.ok) continue;
-      const json = (await res.json()) as unknown;
-      if (!isRecord(json) || !isRecord(json.result) || !Array.isArray(json.result.value)) {
-        continue;
-      }
-      const values = json.result.value;
-      for (let j = 0; j < chunk.length; j += 1) {
-        const mint = chunk[j];
-        if (!mint) continue;
-        const parsed = parseOnChainMintAccount(mint, values[j]);
-        result.set(mint, parsed);
-        if (useCache) {
-          if (rpcInspectionCache.size >= RPC_CACHE_MAX_ENTRIES) {
-            const oldestKey = rpcInspectionCache.keys().next().value;
-            if (oldestKey !== undefined) rpcInspectionCache.delete(oldestKey);
-          }
-          rpcInspectionCache.set(mint, { fetchedAt: now, info: parsed });
+    for (const rpcUrl of rpcEndpoints) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetchImpl(rpcUrl, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "getMultipleAccounts",
+            params: [chunk, { encoding: "jsonParsed" }],
+          }),
+          signal: controller.signal,
+        });
+        if (!res.ok) continue;
+        const json = (await res.json()) as unknown;
+        if (!isRecord(json) || !isRecord(json.result) || !Array.isArray(json.result.value)) {
+          continue;
         }
+        const values = json.result.value;
+        for (let j = 0; j < chunk.length; j += 1) {
+          const mint = chunk[j];
+          if (!mint) continue;
+          const parsed = parseOnChainMintAccount(mint, values[j]);
+          result.set(mint, parsed);
+          if (useCache) {
+            if (rpcInspectionCache.size >= RPC_CACHE_MAX_ENTRIES) {
+              const oldestKey = rpcInspectionCache.keys().next().value;
+              if (oldestKey !== undefined) rpcInspectionCache.delete(oldestKey);
+            }
+            rpcInspectionCache.set(mint, { fetchedAt: now, info: parsed });
+          }
+        }
+        break;
+      } catch {
+        // Try fallback RPC endpoint if configured; otherwise fail closed
+      } finally {
+        clearTimeout(timer);
       }
-    } catch {
-      // Fail closed: leave unverified mints absent from map
-    } finally {
-      clearTimeout(timer);
     }
   }
 

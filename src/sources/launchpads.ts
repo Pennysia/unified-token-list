@@ -241,7 +241,84 @@ export function evaluateLaunchpadCandidate(
     reasons.push("freeze_authority_not_revoked");
   }
 
-  // 5. Mandatory on-chain Solana RPC inspection for Token-2022 (and whenever RPC ran)
+  // 5. Real DEX liquidity floor (>= $25K)
+  if (
+    candidate.liquidityUsd === null ||
+    candidate.liquidityUsd < LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd
+  ) {
+    reasons.push("low_liquidity");
+  }
+
+  // 6. Holder distribution floor (>= 1,000 holders)
+  if (
+    candidate.holders === null ||
+    candidate.holders < LAUNCHPAD_SAFETY_THRESHOLDS.minHolders
+  ) {
+    reasons.push("low_holders");
+  }
+
+  // 7. Organic score + real organic volume (anti-wash-trading)
+  if (
+    candidate.organicScore === null ||
+    candidate.organicScore < LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore
+  ) {
+    reasons.push("low_organic_score");
+  }
+  if (
+    candidate.organicVolume24hUsd === null ||
+    candidate.organicVolume24hUsd <
+      LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd
+  ) {
+    reasons.push("low_organic_volume");
+  }
+
+  // 8. Two-sided honeypot sellability check (active selling + trader participation)
+  if (
+    candidate.traders24h === null ||
+    candidate.traders24h < LAUNCHPAD_SAFETY_THRESHOLDS.minTraders24h
+  ) {
+    reasons.push("low_traders_24h");
+  }
+  if (
+    (candidate.sellVolume24hUsd !== undefined &&
+      (candidate.sellVolume24hUsd === null || candidate.sellVolume24hUsd <= 0)) ||
+    (candidate.numSells24h !== undefined &&
+      (candidate.numSells24h === null ||
+        candidate.numSells24h < LAUNCHPAD_SAFETY_THRESHOLDS.minSells24h))
+  ) {
+    reasons.push("honeypot_no_sell_activity");
+  }
+
+  // 9. Top-10 holder & dev wallet concentration caps (anti-rug dump)
+  if (
+    candidate.topHoldersPct === null ||
+    candidate.topHoldersPct > LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct
+  ) {
+    reasons.push("high_holder_concentration");
+  }
+  if (
+    candidate.devBalancePct !== null &&
+    candidate.devBalancePct > LAUNCHPAD_SAFETY_THRESHOLDS.maxDevBalancePct
+  ) {
+    reasons.push("high_dev_balance");
+  }
+
+  // 10. Serial rugger / spam deployer check
+  if (
+    typeof candidate.devMints === "number" &&
+    candidate.devMints >= LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMints &&
+    (candidate.devMigrations ?? 0) / candidate.devMints <
+      LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMigrationRatio
+  ) {
+    reasons.push("serial_rug_deployer");
+  }
+
+  // 11. Clean identity & price
+  if (candidate.priceUsd === null || candidate.logoUrl === null) {
+    reasons.push("incomplete_market_or_logo");
+  }
+
+  // 12. Mandatory on-chain Solana RPC inspection for Token-2022 (and whenever RPC ran)
   if (candidate.program === "token-2022") {
     if (!rpcInspection || !rpcInspection.exists || !rpcInspection.isInitialized) {
       reasons.push("token2022_rpc_unverified");
@@ -259,83 +336,6 @@ export function evaluateLaunchpadCandidate(
     ) {
       reasons.push("rpc_authority_active");
     }
-  }
-
-  // 6. Real DEX liquidity floor (>= $50K)
-  if (
-    candidate.liquidityUsd === null ||
-    candidate.liquidityUsd < LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd
-  ) {
-    reasons.push("low_liquidity");
-  }
-
-  // 7. Holder distribution floor (>= 1,000 holders)
-  if (
-    candidate.holders === null ||
-    candidate.holders < LAUNCHPAD_SAFETY_THRESHOLDS.minHolders
-  ) {
-    reasons.push("low_holders");
-  }
-
-  // 8. Organic score + real organic volume (anti-wash-trading)
-  if (
-    candidate.organicScore === null ||
-    candidate.organicScore < LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore
-  ) {
-    reasons.push("low_organic_score");
-  }
-  if (
-    candidate.organicVolume24hUsd === null ||
-    candidate.organicVolume24hUsd <
-      LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd
-  ) {
-    reasons.push("low_organic_volume");
-  }
-
-  // 9. Two-sided honeypot sellability check (active selling + trader participation)
-  if (
-    candidate.traders24h === null ||
-    candidate.traders24h < LAUNCHPAD_SAFETY_THRESHOLDS.minTraders24h
-  ) {
-    reasons.push("low_traders_24h");
-  }
-  if (
-    (candidate.sellVolume24hUsd !== undefined &&
-      (candidate.sellVolume24hUsd === null || candidate.sellVolume24hUsd <= 0)) ||
-    (candidate.numSells24h !== undefined &&
-      (candidate.numSells24h === null ||
-        candidate.numSells24h < LAUNCHPAD_SAFETY_THRESHOLDS.minSells24h))
-  ) {
-    reasons.push("honeypot_no_sell_activity");
-  }
-
-  // 10. Top-10 holder & dev wallet concentration caps (anti-rug dump)
-  if (
-    candidate.topHoldersPct === null ||
-    candidate.topHoldersPct > LAUNCHPAD_SAFETY_THRESHOLDS.maxTopHoldersPct
-  ) {
-    reasons.push("high_holder_concentration");
-  }
-  if (
-    candidate.devBalancePct !== null &&
-    candidate.devBalancePct > LAUNCHPAD_SAFETY_THRESHOLDS.maxDevBalancePct
-  ) {
-    reasons.push("high_dev_balance");
-  }
-
-  // 11. Serial rugger / spam deployer check
-  if (
-    typeof candidate.devMints === "number" &&
-    candidate.devMints >= LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMints &&
-    (candidate.devMigrations ?? 0) / candidate.devMints <
-      LAUNCHPAD_SAFETY_THRESHOLDS.serialDeployerMinMigrationRatio
-  ) {
-    reasons.push("serial_rug_deployer");
-  }
-
-  // 12. Clean identity & price
-  if (candidate.priceUsd === null || candidate.logoUrl === null) {
-    reasons.push("incomplete_market_or_logo");
   }
 
   return {
