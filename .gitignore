@@ -4,6 +4,13 @@
 !.env.example
 .dev.vars
 .dev.vars.*
+.secrets
+secrets.json
+wrangler.local.*
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Dependencies & build artifacts
 node_modules/
@@ -12,6 +19,19 @@ dist/
 coverage/
 *.tsbuildinfo
 
+# Local databases & logs
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
 # OS / editor noise
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
