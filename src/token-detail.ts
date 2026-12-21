@@ -2331,8 +2331,8 @@ ${SHARED_THEME_CSS}
     .aside-contract {
       border: none;
       background: transparent;
-      padding: 0 2px 16px;
-      border-bottom: 1px solid var(--border-light);
+      padding: 16px 2px 0;
+      border-top: 1px solid var(--border-light);
     }
 
     .inspect-copy {
@@ -2408,7 +2408,7 @@ ${SHARED_THEME_CSS}
     .about-section {
       border: none;
       background: transparent;
-      padding: 4px 2px 0;
+      padding: 0 2px;
     }
 
     .about-title {
@@ -2726,6 +2726,16 @@ ${SHARED_THEME_CSS}
       </main>
 
       <aside class="detail-aside" aria-label="Token contract and overview">
+        <section class="about-section" aria-label="About ${safeName}">
+          <h2 class="about-title">About ${safeName}</h2>
+          <p id="about-body-text" class="about-body${isLongAbout ? " is-clamped" : ""}">${aboutText}</p>
+          ${
+            isLongAbout
+              ? `<button type="button" class="about-toggle-btn" id="about-toggle-btn" aria-expanded="false">Read more</button>`
+              : ""
+          }
+        </section>
+
         ${
           hasMintAddress
             ? `<section class="aside-contract" aria-label="Solana contract addresses">
@@ -2748,16 +2758,6 @@ ${SHARED_THEME_CSS}
         </section>`
             : ""
         }
-
-        <section class="about-section" aria-label="About ${safeName}">
-          <h2 class="about-title">About ${safeName}</h2>
-          <p id="about-body-text" class="about-body${isLongAbout ? " is-clamped" : ""}">${aboutText}</p>
-          ${
-            isLongAbout
-              ? `<button type="button" class="about-toggle-btn" id="about-toggle-btn" aria-expanded="false">Read more</button>`
-              : ""
-          }
-        </section>
       </aside>
     </div>
   </div>

@@ -1877,6 +1877,9 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(usdcHtml).not.toContain("id-pill-sym");
     expect(usdcHtml).not.toContain("6 dec");
     expect(usdcHtml).toContain('class="aside-contract"');
+    expect(usdcHtml.indexOf('class="about-section"')).toBeLessThan(
+      usdcHtml.indexOf('class="aside-contract"'),
+    );
     expect(usdcHtml).toContain("Canonical Solana Mint");
     expect(usdcHtml).toContain("Program ID (SPL Token)");
     expect(usdcHtml).toContain("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
