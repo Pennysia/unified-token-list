@@ -390,8 +390,18 @@ function resolveCoingeckoMatch(
   if (direct) return direct;
   if (candidateId) {
     const byId = coingecko.byId.get(candidateId);
-    if (byId && (byId.mint === null || byId.mint === mint)) {
+    if (byId && byId.mint === mint) {
       return byId;
+    }
+    if (byId && byId.mint === null) {
+      const mappedMint = coingecko.idToMint?.get(candidateId);
+      const mappedId = coingecko.mintToId?.get(mint);
+      if (
+        (!mappedMint || mappedMint === mint) &&
+        (!mappedId || mappedId === candidateId)
+      ) {
+        return byId;
+      }
     }
   }
   return undefined;
@@ -982,9 +992,11 @@ export function buildRegistrySnapshot(
     const sparkSource =
       cg?.sparkline7d
         ? "coingecko"
-        : jupiterSparklines?.get(mint) || d1OnChainSparklines?.get(mint)
+        : jupiterSparklines?.get(mint)
           ? "jupiter"
-          : null;
+          : d1OnChainSparklines?.get(mint)
+            ? "d1"
+            : null;
     const realSpark7d =
       cg?.sparkline7d ??
       jupiterSparklines?.get(mint) ??
@@ -1004,7 +1016,7 @@ export function buildRegistrySnapshot(
         end24 > 0
       ) {
         derivedChange24hPct = ((end24 - start24) / start24) * 100;
-        change24hProvenance = sparkSource;
+        change24hProvenance = sparkSource === "d1" ? "jupiter" : sparkSource;
       }
     }
 
@@ -1054,16 +1066,19 @@ export function buildRegistrySnapshot(
       volume24h: volumeProvenance,
       liquidity: liquidityProvenance,
       holders: holdersProvenance,
+      sparkline7d: sparkSource,
     };
 
     const market: TokenMarket = {
       priceUsd: observedPriceUsd,
       change1hPct:
-        cg?.change1hPct ??
-        txyz?.change1hPct ??
-        jup?.change1hPct ??
-        lp?.change1hPct ??
-        null,
+        cgPriceStale || consensusPriceUsd !== null
+          ? (jup?.change1hPct ?? lp?.change1hPct ?? null)
+          : (cg?.change1hPct ??
+            txyz?.change1hPct ??
+            jup?.change1hPct ??
+            lp?.change1hPct ??
+            null),
       change24hPct: derivedChange24hPct,
       change7dPct: cgPriceStale || consensusPriceUsd !== null ? null : (cg?.change7dPct ?? null),
       marketCapUsd: observedMarketCapUsd,
@@ -1128,13 +1143,23 @@ export function buildRegistrySnapshot(
       (lists.includes("stocks") || lists.includes("rwas")) &&
       (market.holders === null || market.holders >= 1);
 
+    const hasDustPoolOnly =
+      market.liquidityUsd !== null &&
+      market.liquidityUsd > 0 &&
+      market.liquidityUsd < 100 &&
+      (market.volume24hUsd ?? 0) < 500;
     const isVerifiedWeekendMarketHoursAsset =
       isMarketHours &&
       name.trim().length > 0 &&
+      !hasDustPoolOnly &&
       (Boolean(isJupVerified) ||
         Boolean(bp?.isTokenizedEquity) ||
         Boolean(sun?.isTokenizedEquity)) &&
-      ((market.holders !== null && market.holders >= 20) ||
+      ((market.holders !== null &&
+        market.holders >= 20 &&
+        (market.liquidityUsd === null ||
+          market.liquidityUsd === 0 ||
+          market.liquidityUsd >= 100)) ||
         (market.liquidityUsd !== null && market.liquidityUsd >= 500) ||
         (market.volume24hUsd !== null && market.volume24hUsd >= 500));
 
@@ -1350,7 +1375,8 @@ export function buildRegistrySnapshot(
       listedOn,
       origin: originInfo.origin,
       issuer: originInfo.issuer,
-      ...((originInfo.isMintRedeemRwa && market.liquidityUsd === null) ||
+      ...((originInfo.isMintRedeemRwa &&
+        (market.liquidityUsd === null || market.liquidityUsd === 0)) ||
       (isMarketHours &&
         (market.liquidityUsd === null || market.liquidityUsd === 0)) ||
       (isVerifiedOndoRfqEquity &&
@@ -1642,8 +1668,10 @@ function envCacheFingerprint(env: WorkerEnv): string {
   const hasTxyz = Boolean(env.TOKENS_XYZ_API_KEY?.trim());
   const hasJup = Boolean(env.JUPITER_API_KEY?.trim());
   const hasCg = Boolean(env.COINGECKO_API_KEY?.trim());
+  const hasSunrise = Boolean(env.SUNRISE_API_KEY?.trim());
+  const hasRpc = Boolean(env.SOLANA_RPC_URL?.trim());
   const cgPlan = env.COINGECKO_PLAN?.trim().toLowerCase() ?? "";
-  return `txyz:${hasTxyz}|jup:${hasJup}|cg:${hasCg}:${cgPlan}`;
+  return `txyz:${hasTxyz}|jup:${hasJup}|cg:${hasCg}:${cgPlan}|sun:${hasSunrise}|rpc:${hasRpc}`;
 }
 
 export function invalidateRegistryCache(kv?: KVNamespace): void {

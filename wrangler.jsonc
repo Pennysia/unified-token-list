@@ -49,6 +49,7 @@
   // Never put secrets in "vars". Configure production secrets via:
   //   wrangler secret put PENNYSIA_TOKENS_API_KEY
   //   wrangler secret put ADMIN_TOKEN
+  //   wrangler secret put SOLANA_RPC_URL
   //   wrangler secret put TOKENS_XYZ_API_KEY
   //   wrangler secret put JUPITER_API_KEY
   //   wrangler secret put SUNRISE_API_KEY

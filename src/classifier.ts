@@ -67,6 +67,9 @@ function isFiatLikeNameOrSymbol(symbol: string, name: string): boolean {
 
 const WRAPPED_MAJOR_SYMBOL_RE =
   /^(w|cb|t|z|s|l|f|st|wst|re|we|uni|solv|gt|21|x|so)?(btc|eth)$/i;
+const LEVERAGED_DERIVATIVE_NAME_RE =
+  /\b(leveraged|2x|3x|short|inverse|bull|bear)\b/i;
+const LEVERAGED_DERIVATIVE_SYM_RE = /(2l|2s|3l|3s)$/i;
 
 const KNOWN_MAJOR_SYMBOLS = new Set([
   "SOL",
@@ -207,8 +210,14 @@ export function inferSecondaryLists(input: {
   const nm = name.trim();
   const lowerTags = new Set((jupTags ?? []).map((t) => t.toLowerCase()));
 
-  // 1. Wrapped BTC / ETH & well-known L1 / blue-chip bridged majors
-  if (WRAPPED_MAJOR_SYMBOL_RE.test(sym) || KNOWN_MAJOR_SYMBOLS.has(upperSym)) {
+  // 1. Wrapped BTC / ETH & well-known L1 / blue-chip bridged majors (exclude leveraged derivatives)
+  const isLeveraged =
+    LEVERAGED_DERIVATIVE_NAME_RE.test(nm) ||
+    LEVERAGED_DERIVATIVE_SYM_RE.test(sym);
+  if (
+    !isLeveraged &&
+    (WRAPPED_MAJOR_SYMBOL_RE.test(sym) || KNOWN_MAJOR_SYMBOLS.has(upperSym))
+  ) {
     return ["majors"];
   }
 

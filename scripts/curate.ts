@@ -11,12 +11,18 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CURATED_PATH = resolve(__dirname, "../data/curated.json");
+const BLOCKED_PATH = resolve(__dirname, "../data/blocked.json");
 
 function parseFlags(argv: readonly string[]): Map<string, string> {
   const flags = new Map<string, string>();
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
     if (!arg.startsWith("--")) continue;
+    const eqIdx = arg.indexOf("=");
+    if (eqIdx > 2) {
+      flags.set(arg.slice(2, eqIdx), arg.slice(eqIdx + 1));
+      continue;
+    }
     const key = arg.slice(2);
     const val = argv[i + 1];
     if (val !== undefined && !val.startsWith("--")) {
@@ -27,6 +33,60 @@ function parseFlags(argv: readonly string[]): Map<string, string> {
     }
   }
   return flags;
+}
+
+function parseDecimalsFlag(raw: string | undefined): number {
+  const trimmed = raw?.trim() ?? "";
+  if (!/^\d+$/.test(trimmed)) {
+    console.error("Error: --decimals must be an integer between 0 and 18.");
+    process.exit(1);
+  }
+  const value = Number(trimmed);
+  if (!Number.isInteger(value) || value < 0 || value > 18) {
+    console.error("Error: --decimals must be an integer between 0 and 18.");
+    process.exit(1);
+  }
+  return value;
+}
+
+function parseListsFlag(raw: string | undefined): CuratedListId[] {
+  const rawLists = (raw ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (rawLists.length === 0) {
+    console.error(
+      `Error: --lists is required. Valid values: ${CURATED_LIST_IDS.join(", ")}`,
+    );
+    process.exit(1);
+  }
+  const validSet = new Set<string>(CURATED_LIST_IDS);
+  const invalid = rawLists.filter((id) => !validSet.has(id));
+  if (invalid.length > 0) {
+    console.error(
+      `Error: invalid --lists value(s): ${invalid.join(", ")}. Valid values: ${CURATED_LIST_IDS.join(", ")}`,
+    );
+    process.exit(1);
+  }
+  return CURATED_LIST_IDS.filter((id) =>
+    rawLists.includes(id),
+  ) as CuratedListId[];
+}
+
+function loadBlockedMints(): Set<string> {
+  const rawBlocked: unknown = JSON.parse(readFileSync(BLOCKED_PATH, "utf8"));
+  if (!Array.isArray(rawBlocked)) {
+    console.error("data/blocked.json must be a JSON array.");
+    process.exit(1);
+  }
+  const blocked = new Set<string>();
+  for (const item of rawBlocked) {
+    const obj = item as { mint?: unknown };
+    if (obj && isValidSolanaMint(obj.mint)) {
+      blocked.add(obj.mint);
+    }
+  }
+  return blocked;
 }
 
 function usage(): never {
@@ -64,19 +124,22 @@ function main(): void {
     return;
   }
 
-  const rawLists = (flags.get("lists") ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const canonicalLists = CURATED_LIST_IDS.filter((id) =>
-    rawLists.includes(id),
-  ) as CuratedListId[];
+  const blockedMints = loadBlockedMints();
+  if (blockedMints.has(mint)) {
+    console.error(
+      `Error: mint ${mint} is permanently blocked in data/blocked.json and cannot be added to data/curated.json.`,
+    );
+    process.exit(1);
+  }
+
+  const canonicalLists = parseListsFlag(flags.get("lists"));
+  const decimals = parseDecimalsFlag(flags.get("decimals"));
 
   const candidate = {
     mint,
     symbol: flags.get("symbol")?.trim(),
     name: flags.get("name")?.trim(),
-    decimals: Number(flags.get("decimals")),
+    decimals,
     program: flags.get("program")?.trim() ?? "spl-token",
     status: flags.get("status")?.trim() ?? "verified",
     lists: canonicalLists,

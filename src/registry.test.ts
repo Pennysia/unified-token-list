@@ -26,6 +26,7 @@ import {
   resolveCoinGeckoEndpoint,
 } from "./sources/coingecko.js";
 import {
+  fetchJupiterChartSeries,
   fetchJupiterSparkline,
   fetchJupiterSparklinesByMints,
   fetchJupiterTokensByMints,
@@ -179,7 +180,7 @@ function createMultiSourceFixtureFetch(
             {
               mint: TXYZ_FLAGGED_MINT,
               symbol: "FLAG",
-              name: "Advisory Flagged Asset",
+              name: "Advisory Flagged USD Asset",
               decimals: 6,
               lists: ["currencies"],
               advisory: "flagged",
@@ -277,7 +278,7 @@ function createMultiSourceFixtureFetch(
         {
           id: TXYZ_FLAGGED_MINT,
           symbol: "FLAG",
-          name: "Advisory Flagged Asset",
+          name: "Advisory Flagged USD Asset",
           decimals: 6,
           tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
           audit: {
@@ -490,7 +491,7 @@ afterEach(() => {
 });
 
 describe("data/curated.json & data/blocked.json integrity", () => {
-  it("contains 161 unique, strictly valid canonical Solana mainnet mints and 8 permanent safety-blocked mints", () => {
+  it("contains 161 unique, strictly valid canonical Solana mainnet mints and 7 permanent safety-blocked mints", () => {
     expect(Array.isArray(rawCuratedData)).toBe(true);
     expect(rawCuratedData.length).toBe(161);
 
@@ -4377,5 +4378,394 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     });
     expect(cryptoDetailHtml).not.toContain("Weekdays Only");
     expect(cryptoDetailHtml).not.toContain("Trading Hours");
+  });
+});
+
+describe("pre-publication security, UI, contrast, chart & launchpad regressions", () => {
+  it("suppresses $1.00 depeg alerts/Peg Status on non-USD & yield-bearing stablecoins and deduplicates secCautionCount", async () => {
+    const { renderTokenDetailHtml } = await import("./token-detail.js");
+    const makeStableToken = (
+      overrides: Partial<RegistryToken>,
+    ): RegistryToken => ({
+      mint: USDC_MINT,
+      symbol: "USDC",
+      name: "USD Coin",
+      decimals: 6,
+      program: "spl-token",
+      status: "verified",
+      lists: ["stablecoins"],
+      sources: ["pennysia"],
+      logoUrl: "https://cdn.example.com/tok.png",
+      coingeckoId: null,
+      website: "https://example.com",
+      notes: null,
+      advisory: "none",
+      risk: {
+        mintAuthorityRevoked: false,
+        freezeAuthorityRevoked: false,
+        organicScore: 95,
+        flags: [
+          { code: "issuer_mint_authority", label: "Issuer Mint Authority", severity: "warn" },
+          { code: "issuer_freeze_authority", label: "Issuer Freeze Authority", severity: "warn" },
+        ],
+      },
+      market: {
+        priceUsd: 1.0,
+        change1hPct: 0,
+        change24hPct: 0,
+        change7dPct: 0,
+        marketCapUsd: 100_000_000,
+        fdvUsd: 100_000_000,
+        marketCapRank: 10,
+        volume24hUsd: 1_000_000,
+        circulatingSupply: 100_000_000,
+        totalSupply: 100_000_000,
+        maxSupply: null,
+        liquidityUsd: 10_000_000,
+        holders: 50_000,
+        sparkline7d: null,
+      },
+      ...overrides,
+    });
+
+    const usdcHtml = renderTokenDetailHtml({
+      token: makeStableToken({}),
+      updatedAt: 1_800_000_000_000,
+      nonce: "reg-nonce-usdc",
+    });
+    expect(usdcHtml).toContain("Peg Status");
+    expect(usdcHtml).toContain(">2 caution</span>");
+    expect(usdcHtml).not.toContain(">4 caution</span>");
+
+    const eurcHtml = renderTokenDetailHtml({
+      token: makeStableToken({
+        mint: "HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr",
+        symbol: "EURC",
+        name: "Euro Coin",
+        market: { ...makeStableToken({}).market, priceUsd: 1.07 },
+      }),
+      updatedAt: 1_800_000_000_000,
+      nonce: "reg-nonce-eurc",
+    });
+    expect(eurcHtml).not.toContain("Peg Status");
+    expect(eurcHtml).not.toContain('<div class="caution-banner"');
+    expect(eurcHtml).not.toContain("off $1.00 peg");
+
+    const usdyHtml = renderTokenDetailHtml({
+      token: makeStableToken({
+        mint: "A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sEto6",
+        symbol: "USDY",
+        name: "Ondo US Dollar Yield",
+        market: { ...makeStableToken({}).market, priceUsd: 1.16 },
+      }),
+      updatedAt: 1_800_000_000_000,
+      nonce: "reg-nonce-usdy",
+    });
+    expect(usdyHtml).not.toContain("Peg Status");
+    expect(usdyHtml).not.toContain('<div class="caution-banner"');
+
+    const buidlHtml = renderTokenDetailHtml({
+      token: makeStableToken({
+        mint: "GyWgeqpy5GueU2YbkE8xqUeVEokCMMCEeUrfMJpgYqMr",
+        symbol: "BUIDL",
+        name: "BlackRock USD Institutional Digital Liquidity Fund",
+        settlementMode: "mint-redeem",
+        market: { ...makeStableToken({}).market, priceUsd: 1.0 },
+      }),
+      updatedAt: 1_800_000_000_000,
+      nonce: "reg-nonce-buidl",
+    });
+    expect(buidlHtml).not.toContain("Peg Status");
+    expect(buidlHtml).not.toContain('<div class="caution-banner"');
+  });
+
+  it("emits valid micro-price regex, strict headers/CSP, HSTS, HTTPS proxy origin, UI a11y, and CoinGecko footer link", async () => {
+    const env = makeEnv({ TOKENS_XYZ_API_KEY: TEST_TXYZ_KEY });
+    const fixtureFetch = createMultiSourceFixtureFetch();
+
+    const homeRes = await handleRequest(
+      new Request("http://tokens.example.com/", {
+        headers: { "x-forwarded-proto": "https" },
+      }),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+    const methRes = await handleRequest(
+      new Request("http://tokens.example.com/methodology", {
+        headers: { "x-forwarded-proto": "https" },
+      }),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+    const detailRes = await handleRequest(
+      new Request(`http://tokens.example.com/token/${SOL_MINT}`, {
+        headers: { "x-forwarded-proto": "https" },
+      }),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+    const sitemapRes = await handleRequest(
+      new Request("http://tokens.example.com/sitemap.xml", {
+        headers: { "x-forwarded-proto": "https" },
+      }),
+      env,
+      { fetchImpl: fixtureFetch },
+    );
+
+    for (const res of [homeRes, methRes, detailRes]) {
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(res.headers.get("strict-transport-security")).toBe(
+        "max-age=31536000; includeSubDomains",
+      );
+      const csp = res.headers.get("content-security-policy") ?? "";
+      expect(csp).not.toContain("unsafe-inline");
+      expect(csp).toContain("img-src 'self' https:");
+      expect(csp).not.toContain("data:");
+    }
+
+    const homeHtml = await homeRes.text();
+    const methHtml = await methRes.text();
+    const detailHtml = await detailRes.text();
+    const sitemapXml = await sitemapRes.text();
+
+    // Exact escaped regex emitted verbatim in client JS across all 3 pages
+    for (const [label, html] of [
+      ["/", homeHtml],
+      ["/methodology", methHtml],
+      ["/token/:mint", detailHtml],
+    ] as const) {
+      expect(html, label).toContain("/^(\\d)\\.(\\d+)e-(\\d+)$/");
+      expect(html, label).not.toContain("/^(d).(d+)e-(d+)$/");
+      expect(html, label).toContain("https://www.coingecko.com");
+      expect(html, label).not.toContain("innerHTML");
+    }
+
+    // HTTPS proxy origin preserved in canonical, og:image, and sitemap.xml
+    expect(homeHtml).toContain('rel="canonical" href="https://tokens.example.com/"');
+    expect(homeHtml).toContain(
+      'property="og:image" content="https://tokens.example.com/social-banner.jpg"',
+    );
+    expect(sitemapXml).toContain("<loc>https://tokens.example.com/</loc>");
+
+    // Directory table scroll, non-sticky header, sr-only h1, and aria-sort
+    const theadMatch = /thead th\s*\{[^}]*\}/.exec(homeHtml);
+    expect(theadMatch).not.toBeNull();
+    expect(theadMatch![0]).not.toContain("position: sticky");
+    const tableScrollMatch = /\.table-scroll\s*\{[^}]*\}/.exec(homeHtml);
+    expect(tableScrollMatch).not.toBeNull();
+    expect(tableScrollMatch![0]).toContain("overflow-x: auto;");
+    expect(homeHtml).toContain('<h1 class="sr-only">');
+    expect(homeHtml).toContain("aria-sort=");
+
+    // Methodology polish: .doc-link style, responsive sticky offset, color-scheme meta
+    expect(methHtml).toContain(".doc-link");
+    expect(methHtml).toContain("top: 64px;");
+    expect(methHtml).toContain("top: 58px;");
+    expect(methHtml).toContain('<meta name="color-scheme" content="light dark" />');
+  });
+
+  it("streams and rejects oversized chunked POST /private/v1/overrides with 413", async () => {
+    const { kv } = createMemoryKv();
+    const bigPayload = new TextEncoder().encode("x".repeat(20_000));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bigPayload.slice(0, 10_000));
+        controller.enqueue(bigPayload.slice(10_000));
+        controller.close();
+      },
+    });
+    const req = new Request("https://tokens.pennysia.com/private/v1/overrides", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${TEST_ADMIN_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+
+    const res = await handleRequest(req, makeEnv({ OVERRIDES_KV: kv }));
+    expect(res.status).toBe(413);
+  });
+
+  it("fetches Jupiter Datapi 1m/1y chart series with downsampling, fail-closed null, and disabled buttons when absent", async () => {
+    const urls: string[] = [];
+    const chartFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      urls.push(url);
+      if (url.includes("interval=4_HOUR")) {
+        return Response.json({
+          candles: Array.from({ length: 180 }, (_, i) => ({
+            time: 1_797_000_000 + i * 14_400,
+            close: 100 + i * 0.1,
+          })),
+        });
+      }
+      if (url.includes("interval=1_DAY")) {
+        return Response.json({
+          candles: Array.from({ length: 365 }, (_, i) => ({
+            time: 1_765_000_000 + i * 86_400,
+            close: 50 + i * 0.25,
+          })),
+        });
+      }
+      return new Response("Unavailable", { status: 503 });
+    };
+
+    const s1m = await fetchJupiterChartSeries(SOL_MINT, "1m", {
+      fetchImpl: chartFetch,
+      nowMs: 1_800_000_000_000,
+    });
+    const s1y = await fetchJupiterChartSeries(SOL_MINT, "1y", {
+      fetchImpl: chartFetch,
+      nowMs: 1_800_000_000_000,
+    });
+    expect(urls[0]).toContain("interval=4_HOUR");
+    expect(urls[0]).toContain("candles=180");
+    expect(urls[1]).toContain("interval=1_DAY");
+    expect(urls[1]).toContain("candles=365");
+    expect(s1m && s1m.length > 2 && s1m.length <= 168).toBe(true);
+    expect(s1y && s1y.length > 2 && s1y.length <= 168).toBe(true);
+
+    expect(
+      await fetchJupiterChartSeries("invalid-mint", "1m", { fetchImpl: chartFetch }),
+    ).toBeNull();
+    expect(
+      await fetchJupiterChartSeries(SOL_MINT, "1m", { fetchImpl: offlineFetch }),
+    ).toBeNull();
+
+    const { renderTokenDetailHtml } = await import("./token-detail.js");
+    const html = renderTokenDetailHtml({
+      token: {
+        mint: SOL_MINT,
+        symbol: "SOL",
+        name: "Solana",
+        decimals: 9,
+        program: "spl-token",
+        status: "verified",
+        lists: ["majors"],
+        sources: ["pennysia"],
+        logoUrl: "https://cdn.example.com/sol.png",
+        coingeckoId: "solana",
+        website: "https://solana.com",
+        notes: null,
+        advisory: "none",
+        risk: { mintAuthorityRevoked: true, freezeAuthorityRevoked: true, organicScore: 98 },
+        market: {
+          priceUsd: 150,
+          change1hPct: 0.1,
+          change24hPct: 1.2,
+          change7dPct: 3.4,
+          marketCapUsd: 70_000_000_000,
+          fdvUsd: 80_000_000_000,
+          marketCapRank: 5,
+          volume24hUsd: 2_000_000_000,
+          circulatingSupply: 460_000_000,
+          totalSupply: 580_000_000,
+          maxSupply: null,
+          liquidityUsd: 500_000_000,
+          holders: 3_000_000,
+          sparkline7d: Array.from({ length: 24 }, (_, i) => 145 + i * 0.2),
+        },
+      },
+      sparkline1m: null,
+      sparkline1y: null,
+      updatedAt: 1_800_000_000_000,
+      nonce: "chart-disabled-nonce",
+    });
+    expect(html).toContain('data-chart-range="1m" aria-pressed="false" disabled');
+    expect(html).toContain('data-chart-range="1y" aria-pressed="false" disabled');
+  });
+
+  it("enforces Token-2022 criticalFlags from RPC and blocks lp_not_locked bypass when launchpadInferred is true", () => {
+    const nowMs = 1_800_000_000_000;
+    const baseCandidate: RawLaunchpadCandidate = {
+      mint: LIVE_NEW_MINT,
+      symbol: "TESTLP",
+      name: "Test Launchpad Token",
+      decimals: 6,
+      program: "spl-token", // caller initially assumed SPL
+      logoUrl: "https://cdn.example.com/testlp.png",
+      website: "https://example.com",
+      twitter: null,
+      telegram: null,
+      launchpad: "pump.fun",
+      launchpadInferred: true,
+      graduatedPool: "pool-1",
+      createdAtMs: nowMs - 48 * 60 * 60 * 1000,
+      priceUsd: 0.05,
+      change1hPct: 1,
+      change24hPct: 5,
+      marketCapUsd: 1_000_000,
+      fdvUsd: 1_000_000,
+      liquidityUsd: 60_000,
+      volume24hUsd: 80_000,
+      organicVolume24hUsd: null,
+      sellVolume24hUsd: null,
+      numBuys24h: 120,
+      numSells24h: 110,
+      volume1hUsd: null,
+      trades1h: null,
+      traders1h: null,
+      trades24h: 230,
+      traders24h: 140,
+      holders: 600,
+      circulatingSupply: null,
+      totalSupply: null,
+      organicScore: null,
+      mintAuthorityDisabled: true,
+      freezeAuthorityDisabled: true,
+      topHoldersPct: 18,
+      devBalancePct: 1,
+      listedVenues: ["pumpswap"],
+      tags: [],
+    };
+
+    const t22Rpc: OnChainMintInspection = {
+      mint: LIVE_NEW_MINT,
+      exists: true,
+      isInitialized: true,
+      program: "token-2022",
+      decimals: 6,
+      mintAuthority: null,
+      freezeAuthority: null,
+      extensions: {
+        hasPermanentDelegate: true,
+        hasTransferHookProgram: false,
+        hasTransferHookAuthority: false,
+        hasNonTransferable: false,
+        hasPausable: false,
+        hasDefaultFrozenState: false,
+        hasMintCloseAuthority: false,
+        transferFeeBps: null,
+        hasTransferFeeAuthority: false,
+        metadataMutable: false,
+        extensionNames: ["permanentDelegate"],
+      },
+      criticalFlags: ["token2022_permanent_delegate"],
+    };
+
+    const rugCheckUnlocked = {
+      mint: LIVE_NEW_MINT,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      rawScore: 5,
+      riskScoreNormalized: 5,
+      lpLockedPct: 10,
+      hasDangerRisk: false,
+      dangerFlags: [] as string[],
+      warnFlags: [] as string[],
+      hardRejectReasons: [] as string[],
+    };
+
+    const verdict = evaluateLaunchpadCandidate(
+      baseCandidate,
+      t22Rpc,
+      nowMs,
+      rugCheckUnlocked,
+    );
+    expect(verdict.admitted).toBe(false);
+    expect(verdict.reasons).toContain("token2022_permanent_delegate");
+    expect(verdict.reasons).toContain("lp_not_locked");
   });
 });

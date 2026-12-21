@@ -57,6 +57,7 @@ export interface MarketProvenance {
   volume24h?: string | null;
   liquidity?: string | null;
   holders?: string | null;
+  sparkline7d?: string | null;
 }
 
 export interface PipelineStats {

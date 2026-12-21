@@ -10,6 +10,7 @@ import {
   PENNYSIA_LOGO_LIGHT_SVG,
 } from "./brand.js";
 import { runScheduledVerificationSweep } from "./d1-store.js";
+import { classifyTokenOrigin, computeTokenRiskFlags } from "./filtration.js";
 import {
   deleteKvOverride,
   type GetPrivateRegistryOptions,
@@ -71,11 +72,43 @@ function htmlSecurityHeaders(
     "content-security-policy": csp,
     "cache-control": cacheControl,
     vary: "Cookie",
+    "strict-transport-security": "max-age=31536000; includeSubDomains",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
     "referrer-policy": "no-referrer",
     "permissions-policy": "camera=(), microphone=(), geolocation=()",
   };
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === "localhost" || lower === "127.0.0.1" || lower === "[::1]" || lower === "::1";
+}
+
+function resolveSiteOrigin(request: Request, url: URL): string {
+  if (url.protocol === "https:" || isLocalHostname(url.hostname)) {
+    return url.origin;
+  }
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedProto === "https") {
+    return `https://${url.host}`;
+  }
+  const cfVisitor = request.headers.get("cf-visitor");
+  if (cfVisitor) {
+    try {
+      const parsed = JSON.parse(cfVisitor) as { scheme?: unknown };
+      if (typeof parsed.scheme === "string" && parsed.scheme.toLowerCase() === "https") {
+        return `https://${url.host}`;
+      }
+    } catch {
+      // Ignore malformed cf-visitor header
+    }
+  }
+  return url.origin;
 }
 
 async function readJsonBodyBounded(
@@ -98,19 +131,40 @@ async function readJsonBodyBounded(
     }
   }
 
-  let text: string;
-  try {
-    text = await request.text();
-  } catch {
-    return { ok: false, status: 400, error: "Failed to read request body" };
-  }
+  let text = "";
+  if (request.body) {
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_OVERRIDE_BODY_BYTES) {
+          await reader.cancel().catch(() => {});
+          return {
+            ok: false,
+            status: 413,
+            error: "Request body exceeds size limit",
+          };
+        }
+        chunks.push(value);
+      }
+    } catch {
+      return { ok: false, status: 400, error: "Failed to read request body" };
+    } finally {
+      reader.releaseLock();
+    }
 
-  if (new TextEncoder().encode(text).byteLength > MAX_OVERRIDE_BODY_BYTES) {
-    return {
-      ok: false,
-      status: 413,
-      error: "Request body exceeds size limit",
-    };
+    const combined = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      combined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    text = new TextDecoder().decode(combined);
   }
 
   try {
@@ -128,6 +182,7 @@ export async function handleRequest(
   const url = new URL(request.url);
   const { pathname } = url;
   const method = request.method.toUpperCase();
+  const siteOrigin = resolveSiteOrigin(request, url);
 
   // 0. Static Pennysia brand SVG assets (/favicon.svg, /icon.svg, /brand/logo-on-light.svg)
   if (
@@ -178,7 +233,7 @@ export async function handleRequest(
       "User-agent: *",
       "Allow: /",
       "Disallow: /private/",
-      `Sitemap: ${url.origin}/sitemap.xml`,
+      `Sitemap: ${siteOrigin}/sitemap.xml`,
       "",
     ].join("\n");
     return new Response(method === "HEAD" ? null : robots, {
@@ -200,11 +255,11 @@ export async function handleRequest(
       .toISOString()
       .slice(0, 10);
     const urls = [
-      `  <url><loc>${escapeHtml(url.origin)}/</loc><lastmod>${lastMod}</lastmod><changefreq>hourly</changefreq><priority>1.0</priority></url>`,
-      `  <url><loc>${escapeHtml(url.origin)}/methodology</loc><lastmod>${lastMod}</lastmod><changefreq>daily</changefreq><priority>0.9</priority></url>`,
+      `  <url><loc>${escapeHtml(siteOrigin)}/</loc><lastmod>${lastMod}</lastmod><changefreq>hourly</changefreq><priority>1.0</priority></url>`,
+      `  <url><loc>${escapeHtml(siteOrigin)}/methodology</loc><lastmod>${lastMod}</lastmod><changefreq>daily</changefreq><priority>0.9</priority></url>`,
       ...publicTokens.map(
         (t) =>
-          `  <url><loc>${escapeHtml(url.origin)}/token/${encodeURIComponent(t.mint)}</loc><lastmod>${lastMod}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>`,
+          `  <url><loc>${escapeHtml(siteOrigin)}/token/${encodeURIComponent(t.mint)}</loc><lastmod>${lastMod}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>`,
       ),
     ].join("\n");
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
@@ -233,7 +288,7 @@ export async function handleRequest(
       updatedAt: snapshot.updatedAt,
       nonce,
       upbAppUrl: env.UPB_APP_URL,
-      siteOrigin: url.origin,
+      siteOrigin,
       snapshot,
       theme: initialTheme,
     });
@@ -242,7 +297,7 @@ export async function handleRequest(
       status: 200,
       headers: htmlSecurityHeaders(
         buildShowcaseCsp(nonce),
-        "public, max-age=60, stale-while-revalidate=300",
+        "private, no-store",
       ),
     });
   }
@@ -260,14 +315,14 @@ export async function handleRequest(
       publicTokens,
       nonce,
       tradeBaseUrl: env.UPB_APP_URL,
-      siteOrigin: url.origin,
+      siteOrigin,
       initialTheme,
     });
     return new Response(method === "HEAD" ? null : html, {
       status: 200,
       headers: htmlSecurityHeaders(
         buildMethodologyCsp(nonce),
-        "public, max-age=120",
+        "private, no-store",
       ),
     });
   }
@@ -510,6 +565,53 @@ export async function handleRequest(
         (rpcValid ? onDemandRpc!.extensions.metadataMutable : null),
     };
 
+    if (onDemandJup || rpcValid) {
+      const originInfo = classifyTokenOrigin({
+        mint: token.mint,
+        symbol: token.symbol,
+        name: token.name,
+        lists: token.lists,
+        sources: token.sources,
+        launchpad: token.launchpad ?? null,
+      });
+      const isCoreCurated =
+        token.sources.includes("pennysia") ||
+        token.sources.includes("kv-override");
+      const admissionSources = new Set([
+        "tokens.xyz",
+        "jupiter",
+        "sanctum",
+        "raydium",
+        "orca",
+        "backpack",
+        "sunrise",
+      ]);
+      const admissionSourceCount = token.sources.filter((s) =>
+        admissionSources.has(s),
+      ).length;
+      mergedRisk.flags = computeTokenRiskFlags({
+        advisory: token.advisory,
+        mintAuthorityRevoked: mergedRisk.mintAuthorityRevoked,
+        freezeAuthorityRevoked: mergedRisk.freezeAuthorityRevoked,
+        organicScore: mergedRisk.organicScore,
+        topHoldersPct: mergedRisk.topHoldersPct ?? null,
+        devBalancePct: mergedRisk.devBalancePct ?? null,
+        liquidityUsd: mergedMarket.liquidityUsd,
+        sellVolume24hUsd: mergedRisk.sellVolume24hUsd ?? null,
+        numSells24h: mergedRisk.numSells24h ?? null,
+        priceDivergencePct: token.priceDivergencePct ?? null,
+        rpcVerified: mergedRisk.rpcVerified ?? null,
+        metadataMutable: mergedRisk.metadataMutable ?? null,
+        graduatedPool: mergedRisk.graduatedPool ?? null,
+        rugcheckScore: mergedRisk.rugcheckScore ?? null,
+        lpLockedPct: mergedRisk.lpLockedPct ?? null,
+        roundtripSellable: mergedRisk.roundtripSellable ?? null,
+        expectedIssuerAuthority: originInfo.expectedIssuerAuthority,
+        admissionSourceCount,
+        isCoreCurated,
+      });
+    }
+
     const mergedTwitter = token.socials?.twitter ?? onDemandJup?.twitter ?? null;
     const mergedTelegram = token.socials?.telegram ?? onDemandJup?.telegram ?? null;
     const enrichedToken =
@@ -542,7 +644,7 @@ export async function handleRequest(
       updatedAt: snapshot.updatedAt,
       nonce,
       upbAppUrl: env.UPB_APP_URL,
-      siteOrigin: url.origin,
+      siteOrigin,
       theme: initialTheme,
     });
 
@@ -550,7 +652,7 @@ export async function handleRequest(
       status: 200,
       headers: htmlSecurityHeaders(
         csp,
-        "public, max-age=60, stale-while-revalidate=300",
+        "private, no-store",
       ),
     });
   }

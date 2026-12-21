@@ -369,7 +369,7 @@ export async function saveNamedCursorOffsetInD1(
 export async function saveCrawlCursorsInD1(
   db: D1Database | undefined,
   next: CrawlCursorState | undefined,
-  discoveredDelta: number,
+  _discoveredDelta: number,
   nowMs: number,
 ): Promise<void> {
   if (!db || !next) return;
@@ -389,14 +389,13 @@ export async function saveCrawlCursorsInD1(
         db
           .prepare(
             `INSERT INTO crawl_cursors (source_id, next_page, next_cursor, total_discovered, updated_at)
-             VALUES (?, ?, ?, ?, ?)
+             VALUES (?, ?, ?, 0, ?)
              ON CONFLICT(source_id) DO UPDATE SET
                next_page = excluded.next_page,
                next_cursor = excluded.next_cursor,
-               total_discovered = crawl_cursors.total_discovered + excluded.total_discovered,
                updated_at = excluded.updated_at`,
           )
-          .bind(sourceId, nextPage, nextCursor, Math.max(0, discoveredDelta), nowMs),
+          .bind(sourceId, nextPage, nextCursor, nowMs),
       ),
     );
   } catch {
@@ -844,11 +843,14 @@ export async function upsertAutoVerifiedInD1(
           nowMs,
         ),
     );
-    written += 1;
   }
 
   try {
-    await db.batch(statements);
+    // D1 batch limit safety: chunk writes in groups of 80 statements
+    for (let i = 0; i < statements.length; i += 80) {
+      await db.batch(statements.slice(i, i + 80));
+      written += Math.min(80, statements.length - i);
+    }
     return written;
   } catch (err) {
     console.error(
@@ -857,7 +859,7 @@ export async function upsertAutoVerifiedInD1(
         error: err instanceof Error ? err.message : String(err),
       }),
     );
-    return 0;
+    return written;
   }
 }
 
@@ -943,9 +945,23 @@ export async function runScheduledVerificationSweep(
   let sellabilityRejected = 0;
   const sellableAdmitted = new Map<string, LaunchpadTokenRecord>();
   for (const [mint, rec] of launchpads.admitted) {
+    // Defer D1 promotion until RugCheck explicitly scored the mint
+    if (rec.rugcheckScore === null) {
+      continue;
+    }
     const probe = sellabilityMap.get(mint);
-    if (probe && probe.sellable === false) {
+    const prev = existingAudits.get(mint);
+    const prevFreshSellable =
+      prev && nowMs - prev.auditedAt < D1_AUTO_VERIFIED_MAX_AGE_MS
+        ? prev.roundtripSellable
+        : null;
+    const isSellable = probe ? probe.sellable : prevFreshSellable;
+    if (isSellable === false) {
       sellabilityRejected += 1;
+      continue;
+    }
+    if (isSellable !== true) {
+      // Defer promotion until an explicit round-trip sellability probe passes
       continue;
     }
     sellableAdmitted.set(mint, rec);
@@ -1284,7 +1300,7 @@ export async function runScheduledVerificationSweep(
             return false;
           }
           const rc = rcMap.get(c.mint);
-          if (rc && !evaluateRugCheckSafety(rc).safe) {
+          if (!rc || !evaluateRugCheckSafety(rc).safe) {
             return false;
           }
           return true;
@@ -1311,8 +1327,14 @@ export async function runScheduledVerificationSweep(
         const promoteStmts: D1PreparedStatement[] = [];
         for (const c of verifiedCg) {
           const probe = cgSellMap.get(c.mint);
-          if (probe && probe.sellable === false) {
+          const prevSellable = existingAudits.get(c.mint)?.roundtripSellable ?? null;
+          const isSellable = probe ? probe.sellable : prevSellable;
+          if (isSellable === false) {
             sellabilityRejected += 1;
+            continue;
+          }
+          if (isSellable !== true) {
+            // Defer promotion until an explicit round-trip sellability probe passes
             continue;
           }
           const rpc = rpcMap.get(c.mint)!;
@@ -1567,7 +1589,7 @@ export async function runScheduledVerificationSweep(
                ) VALUES (?, ?, ?, 0, NULL, NULL, NULL, '[]', NULL, NULL, 0, NULL, NULL, ?, ?, ?, ?)
                ON CONFLICT(mint) DO UPDATE SET
                  holders_count = excluded.holders_count,
-                 audited_at = excluded.audited_at`,
+                 audited_at = CASE WHEN token_audits.rpc_verified = 1 THEN token_audits.audited_at ELSE excluded.audited_at END`,
             )
             .bind(
               target.mint,

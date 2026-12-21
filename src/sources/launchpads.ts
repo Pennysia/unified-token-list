@@ -179,6 +179,8 @@ export interface RawLaunchpadCandidate {
   twitter: string | null;
   telegram: string | null;
   launchpad: string;
+  /** True when `launchpad` was inferred from pool venue or mint suffix rather than authoritatively reported. */
+  launchpadInferred?: boolean;
   graduatedPool: string | null;
   createdAtMs: number | null;
   priceUsd: number | null;
@@ -437,9 +439,10 @@ export function evaluateLaunchpadCandidate(
       reasons.push("single_venue_rugcheck_required");
     } else {
       const protocolBurnsLp =
-        lpKey === "pump.fun" ||
-        lpKey === "raydium-launchlab" ||
-        lpKey === "letsbonk.fun";
+        candidate.launchpadInferred !== true &&
+        (lpKey === "pump.fun" ||
+          lpKey === "raydium-launchlab" ||
+          lpKey === "letsbonk.fun");
       if (
         !protocolBurnsLp &&
         (rugCheck.lpLockedPct === null ||
@@ -505,22 +508,29 @@ export function evaluateLaunchpadCandidate(
   }
 
   // Mandatory on-chain Solana RPC inspection for Token-2022 (and whenever RPC ran)
-  if (candidate.program === "token-2022") {
+  if (candidate.program === "token-2022" || rpcInspection?.program === "token-2022") {
     if (!rpcInspection || !rpcInspection.exists || !rpcInspection.isInitialized) {
       reasons.push("token2022_rpc_unverified");
     } else if (rpcInspection.criticalFlags.length > 0) {
       for (const flag of rpcInspection.criticalFlags) {
-        reasons.push(flag);
+        if (!reasons.includes(flag)) reasons.push(flag);
       }
     }
   } else if (rpcInspection) {
     if (!rpcInspection.exists || !rpcInspection.isInitialized) {
       reasons.push("mint_account_missing");
-    } else if (
-      rpcInspection.mintAuthority !== null ||
-      rpcInspection.freezeAuthority !== null
-    ) {
-      reasons.push("rpc_authority_active");
+    } else {
+      if (
+        rpcInspection.mintAuthority !== null ||
+        rpcInspection.freezeAuthority !== null
+      ) {
+        reasons.push("rpc_authority_active");
+      }
+      if (rpcInspection.criticalFlags.length > 0) {
+        for (const flag of rpcInspection.criticalFlags) {
+          if (!reasons.includes(flag)) reasons.push(flag);
+        }
+      }
     }
   }
 
@@ -707,6 +717,7 @@ function venueRecordToLaunchpadCandidate(
     twitter: rec.twitter,
     telegram: rec.telegram,
     launchpad: effectiveLp,
+    launchpadInferred: rawLp ? rec.launchpadInferred === true : true,
     graduatedPool: rec.graduatedPool,
     createdAtMs: rec.pairCreatedAtMs,
     priceUsd: rec.priceUsd,

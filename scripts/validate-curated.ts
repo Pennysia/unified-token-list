@@ -1,9 +1,58 @@
+import rawBlockedData from "../data/blocked.json";
 import rawCuratedData from "../data/curated.json";
 import {
   CURATED_LIST_SPECS,
   type CuratedSeedToken,
+  isValidSolanaMint,
   validateCuratedSeedToken,
 } from "../src/types.js";
+
+function validateBlockedFile(data: unknown): {
+  mints: Set<string>;
+  errors: string[];
+} {
+  const errors: string[] = [];
+  const mints = new Set<string>();
+  if (!Array.isArray(data)) {
+    return { mints, errors: ["data/blocked.json must be a JSON array"] };
+  }
+  for (let i = 0; i < data.length; i += 1) {
+    const item = data[i] as {
+      mint?: unknown;
+      symbol?: unknown;
+      reason?: unknown;
+      blockedAt?: unknown;
+    };
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      errors.push(`blocked[${i}] must be a JSON object`);
+      continue;
+    }
+    if (!isValidSolanaMint(item.mint)) {
+      errors.push(`blocked[${i}].mint must be a valid 32-byte Base58 Solana address`);
+      continue;
+    }
+    if (mints.has(item.mint)) {
+      errors.push(`blocked[${i}].mint duplicates ${item.mint}`);
+      continue;
+    }
+    if (typeof item.symbol !== "string" || item.symbol.trim().length === 0) {
+      errors.push(`blocked[${i}].symbol must be a non-empty string`);
+    }
+    if (typeof item.reason !== "string" || item.reason.trim().length === 0) {
+      errors.push(`blocked[${i}].reason must be a non-empty string`);
+    }
+    if (
+      item.blockedAt !== undefined &&
+      (typeof item.blockedAt !== "number" ||
+        !Number.isInteger(item.blockedAt) ||
+        item.blockedAt <= 0)
+    ) {
+      errors.push(`blocked[${i}].blockedAt must be a positive integer epoch ms timestamp`);
+    }
+    mints.add(item.mint);
+  }
+  return { mints, errors };
+}
 
 function validateCuratedFile(data: unknown): {
   tokens: CuratedSeedToken[];
@@ -42,14 +91,25 @@ function validateCuratedFile(data: unknown): {
   return { tokens, errors };
 }
 
-const { tokens, errors } = validateCuratedFile(rawCuratedData);
+const { mints: blockedMints, errors: blockedErrors } =
+  validateBlockedFile(rawBlockedData);
+const { tokens, errors: curatedErrors } = validateCuratedFile(rawCuratedData);
+const overlapErrors: string[] = [];
+for (const tok of tokens) {
+  if (blockedMints.has(tok.mint)) {
+    overlapErrors.push(
+      `Mint ${tok.mint} (${tok.symbol}) appears in both data/curated.json and data/blocked.json`,
+    );
+  }
+}
+const errors = [...blockedErrors, ...curatedErrors, ...overlapErrors];
 
 if (errors.length > 0) {
   console.error(`Curated registry validation FAILED (${errors.length} error(s)):`);
   for (const err of errors) {
     console.error(`  - ${err}`);
   }
-  throw new Error("data/curated.json validation failed");
+  process.exit(1);
 }
 
 const listCounts = new Map<string, number>();

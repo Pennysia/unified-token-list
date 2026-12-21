@@ -190,6 +190,14 @@ export async function fetchCoinGeckoTokenProfile(
   };
 
   if (useCache) {
+    for (const [key, entry] of inMemoryProfileCache) {
+      if (
+        now - entry.fetchedAt < 0 ||
+        now - entry.fetchedAt >= COINGECKO_PROFILE_CACHE_TTL_MS
+      ) {
+        inMemoryProfileCache.delete(key);
+      }
+    }
     if (inMemoryProfileCache.size >= MAX_CACHED_PROFILES) {
       const oldestKey = inMemoryProfileCache.keys().next().value;
       if (oldestKey !== undefined) inMemoryProfileCache.delete(oldestKey);

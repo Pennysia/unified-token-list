@@ -546,8 +546,7 @@ type HeroPromoTone = "blue" | "violet" | "green" | "red";
 /**
  * Renders a hero highlight card wrapped in the main Pennysia web app's
  * institutional jewel two-tone gradient shell (`HeroPromoShell.module.css`),
- * with symbol-first identity, price + 24h change, edge-to-edge 88px LED DotSpark,
- * and bottom MCap | 24h Vol | Holders strip.
+ * with symbol-first identity, price + 24h change, and edge-to-edge 88px LED DotSpark.
  */
 function buildHighlightCardHtml(options: {
   label: string;
@@ -806,15 +805,15 @@ ${renderHtmlTagOpen(input.theme)}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Pennysia Tokens — Verified Solana Token Directory</title>
+  <title>Pennysia Tokens | Verified Solana Token Directory</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
   ${renderSeoHeadMeta({
-    title: "Pennysia Tokens — Verified Solana Token Directory",
+    title: "Pennysia Tokens | Verified Solana Token Directory",
     description: `Verified Solana token directory tracking ${verifiedCount.toLocaleString("en-US")}+ assets across ${sourceCount} trusted sources with on-chain RPC audits, RugCheck safety verification, and live market data.`,
     canonicalPath: "/",
     siteOrigin: input.siteOrigin,
     ogType: "website",
-    imageAlt: "Pennysia Tokens — Verified Solana Token Directory",
+    imageAlt: "Pennysia Tokens | Verified Solana Token Directory",
     nonce: input.nonce,
     jsonLd: {
       "@context": "https://schema.org",
@@ -887,6 +886,18 @@ ${SHARED_THEME_CSS}
       --globe-rim-stroke-w: 9;
       --globe-rim-dots-opacity: 0.68;
       --globe-glow-blend: normal;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
     }
 
     .hero-stage {
@@ -1465,45 +1476,10 @@ ${SHARED_THEME_CSS}
       justify-content: center;
     }
 
-    .tc-foot {
-      display: block;
-      padding: 11px 15px 13px;
-    }
-
-    .tc-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      min-width: 0;
-      color: var(--text-low);
-      font-size: 12.5px;
-      white-space: nowrap;
-    }
-
-    .tc-stat {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      min-width: 0;
-    }
-
-    .tc-mcap-label {
-      color: var(--text-extra-low);
-      font-weight: 500;
-    }
-
     .tc-ico {
       flex: none;
       display: block;
       color: var(--text-extra-low);
-    }
-
-    .tc-sep {
-      flex: none;
-      width: 1px;
-      height: 11px;
-      background: var(--border-medium);
     }
 
     /* Directory Two-Column Sidebar Layout (sticky desktop rail + mobile slide-over drawer) */
@@ -2003,24 +1979,6 @@ ${SHARED_THEME_CSS}
       display: none;
     }
 
-    /* Compact toolbar above table */
-    .dir-toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      min-height: 36px;
-      margin-bottom: 12px;
-    }
-
-    .dir-toolbar-left {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      min-width: 0;
-    }
-
     .filter-drawer-btn {
       display: none;
       align-items: center;
@@ -2134,17 +2092,6 @@ ${SHARED_THEME_CSS}
       font-weight: 500;
       white-space: nowrap;
       cursor: help;
-    }
-
-    @media (max-width: 600px) {
-      .source-select {
-        height: 30px;
-        font-size: 11.5px;
-        max-width: 116px;
-        padding: 0 22px 0 9px;
-        background-position: calc(100% - 12px) 12px, calc(100% - 7px) 12px;
-      }
-      .filter-bar { gap: 8px; }
     }
 
     /* Rounded bordered table frame with transparent content canvas & distinct header band */
@@ -2546,13 +2493,16 @@ ${SHARED_THEME_CSS}
         border-bottom: none;
         padding: 16px 14px 80px;
         opacity: 1;
-        visibility: visible;
-        pointer-events: auto;
+        visibility: hidden;
+        pointer-events: none;
         transform: translateX(-104%);
-        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 220ms;
       }
       .dir-sidebar.is-open {
+        visibility: visible;
+        pointer-events: auto;
         transform: translateX(0);
+        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0s;
       }
       .dir-sidebar-inner {
         width: 100%;
@@ -2568,11 +2518,16 @@ ${SHARED_THEME_CSS}
         background: var(--card);
         border-top: 1px solid var(--border-light);
         border-right: 1px solid var(--border-light);
+        visibility: hidden;
+        pointer-events: none;
         transform: translateX(-104%);
-        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 220ms;
       }
       .side-mobile-footer.is-open {
+        visibility: visible;
+        pointer-events: auto;
         transform: translateX(0);
+        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0s;
       }
       .side-apply-btn {
         width: 100%;
@@ -2637,7 +2592,19 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 680px) {
-      .hero-stage { margin: 0 auto 32px; padding-top: 2px; }
+      .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .hero-stage { margin: 0 auto 32px; padding-top: 2px; }
       .highlights {
         display: flex;
         flex-wrap: nowrap;
@@ -2766,6 +2733,7 @@ ${SHARED_THEME_CSS}
 
   <div class="page-shell">
     <section class="hero-stage" aria-label="Registry overview and market highlights">
+      <h1 class="sr-only">Pennysia Tokens | Verified Solana Token Directory</h1>
       <div class="hero-globe-wrap" aria-hidden="true">
         ${HERO_HALF_GLOBE_SVG}
       </div>
@@ -2903,28 +2871,28 @@ ${SHARED_THEME_CSS}
             <table>
               <thead>
                 <tr>
-                  <th class="col-rank">
+                  <th class="col-rank" aria-sort="ascending">
                     <button type="button" class="sort-btn is-sorted" data-sort="rank" data-sort-dir="asc" title="Reset to default rank order"># ${SORT_TRIANGLES_SVG}</button>
                   </th>
-                  <th class="col-name">
+                  <th class="col-name" aria-sort="none">
                     <button type="button" class="sort-btn" data-sort="name">Token ${SORT_TRIANGLES_SVG}</button>
                   </th>
-                  <th class="col-num col-price">
+                  <th class="col-num col-price" aria-sort="none">
                     <button type="button" class="sort-btn" data-sort="price">Price ${SORT_TRIANGLES_SVG}</button>
                   </th>
-                  <th class="col-num col-change">
+                  <th class="col-num col-change" aria-sort="none">
                     <button type="button" class="sort-btn" data-sort="change24h">24h ${SORT_TRIANGLES_SVG}</button>
                   </th>
-                  <th class="col-num col-mcap">
+                  <th class="col-num col-mcap" aria-sort="none">
                     <button type="button" class="sort-btn" data-sort="mcap">Market Cap ${SORT_TRIANGLES_SVG}</button>
                   </th>
-                  <th class="col-num col-vol">
+                  <th class="col-num col-vol" aria-sort="none">
                     <button type="button" class="sort-btn" data-sort="vol24h">${FLAME_ICON_SVG}<span>Volume</span> ${SORT_TRIANGLES_SVG}</button>
                   </th>
-                  <th class="col-num col-liq">
+                  <th class="col-num col-liq" aria-sort="none">
                     <button type="button" class="sort-btn" data-sort="liq">${LIQUIDITY_ICON_SVG}<span>Liquidity</span> ${SORT_TRIANGLES_SVG}</button>
                   </th>
-                  <th class="col-num col-holders">
+                  <th class="col-num col-holders" aria-sort="none">
                     <button type="button" class="sort-btn" data-sort="holders">${HOLDERS_ICON_SVG}<span>Holders</span> ${SORT_TRIANGLES_SVG}</button>
                   </th>
                 </tr>
@@ -2998,10 +2966,16 @@ ${rowsHtml}
 
       function createFilterLogoNode(id, label) {
         const wrap = el("span", "brand-ico-wrap filter-ico-wrap");
-        const svgMarkup = ISSUER_BRAND_SVGS[id];
-        if (svgMarkup) {
-          wrap.innerHTML = svgMarkup;
-          return wrap;
+        if (Object.prototype.hasOwnProperty.call(ISSUER_BRAND_SVGS, id)) {
+          const svgMarkup = ISSUER_BRAND_SVGS[id];
+          if (svgMarkup && typeof DOMParser !== "undefined") {
+            const doc = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+            const svgNode = doc.documentElement;
+            if (svgNode && svgNode.nodeName.toLowerCase() === "svg") {
+              wrap.appendChild(document.importNode(svgNode, true));
+              return wrap;
+            }
+          }
         }
         const monoText = String(label || id).replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "?";
         const mono = el("span", "filter-mono", monoText);
@@ -3104,7 +3078,7 @@ ${rowsHtml}
         if (a >= 1) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
         if (a >= 0.01) return sign + "$" + a.toFixed(4);
         if (a >= 0.0001) return sign + "$" + a.toFixed(6);
-        const m = /^(\d)\.(\d+)e-(\d+)$/.exec(a.toExponential(2));
+        const m = /^(\\d)\\.(\\d+)e-(\\d+)$/.exec(a.toExponential(2));
         if (m && Number(m[3]) - 1 >= 4) {
           const sub = String(Number(m[3]) - 1).split("").map((c) => SUBS[Number(c)] || c).join("");
           return sign + "$0.0" + sub + m[1] + m[2];
@@ -3376,13 +3350,17 @@ ${rowsHtml}
           const key = btn.getAttribute("data-sort");
           const isRankDefault = key === "rank" && sortKey === "default";
           const active = key === sortKey || isRankDefault;
+          const th = btn.closest("th");
           btn.classList.toggle("is-sorted", active);
           if (isRankDefault) {
             btn.setAttribute("data-sort-dir", "asc");
+            if (th) th.setAttribute("aria-sort", "ascending");
           } else if (active) {
             btn.setAttribute("data-sort-dir", sortDir);
+            if (th) th.setAttribute("aria-sort", sortDir === "asc" ? "ascending" : "descending");
           } else {
             btn.removeAttribute("data-sort-dir");
+            if (th) th.setAttribute("aria-sort", "none");
           }
         }
       }
@@ -3416,9 +3394,15 @@ ${rowsHtml}
       }
 
       function setDrawerOpen(open) {
-        if (sidebarEl) sidebarEl.classList.toggle("is-open", open);
+        if (sidebarEl) {
+          sidebarEl.classList.toggle("is-open", open);
+          if (window.innerWidth <= 1080) sidebarEl.inert = !open;
+        }
         if (drawerBackdrop) drawerBackdrop.classList.toggle("is-open", open);
-        if (drawerFooterEl) drawerFooterEl.classList.toggle("is-open", open);
+        if (drawerFooterEl) {
+          drawerFooterEl.classList.toggle("is-open", open);
+          if (window.innerWidth <= 1080) drawerFooterEl.inert = !open;
+        }
         if (drawerBtn) drawerBtn.setAttribute("aria-expanded", open ? "true" : "false");
         document.body.classList.toggle("drawer-open", open);
       }
@@ -3902,6 +3886,9 @@ ${rowsHtml}
         if (window.innerWidth <= 1080) {
           desktopSidebarOpen = false;
           directoryLayoutEl.classList.remove("is-sidebar-visible");
+          const drawerOpen = Boolean(sidebarEl && sidebarEl.classList.contains("is-open"));
+          if (sidebarEl) sidebarEl.inert = !drawerOpen;
+          if (drawerFooterEl) drawerFooterEl.inert = !drawerOpen;
           return;
         }
         const y = window.scrollY || window.pageYOffset || 0;
@@ -3911,6 +3898,8 @@ ${rowsHtml}
           desktopSidebarOpen = false;
         }
         directoryLayoutEl.classList.toggle("is-sidebar-visible", desktopSidebarOpen);
+        if (sidebarEl) sidebarEl.inert = !desktopSidebarOpen;
+        if (drawerFooterEl) drawerFooterEl.inert = true;
       }
 
       if (sidebarEl) {
@@ -4130,6 +4119,16 @@ ${rowsHtml}
         svg.replaceChildren(frag);
       }
 
+      function resolveSparkColor(token) {
+        const tone = fmtPct(token.c24).tone;
+        if (tone === "neg") return "var(--chart-down)";
+        if (tone === "pos") return "var(--chart-up)";
+        if (Array.isArray(token.sp) && token.sp.length >= 2 && token.sp[token.sp.length - 1] < token.sp[0]) {
+          return "var(--chart-down)";
+        }
+        return "var(--chart-up)";
+      }
+
       const heroCards = Array.from(document.querySelectorAll(".tc-card[data-mint]"));
       for (const card of heroCards) {
         const mint = card.getAttribute("data-mint");
@@ -4144,7 +4143,7 @@ ${rowsHtml}
         const origPrice = priceEl.textContent || "";
         const origChange = changeEl ? changeEl.textContent || "" : "";
         const origChangeCls = changeEl ? changeEl.className : "";
-        const baseColor = fmtPct(token.c24).tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
+        const baseColor = resolveSparkColor(token);
         let liveCols = 64;
 
         const syncCardDots = (w) => {
@@ -4259,7 +4258,7 @@ ${rowsHtml}
           }
           const frac = (event.clientX - rect.left) / rect.width;
           const pt = sampleDotPoint(token.sp, frac, 60, 16);
-          const baseColor = fmtPct(token.c24).tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
+          const baseColor = resolveSparkColor(token);
           renderScrubMarker(svg, pt.x, pt.y, baseColor, 0.52);
           const pEl = row.querySelector("td.col-price");
           const cEl = row.querySelector("td.col-change");
@@ -4308,6 +4307,11 @@ ${rowsHtml}
           const fallback = img.nextElementSibling;
           if (fallback) fallback.hidden = false;
         });
+        if (img.complete && img.naturalWidth === 0) {
+          img.hidden = true;
+          const fallback = img.nextElementSibling;
+          if (fallback) fallback.hidden = false;
+        }
       }
 
 ${THEME_TOGGLE_CLIENT_JS}

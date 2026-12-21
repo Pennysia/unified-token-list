@@ -228,6 +228,18 @@ export function parseOnChainMintAccount(
   };
 }
 
+function redactRpcUrls(message: string, rpcUrl: string): string {
+  let hostLabel = "[redacted-url]";
+  try {
+    hostLabel = new URL(rpcUrl).hostname;
+  } catch {
+    // Keep generic redaction label
+  }
+  return message
+    .replaceAll(rpcUrl, hostLabel)
+    .replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted-url]");
+}
+
 /**
  * Batch-inspects up to 100 Solana mint accounts in a single `getMultipleAccounts`
  * Mainnet RPC call. Fails closed (omits mints from returned map) on RPC error/timeout.
@@ -343,7 +355,10 @@ export async function inspectSolanaMintsOnChain(
           JSON.stringify({
             message: "solana rpc fetch error",
             host: new URL(rpcUrl).hostname,
-            error: err instanceof Error ? err.message : String(err),
+            error: redactRpcUrls(
+              err instanceof Error ? err.message : String(err),
+              rpcUrl,
+            ),
           }),
         );
         // Try fallback RPC endpoint if configured; otherwise fail closed

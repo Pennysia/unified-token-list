@@ -5,12 +5,13 @@ import {
 } from "./sources/launchpads.js";
 import { RUGCHECK_MAX_SAFE_RISK_SCORE } from "./sources/rugcheck.js";
 import {
-  DEFAULT_UPB_APP_URL,
   type PennysiaPrivateRegistryPayload,
   type RegistryToken,
+  resolveUpbAppUrl,
 } from "./types.js";
 import {
   buildBrandLogoIndex,
+  buildStrictCsp,
   COMMAND_PALETTE_CLIENT_JS,
   computeDuplicateSymbolSet,
   escapeHtml,
@@ -30,18 +31,7 @@ import {
 } from "./ui-shared.js";
 
 export function buildMethodologyCsp(nonce: string): string {
-  return [
-    "default-src 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
-    "frame-ancestors 'none'",
-    "object-src 'none'",
-    `script-src 'nonce-${nonce}'`,
-    `style-src 'nonce-${nonce}'`,
-    "img-src https: data: 'self'",
-    "font-src 'self'",
-    "connect-src 'none'",
-  ].join("; ");
+  return buildStrictCsp(nonce);
 }
 
 export interface RenderMethodologyOptions {
@@ -115,7 +105,8 @@ export function renderMethodologyHtml(
   options: RenderMethodologyOptions,
 ): string {
   const { snapshot, publicTokens, nonce } = options;
-  const tradeBaseUrl = options.tradeBaseUrl ?? DEFAULT_UPB_APP_URL;
+  const safeNonce = escapeHtml(nonce);
+  const tradeBaseUrl = resolveUpbAppUrl(options.tradeBaseUrl);
   const pipe = snapshot.pipeline ?? createEmptyPipelineStats();
   const activeSet = new Set(snapshot.sourcesActive);
 
@@ -134,6 +125,7 @@ export function renderMethodologyHtml(
 
   const sourceRows: Array<{
     id: string;
+    logoId?: string;
     filterSourceId?: string;
     name: string;
     role: string;
@@ -245,7 +237,8 @@ export function renderMethodologyHtml(
       live: activeSet.has("coingecko"),
     },
     {
-      id: "jupiter",
+      id: "jupiter-datapi",
+      logoId: "jupiter",
       filterSourceId: "jupiter",
       name: "Jupiter Datapi (On-Chain Charts)",
       role: "On-Chain Charts",
@@ -257,10 +250,11 @@ export function renderMethodologyHtml(
 
   const sourceRowsHtml = sourceRows
     .map((s) => {
+      const logoKey = s.logoId ?? s.id;
       const logoHtml = renderBrandLogoHtml(
-        s.id,
+        logoKey,
         s.name,
-        brandLogos.resolveLogo(s.id),
+        brandLogos.resolveLogo(logoKey),
         20,
       );
       const titleHtml = s.filterSourceId
@@ -375,6 +369,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>How It Works | Pennysia Tokens</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
+  <meta name="color-scheme" content="light dark" />
   ${renderSeoHeadMeta({
     title: "How It Works | Pennysia Tokens",
     description: `Technical specification for how Pennysia Tokens discovers, verifies, filters, and continuously audits Solana tokens across ${snapshot.sourcesActive.length} sources, Solana Mainnet RPC, and RugCheck.`,
@@ -396,7 +391,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
       },
     },
   })}
-  <style nonce="${nonce}">
+  <style nonce="${safeNonce}">
     ${SHARED_THEME_CSS}
 
     html {
@@ -1049,6 +1044,19 @@ ${renderHtmlTagOpen(options.initialTheme)}
     }
 
     /* Callout Note */
+    .doc-link {
+      color: var(--text-extra-high);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-color: var(--border-medium);
+      transition: color 120ms ease, text-decoration-color 120ms ease;
+    }
+
+    .doc-link:hover {
+      color: var(--text-extra-high);
+      text-decoration-color: var(--text-extra-high);
+    }
+
     .doc-callout {
       margin-top: 16px;
       padding: 12px 14px;
@@ -1056,10 +1064,10 @@ ${renderHtmlTagOpen(options.initialTheme)}
       border: 1px solid var(--border-light);
       border-left: 3px solid var(--text-medium);
       background: var(--surface);
-      font-size: 12.5px;
+      font-size: 13px;
       line-height: 1.55;
       color: var(--text-medium);
-      font-family: var(--font-mono);
+      font-family: var(--font-sans);
     }
 
     /* Audience Guidance Grid (For Users / For Developers) */
@@ -1133,7 +1141,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
       .doc-mobile-bar {
         display: block;
         position: sticky;
-        top: 58px;
+        top: 64px;
         z-index: 30;
         background: var(--header-bg);
         backdrop-filter: blur(12px);
@@ -1295,6 +1303,10 @@ ${renderHtmlTagOpen(options.initialTheme)}
       }
       .doc-table td,
       .doc-table thead th { padding: 10px 11px; font-size: 12.5px; }
+    }
+
+    @media (max-width: 600px) {
+      .doc-mobile-bar { top: 58px; }
     }
   </style>
 </head>
@@ -1845,7 +1857,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
             <h3 class="doc-audience-title">Fork and self-host your own instance</h3>
             <ul class="doc-bullet-list">
               <li><strong>Dedicated resources per team.</strong> Pennysia keeps <code>/private/v1/tokens</code> private to <code>pennysia.com</code> so external API traffic never drains Pennysia's Cloudflare Workers or D1 quota.</li>
-              <li><strong>Deploy on your own Cloudflare account.</strong> Fork the repo, run <code>npx wrangler d1 create</code>, replace <code>database_id</code> in <code>wrangler.jsonc</code>, apply migrations, set your own secrets, and deploy.</li>
+              <li><strong>Deploy on your own Cloudflare account.</strong> Fork the repo, run <code>npx wrangler d1 create</code>, replace both <code>database_name</code> and <code>database_id</code> in <code>wrangler.jsonc</code>, optionally attach <code>OVERRIDES_KV</code>, apply migrations, set <code>PENNYSIA_TOKENS_API_KEY</code> and <code>ADMIN_TOKEN</code>, and deploy.</li>
               <li><strong>Use your own keys.</strong> Configure your own <code>PENNYSIA_TOKENS_API_KEY</code>, <code>ADMIN_TOKEN</code>, and optional upstream keys via <code>wrangler secret put</code>.</li>
             </ul>
           </div>
@@ -1853,10 +1865,12 @@ ${renderHtmlTagOpen(options.initialTheme)}
 
         <pre class="doc-code"><code>pnpm install --frozen-lockfile
 npx wrangler d1 create my-solana-tokens
-# Replace database_id in wrangler.jsonc with the output ID
+# Replace both database_name and database_id in wrangler.jsonc
+# Optionally create and bind OVERRIDES_KV for instant kill-switch overrides
 npx wrangler d1 migrations apply my-solana-tokens --remote
 npx wrangler secret put PENNYSIA_TOKENS_API_KEY
-pnpm deploy</code></pre>
+npx wrangler secret put ADMIN_TOKEN
+pnpm run deploy</code></pre>
       </section>
     </main>
   </div>
@@ -1864,8 +1878,8 @@ pnpm deploy</code></pre>
   ${renderSiteFooterHtml(tradeBaseUrl)}
   ${renderCommandPaletteHtml()}
 
-  <script id="palette-data" type="application/json" nonce="${nonce}">${paletteJson}</script>
-  <script nonce="${nonce}">
+  <script id="palette-data" type="application/json" nonce="${safeNonce}">${paletteJson}</script>
+  <script nonce="${safeNonce}">
     (function () {
       ${THEME_TOGGLE_CLIENT_JS}
       initThemeToggle();

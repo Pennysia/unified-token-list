@@ -15,7 +15,7 @@ Pennysia Unified Token List aggregates established registries and live Solana DE
 
 ## Key Features & Filtration Highlights
 
-- **2,250+ verified Solana tokens across 14+ sources:** Pennysia curated seed (`data/curated.json`), `tokens.xyz`, Jupiter Verified v2, Sanctum LSTs, Raydium, Orca, Backpack Exchange (crypto + `.US` tokenized equities), Sunrise (Wormhole/LayerZero gateway assets), PumpSwap, Raydium LaunchLab, Meteora DLMM/DAMM v2, DexScreener, and GeckoTerminal pools.
+- **Continuously verified Solana tokens across 14+ registries and DEX venues:** Pennysia curated seed (`data/curated.json`), `tokens.xyz`, Jupiter Verified v2, Sanctum LSTs, Raydium, Orca, Backpack Exchange (crypto + `.US` tokenized equities), Sunrise (Wormhole/LayerZero gateway assets), PumpSwap, Raydium LaunchLab, Meteora DLMM/DAMM v2, DexScreener, and GeckoTerminal pools.
 - **6-stage deterministic filtration pipeline:**
   1. Blocklist & emergency kill-switch (`data/blocked.json`, Raydium blacklist, optional `OVERRIDES_KV`).
   2. Unified multi-venue discovery (Solana mainnet only).
@@ -26,7 +26,7 @@ Pennysia Unified Token List aggregates established registries and live Solana DE
 - **Structured Asset Issuer vs. Data Source categorization:** filter by issuer (BlackRock, Circle, Ondo, Backed / xStocks, Backpack Securities, Superstate, Jito, Pump.fun, and more), data source, **Trading Hours** (`24/7` vs `Weekdays` for equities/commodities), and **Settlement** (`AMM` vs `Mint/Redeem`).
 - **Native SOL L1 handling:** correctly distinguishes native `SOL` as a gas token rather than an SPL token wrapper.
 - **UPB-style GlobalSearch modal:** interactive header search bar (`/` or `⌘K` / `Ctrl+K`) with a left category rail, 5-tab LED dot-sparkline feed carousel, `All` / `Watchlist` / `Recent` sortable market table, and full-screen mobile/tablet modal.
-- **Interactive 1D/7D LED dot-matrix sparklines & token detail pages (`/token/:mint`):** flat borderless specs, canonical mint + program ID copy controls, stacked pair logos for Solana DEX markets, and on-demand live telemetry fallbacks.
+- **Interactive LED dot-matrix sparklines & 4-range token detail pages (`/token/:mint`):** 24H/1W/1M/1Y price charts, flat borderless specs, canonical mint + program ID copy controls, stacked pair logos for Solana DEX markets, and on-demand live telemetry fallbacks.
 - **Hard security invariants:**
   - Zero CoinGecko data persisted to D1, KV, or disk (in-memory cache only).
   - Fail-closed `null` for any missing or unobserved metric (never synthesized `0`).
@@ -41,7 +41,7 @@ Pennysia Unified Token List aggregates established registries and live Solana DE
   - `GET /health` (minimal health probe without exposing mints or secrets)
   - `GET /robots.txt` and `GET /sitemap.xml`
 - **Strictly Private API (Pennysia's hosted instance):**
-  - `GET /private/v1/tokens` and `/private/v1/overrides*` require bearer authentication (`PENNYSIA_TOKENS_API_KEY` / `ADMIN_TOKEN`, SHA-256 + timing-safe compare) and return opaque `404 Not Found` whenever unconfigured, missing, or invalid.
+  - `GET /private/v1/tokens`, `/private/v1/overrides*`, and `POST /private/v1/sweep` require bearer authentication (`PENNYSIA_TOKENS_API_KEY` for read, `ADMIN_TOKEN` for overrides/sweep; SHA-256 + timing-safe compare) and return opaque `404 Not Found` whenever unconfigured, missing, or invalid.
   - Cloudflare Service Binding RPC (`env.PENNYSIA_TOKENS.getPrivateRegistry()`) is reserved for Pennysia's own web application so external traffic never consumes Pennysia's Workers or D1 quota.
   - **Want programmatic access?** Fork this repository and deploy your own instance on your Cloudflare account using the steps below.
 
@@ -79,16 +79,19 @@ Anyone can fork this repository and run an independent instance on their own Clo
    ```bash
    npx wrangler secret put PENNYSIA_TOKENS_API_KEY
    npx wrangler secret put ADMIN_TOKEN
-   # Optional upstream enrichment keys:
+   # Optional upstream enrichment & RPC keys:
+   npx wrangler secret put SOLANA_RPC_URL
    npx wrangler secret put TOKENS_XYZ_API_KEY
    npx wrangler secret put JUPITER_API_KEY
    npx wrangler secret put SUNRISE_API_KEY
    npx wrangler secret put COINGECKO_API_KEY
+   # Optional non-secret var in wrangler.jsonc "vars" (or .dev.vars locally):
+   # COINGECKO_PLAN = "pro" | "demo"
    ```
 
 6. **Validate and deploy:**
    ```bash
-   pnpm typecheck && pnpm validate && pnpm test && pnpm deploy
+   pnpm typecheck && pnpm validate && pnpm test && pnpm run deploy
    ```
 
 7. **Connect your own app** via authenticated HTTPS (`Authorization: Bearer <PENNYSIA_TOKENS_API_KEY>` on `GET /private/v1/tokens`) or a Cloudflare Service Binding (`getPrivateRegistry()`).
@@ -110,9 +113,9 @@ pnpm typecheck        # TypeScript strict check
 pnpm validate         # Validate data/curated.json (unique Base58 Solana mints, lists, HTTPS logos)
 pnpm audit:registry   # Schema, coverage, and symbol-collision audit (add --rpc --logos for live checks)
 pnpm curate add ...   # Safely add or update a curated mint in data/curated.json
-pnpm override list    # Manage live KV overrides via /private/v1/overrides (requires ADMIN_TOKEN)
+pnpm override list    # Manage live KV overrides via /private/v1/overrides (requires ADMIN_TOKEN; optional PENNYSIA_TOKENS_URL)
 pnpm test             # Run Vitest unit & integration suite
-pnpm deploy           # Deploy Worker to your Cloudflare account
+pnpm run deploy       # Deploy Worker to your Cloudflare account
 ```
 
 ## Contributing via Pull Request
@@ -128,8 +131,8 @@ Community contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for 
 For Pennysia's own deployment:
 1. Ensure D1 migrations in `migrations/` are applied to `pennysia-tokens-registry`.
 2. Uncomment the `routes` entry (`tokens.pennysia.com` custom domain) in `wrangler.jsonc`.
-3. Confirm secrets (`PENNYSIA_TOKENS_API_KEY`, `ADMIN_TOKEN`, and optional enrichment keys) are configured via `wrangler secret put`.
-4. Run `pnpm typecheck && pnpm validate && pnpm audit:registry && pnpm test && pnpm deploy`.
+3. Confirm secrets (`PENNYSIA_TOKENS_API_KEY`, `ADMIN_TOKEN`, and optional enrichment/RPC keys) are configured via `wrangler secret put`.
+4. Run `pnpm typecheck && pnpm validate && pnpm audit:registry && pnpm test && pnpm run deploy`.
 
 ## License
 

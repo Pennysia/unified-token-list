@@ -32,7 +32,7 @@ export function buildStrictCsp(nonce: string): string {
     "default-src 'none'",
     `script-src 'nonce-${nonce}'`,
     `style-src 'nonce-${nonce}'`,
-    "img-src 'self' https: data:",
+    "img-src 'self' https:",
     "font-src 'self'",
     "connect-src 'none'",
     "base-uri 'none'",
@@ -621,10 +621,14 @@ export function renderCommandPaletteHtml(): string {
           id="palette-input"
           class="header-search-input"
           type="search"
+          role="combobox"
           placeholder="Find tokens..."
           autocomplete="off"
           spellcheck="false"
           maxlength="64"
+          aria-expanded="false"
+          aria-controls="palette-list"
+          aria-autocomplete="list"
           aria-label="Search tokens"
         />
         <button type="button" id="palette-clear" class="header-search-clear" aria-label="Clear search" hidden>${SEARCH_CLEAR_SVG}</button>
@@ -706,6 +710,7 @@ export function renderSiteFooterHtml(tradeBaseUrl: string): string {
         <a href="${safeTradeBaseUrl}/terms" target="_blank" rel="noopener noreferrer">Terms <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
         <a href="${safeTradeBaseUrl}/privacy" target="_blank" rel="noopener noreferrer">Privacy <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
       </nav>
+      <div class="footer-attr">Market data via <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a></div>
     </div>
   </footer>`;
 }
@@ -919,7 +924,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           if (a >= 1) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
           if (a >= 0.01) return sign + "$" + a.toFixed(4);
           if (a >= 0.0001) return sign + "$" + a.toFixed(6);
-          const m = /^(\d)\.(\d+)e-(\d+)$/.exec(a.toExponential(2));
+          const m = /^(\\d)\\.(\\d+)e-(\\d+)$/.exec(a.toExponential(2));
           if (m && Number(m[3]) - 1 >= 4) {
             const sub = String(Number(m[3]) - 1).split("").map((c) => SUBS[Number(c)] || c).join("");
             return sign + "$0.0" + sub + m[1] + m[2];
@@ -1461,6 +1466,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
               const idx = optionIdx++;
               const item = node("a", "sp-opt");
               item.href = "/token/" + encodeURIComponent(t.m);
+              item.id = "sp-opt-" + idx;
               item.setAttribute("role", "option");
               item.setAttribute("aria-selected", "false");
               item.setAttribute("data-sp-idx", String(idx));
@@ -1502,6 +1508,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
               const idx = optionIdx++;
               const item = node("a", "sp-opt");
               item.href = "/?tab=" + encodeURIComponent(c.id);
+              item.id = "sp-opt-" + idx;
               item.setAttribute("role", "option");
               item.setAttribute("aria-selected", "false");
               item.setAttribute("data-sp-idx", String(idx));
@@ -1527,6 +1534,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
               const idx = optionIdx++;
               const item = node("a", "sp-opt");
               item.href = p.href;
+              item.id = "sp-opt-" + idx;
               item.setAttribute("role", "option");
               item.setAttribute("aria-selected", "false");
               item.setAttribute("data-sp-idx", String(idx));
@@ -1555,19 +1563,35 @@ export const COMMAND_PALETTE_CLIENT_JS = `
             }
           }
           if (currentItems.length > 0) setSelected(0);
+          else {
+            if (headerInput) headerInput.removeAttribute("aria-activedescendant");
+            if (mobileInput) mobileInput.removeAttribute("aria-activedescendant");
+          }
         }
 
         function setSelected(nextIdx) {
           if (currentItems.length === 0) return;
           activeIndex = (nextIdx + currentItems.length) % currentItems.length;
           const items = list.querySelectorAll(".sp-opt");
+          let activeId = "";
           for (let i = 0; i < items.length; i += 1) {
             const isSel = i === activeIndex;
             items[i].classList.toggle("is-selected", isSel);
             items[i].setAttribute("aria-selected", isSel ? "true" : "false");
-            if (isSel && typeof items[i].scrollIntoView === "function") {
-              items[i].scrollIntoView({ block: "nearest" });
+            if (isSel) {
+              activeId = items[i].id || "";
+              if (typeof items[i].scrollIntoView === "function") {
+                items[i].scrollIntoView({ block: "nearest" });
+              }
             }
+          }
+          if (headerInput) {
+            if (activeId) headerInput.setAttribute("aria-activedescendant", activeId);
+            else headerInput.removeAttribute("aria-activedescendant");
+          }
+          if (mobileInput) {
+            if (activeId) mobileInput.setAttribute("aria-activedescendant", activeId);
+            else mobileInput.removeAttribute("aria-activedescendant");
           }
         }
 
@@ -1586,6 +1610,8 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           if (showResults) {
             renderSearchResults();
           } else {
+            if (headerInput) headerInput.removeAttribute("aria-activedescendant");
+            if (mobileInput) mobileInput.removeAttribute("aria-activedescendant");
             if (!browseRendered) {
               renderCategoryRail();
               renderFeedTabs();
@@ -1605,6 +1631,7 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           pop.hidden = false;
           if (headerWrap) headerWrap.classList.add("is-open");
           if (headerInput) headerInput.setAttribute("aria-expanded", "true");
+          if (mobileInput) mobileInput.setAttribute("aria-expanded", "true");
           if (isCompact()) document.body.classList.add("palette-open");
           syncInputsAndView();
           const target = isCompact() ? mobileInput : headerInput;
@@ -1620,7 +1647,14 @@ export const COMMAND_PALETTE_CLIENT_JS = `
           pop.hidden = true;
           activeIndex = -1;
           if (headerWrap) headerWrap.classList.remove("is-open");
-          if (headerInput) headerInput.setAttribute("aria-expanded", "false");
+          if (headerInput) {
+            headerInput.setAttribute("aria-expanded", "false");
+            headerInput.removeAttribute("aria-activedescendant");
+          }
+          if (mobileInput) {
+            mobileInput.setAttribute("aria-expanded", "false");
+            mobileInput.removeAttribute("aria-activedescendant");
+          }
           document.body.classList.remove("palette-open");
         }
 
@@ -1847,14 +1881,14 @@ export const SHARED_THEME_CSS = `
       --text-high: #3b3b3b;
       --text-medium: #5a656e;
       --text-low: #5a656e;
-      --text-extra-low: #84919c;
+      --text-extra-low: #5c6872;
       --price-ink: #121212;
       --muted-head: #5a656e;
-      --pos: #019e64;
+      --pos: #01754b;
       --pos-bright: #16c784;
       --pos-bg: rgba(22, 199, 132, 0.12);
       --pos-badge: rgba(22, 199, 132, 0.16);
-      --neg: #ea3943;
+      --neg: #c5242e;
       --neg-bright: #ea3943;
       --neg-bg: rgba(234, 57, 67, 0.12);
       --neg-badge: rgba(234, 57, 67, 0.16);
@@ -1877,8 +1911,8 @@ export const SHARED_THEME_CSS = `
       --promo-orange-end: #913b15;
       --promo-amber: #ab6912;
       --promo-amber-end: #844f0d;
-      --chart-up: #019e64;
-      --chart-down: #ea3943;
+      --chart-up: #01754b;
+      --chart-down: #c5242e;
       --chart-axis: #8d8d8d;
       --chart-cursor: #bdbdbb;
       --chart-grid: #c2cfd8;
@@ -1918,15 +1952,15 @@ export const SHARED_THEME_CSS = `
         --text-high: #d4d4d4;
         --text-medium: #aaaaaa;
         --text-low: #aaaaaa;
-        --text-extra-low: #717171;
+        --text-extra-low: #8e8e8e;
         --price-ink: #f1f1f1;
         --muted-head: #aaaaaa;
         --pos: #16c784;
         --pos-bright: #16c784;
         --pos-bg: rgba(22, 199, 132, 0.16);
         --pos-badge: rgba(22, 199, 132, 0.18);
-        --neg: #ea3943;
-        --neg-bright: #ea3943;
+        --neg: #f25b63;
+        --neg-bright: #f25b63;
         --neg-bg: rgba(234, 57, 67, 0.16);
         --neg-badge: rgba(234, 57, 67, 0.18);
         --warn: #f0b45a;
@@ -1934,7 +1968,7 @@ export const SHARED_THEME_CSS = `
         --warn-border: rgba(240, 180, 90, 0.45);
         --warn-badge: rgba(240, 180, 90, 0.16);
         --chart-up: #16c784;
-        --chart-down: #ea3943;
+        --chart-down: #f25b63;
         --chart-axis: #717171;
         --chart-cursor: #4a4a4a;
         --chart-grid: #2a2a2a;
@@ -1968,15 +2002,15 @@ export const SHARED_THEME_CSS = `
       --text-high: #d4d4d4;
       --text-medium: #aaaaaa;
       --text-low: #aaaaaa;
-      --text-extra-low: #717171;
+      --text-extra-low: #8e8e8e;
       --price-ink: #f1f1f1;
       --muted-head: #aaaaaa;
       --pos: #16c784;
       --pos-bright: #16c784;
       --pos-bg: rgba(22, 199, 132, 0.16);
       --pos-badge: rgba(22, 199, 132, 0.18);
-      --neg: #ea3943;
-      --neg-bright: #ea3943;
+      --neg: #f25b63;
+      --neg-bright: #f25b63;
       --neg-bg: rgba(234, 57, 67, 0.16);
       --neg-badge: rgba(234, 57, 67, 0.18);
       --warn: #f0b45a;
@@ -1984,7 +2018,7 @@ export const SHARED_THEME_CSS = `
       --warn-border: rgba(240, 180, 90, 0.45);
       --warn-badge: rgba(240, 180, 90, 0.16);
       --chart-up: #16c784;
-      --chart-down: #ea3943;
+      --chart-down: #f25b63;
       --chart-axis: #717171;
       --chart-cursor: #4a4a4a;
       --chart-grid: #2a2a2a;
@@ -2474,46 +2508,6 @@ export const SHARED_THEME_CSS = `
       font-size: 11.5px;
       font-weight: 500;
       white-space: nowrap;
-    }
-
-    /* Copyable Mint Pill */
-    .mint-copy {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 28px;
-      padding: 0 10px;
-      border-radius: 9999px;
-      border: 1px solid var(--border-light);
-      background: var(--surface);
-      color: var(--text-medium);
-      font-family: var(--font-mono);
-      font-size: 12px;
-      cursor: pointer;
-      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-    }
-
-    .mint-copy:hover {
-      background: var(--surface-hover);
-      border-color: var(--border-medium);
-      color: var(--text-extra-high);
-    }
-
-    .mint-copy.is-copied {
-      background: var(--pos-bg);
-      border-color: var(--pos-badge);
-      color: var(--pos);
-    }
-
-    .copy-label {
-      font-family: var(--font-sans);
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--text-low);
-    }
-
-    .mint-copy.is-copied .copy-label {
-      color: var(--pos);
     }
 
     /* UPB-style GlobalSearch Dropdown & Compact Modal */
@@ -3437,6 +3431,25 @@ export const SHARED_THEME_CSS = `
     }
 
     .footer-links a:hover { color: var(--text-extra-high); }
+
+    .footer-attr {
+      flex-basis: 100%;
+      font-size: 12px;
+      color: var(--text-low);
+    }
+
+    .footer-attr a {
+      color: var(--text-medium);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      text-decoration-color: var(--border-medium);
+      transition: color 120ms ease, text-decoration-color 120ms ease;
+    }
+
+    .footer-attr a:hover {
+      color: var(--text-extra-high);
+      text-decoration-color: var(--text-extra-high);
+    }
 
     @media (hover: none), (max-width: 760px) {
       .kbd-group,

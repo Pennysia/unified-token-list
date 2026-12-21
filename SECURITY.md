@@ -20,7 +20,7 @@ Verified tokens can be removed immediately without a full redeployment using the
 
 - Never commit `.dev.vars`, `.env*` (other than `.env.example`), API keys, or bearer tokens.
 - Fork operators must generate their own `PENNYSIA_TOKENS_API_KEY` and `ADMIN_TOKEN` values (`openssl rand -hex 32`) and store them only via `wrangler secret put`.
-- Unauthenticated or invalid requests to `/private/v1/tokens` and `/private/v1/overrides` intentionally return opaque `404 Not Found`.
+- Unauthenticated or invalid requests to `/private/v1/tokens`, `/private/v1/overrides`, and `POST /private/v1/sweep` intentionally return opaque `404 Not Found`.
 
 ## Scope
 

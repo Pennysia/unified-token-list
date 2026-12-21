@@ -95,15 +95,26 @@ const ETH_SYMBOLS = new Set([
   "WEETH",
 ]);
 
-const GOLD_SYMBOLS = new Set(["PAXG", "XAUT", "KAU", "GLDX", "GLDON"]);
+const GOLD_SYMBOLS = new Set([
+  "PAXG",
+  "XAUT",
+  "XAUT0",
+  "XAUM",
+  "DGLD",
+  "VNXAU",
+  "GOLD",
+  "KAU",
+  "GLDX",
+  "GLDON",
+]);
 const SILVER_SYMBOLS = new Set(["SLVX", "KAG", "SLVON"]);
 
 const INSTITUTIONAL_YIELD_RE =
-  /\b(buidl|usyc|ustb|jaaa|acred|vbill|prime|onyc|wylds|usdy|ousg|pst|reusd|apxusd)\b/i;
+  /\b(buidl|usyc|ustb|jaaa|acred|vbill|prime|onyc|wylds|usdy|ousg|pst|reusd|apxusd|usd star)\b|usd\*/i;
 
 const FIAT_CODES: ReadonlyArray<{ code: string; name: string; re: RegExp }> = [
   { code: "EUR", name: "Euro", re: /\b(eurc|eurcv|europ|veur|eura|euroe|eurs|eurt|eur)\b|euro/i },
-  { code: "GBP", name: "British Pound", re: /\b(gbpt|vgbp|gbpc|gbp)\b|british pound|pound sterling/i },
+  { code: "GBP", name: "British Pound", re: /\b(gbpt|tgbp|gbpa|vgbp|gbpc|gbp)\b|british pound|pound sterling/i },
   { code: "JPY", name: "Japanese Yen", re: /\b(jpyc|gyen|jpy)\b|japanese yen|\byen\b/i },
   { code: "CHF", name: "Swiss Franc", re: /\b(vchf|zchf|chfa|chf)\b|swiss franc/i },
   { code: "AUD", name: "Australian Dollar", re: /\b(audd|vaud|aud)\b|australian dollar/i },
@@ -113,14 +124,16 @@ const FIAT_CODES: ReadonlyArray<{ code: string; name: string; re: RegExp }> = [
   { code: "SGD", name: "Singapore Dollar", re: /\b(xsgd|sgd)\b|singapore dollar/i },
   { code: "IDR", name: "Indonesian Rupiah", re: /\b(idrx|idrt|idr)\b|indonesian rupiah/i },
   { code: "NGN", name: "Nigerian Naira", re: /\b(ngnc|cngn|ngn)\b|nigerian naira/i },
-  { code: "CAD", name: "Canadian Dollar", re: /\b(cadc|qcad|cad)\b|canadian dollar/i },
-  { code: "USD", name: "US Dollar", re: /\b(usdc|usdt|usds|usdg|pyusd|usd1|usde|fdusd|ausd|usd\*|usdp|tusd|dai|usd)\b|us dollar|u\.s\. dollar/i },
+  { code: "CAD", name: "Canadian Dollar", re: /\b(cadc|cadd|qcad|cad)\b|canadian dollar/i },
+  { code: "ZAR", name: "South African Rand", re: /\b(zaru|zarp|zar)\b|south african rand/i },
+  { code: "MYR", name: "Malaysian Ringgit", re: /\b(myrc|myr)\b|malaysian ringgit/i },
+  { code: "USD", name: "US Dollar", re: /\b(usdc|usdt|usds|usdg|pyusd|usd1|usde|fdusd|ausd|usdp|tusd|dai|usd)\b|us dollar|u\.s\. dollar/i },
 ];
 
 const YIELD_STABLE_NAME_RE =
-  /\b(staked|yield|strategy|syrup|vault|treasury|t-bill|money market|liquidity fund|reinsurance)\b/i;
+  /\b(staked|yield|strategy|syrup|vault|treasury|t-bill|money market|liquidity fund|reinsurance|jupiter lend|earn)\b/i;
 
-const YIELD_STABLE_SYM_RE = /^(sUSD|stUSD|syrupUSD|sEUR|stEUR)/i;
+const YIELD_STABLE_SYM_RE = /^(sUSD|stUSD|syrupUSD|sEUR|stEUR|jl|eHYUSD)/i;
 
 const LEVERAGED_NAME_RE = /\b(leveraged|2x|3x|short|inverse|bull|bear)\b/i;
 const LEVERAGED_SYM_RE = /(2l|2s|3l|3s)$/i;
@@ -631,10 +644,12 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
     displaySources.map(formatSourceLabel).join(", "),
   );
 
-  // Caution Banner Logic (flagged advisory OR stablecoin > 0.5% off $1.00 peg)
-  const isStablecoin = token.lists.includes("stablecoins");
+  // Caution Banner Logic (flagged advisory OR USD non-yield stablecoin > 0.5% off $1.00 peg)
+  const fiatInfo = detectFiatCurrency(token);
+  const isUsdPeggedStablecoin =
+    fiatInfo?.code === "USD" && !isYieldOrInstitutionalFund(token);
   const pegDeviation =
-    isStablecoin && token.market.priceUsd !== null
+    isUsdPeggedStablecoin && token.market.priceUsd !== null
       ? Math.abs(token.market.priceUsd - 1.0)
       : null;
   const isDepegged = pegDeviation !== null && pegDeviation > 0.005;
@@ -753,10 +768,8 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
           <button type="button" class="range-btn" data-chart-range="1y" aria-pressed="false"${has1y ? "" : " disabled"}>1Y</button>
         </div>
         <span class="chart-source-note">${
-          token.sources.includes("coingecko") &&
-          (token.market.provenance?.change24h === "coingecko" ||
-            token.market.provenance?.price === "coingecko")
-            ? "Observed CoinGecko spot series"
+          token.market.provenance?.sparkline7d === "coingecko"
+            ? `Observed <a class="chart-source-link" href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a> spot series`
             : "Observed Jupiter DEX candles"
         }</span>
       </div>
@@ -773,9 +786,9 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       ? `#${token.market.marketCapRank.toLocaleString("en-US")}`
       : "—";
 
-  // Security Left Card: Peg Status (for stablecoins with price) + Checklist
+  // Security Left Card: Peg Status (for USD non-yield stablecoins with price) + Checklist
   let pegSectionHtml = "";
-  if (isStablecoin && token.market.priceUsd !== null) {
+  if (isUsdPeggedStablecoin && token.market.priceUsd !== null) {
     const onPeg = !isDepegged;
     pegSectionHtml = `<div class="peg-box">
       <div class="peg-head">
@@ -817,7 +830,8 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const prov = token.market.provenance;
   const formatProvTag = (src: string | null | undefined): string => {
     if (!src) return "";
-    if (src === "coingecko") return `<div class="stat-src">via CoinGecko</div>`;
+    if (src === "coingecko")
+      return `<div class="stat-src">via <a class="chart-source-link" href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a></div>`;
     if (src === "jupiter") return `<div class="stat-src">via Jupiter</div>`;
     if (src === "tokens.xyz") return `<div class="stat-src">via tokens.xyz</div>`;
     if (src === "launchpad") return `<div class="stat-src">via Launchpad</div>`;
@@ -828,16 +842,12 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const liqProvHtml = isMintRedeemRwa
     ? `<div class="stat-src">Mint/Redeem</div>`
     : formatProvTag(prov?.liquidity);
+  const sparkFromCg = token.market.provenance?.sparkline7d === "coingecko";
   const change7dProvHtml =
     token.market.change7dPct !== null
       ? formatProvTag(prov?.change24h === "coingecko" ? "coingecko" : null)
       : effectiveChange7dPct !== null
-        ? formatProvTag(
-            token.sources.includes("coingecko") &&
-              (prov?.change24h === "coingecko" || prov?.price === "coingecko")
-              ? "coingecko"
-              : "jupiter",
-          )
+        ? formatProvTag(sparkFromCg ? "coingecko" : "jupiter")
         : "";
 
   const renderStatCell = (
@@ -1136,14 +1146,24 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         </div>`
       : "";
 
-  let secCautionCount = cautionFlags.length;
-  if (token.advisory === "flagged") secCautionCount += 1;
-  if (!isNativeGas && token.risk.mintAuthorityRevoked === false) secCautionCount += 1;
-  if (!isNativeGas && token.risk.freezeAuthorityRevoked === false) secCautionCount += 1;
-  if (!isNativeGas && topHoldersPct !== null && Number.isFinite(topHoldersPct) && topHoldersPct > 30) secCautionCount += 1;
-  if (!isNativeGas && devBalancePct !== null && Number.isFinite(devBalancePct) && devBalancePct > 5) secCautionCount += 1;
-  if (!isNativeGas && rugcheckScore !== null && Number.isFinite(rugcheckScore) && rugcheckScore > 45) secCautionCount += 1;
-  if (!isNativeGas && roundtripSellable === false) secCautionCount += 1;
+  const secCautionKeys = new Set<string>();
+  for (const f of cautionFlags) {
+    if (f.code === "mint_authority_active" || f.code === "issuer_mint_authority") {
+      secCautionKeys.add("mint_authority");
+    } else if (f.code === "freeze_authority_active" || f.code === "issuer_freeze_authority") {
+      secCautionKeys.add("freeze_authority");
+    } else {
+      secCautionKeys.add(f.code);
+    }
+  }
+  if (token.advisory === "flagged") secCautionKeys.add("advisory_flagged");
+  if (!isNativeGas && token.risk.mintAuthorityRevoked === false) secCautionKeys.add("mint_authority");
+  if (!isNativeGas && token.risk.freezeAuthorityRevoked === false) secCautionKeys.add("freeze_authority");
+  if (!isNativeGas && topHoldersPct !== null && Number.isFinite(topHoldersPct) && topHoldersPct > 30) secCautionKeys.add("high_top10_concentration");
+  if (!isNativeGas && devBalancePct !== null && Number.isFinite(devBalancePct) && devBalancePct > 5) secCautionKeys.add("high_dev_balance");
+  if (!isNativeGas && rugcheckScore !== null && Number.isFinite(rugcheckScore) && rugcheckScore > 45) secCautionKeys.add("rugcheck_warn");
+  if (!isNativeGas && roundtripSellable === false) secCautionKeys.add("roundtrip_failed");
+  const secCautionCount = secCautionKeys.size;
 
   const secSummaryPillHtml =
     secCautionCount > 0
@@ -1409,10 +1429,10 @@ ${renderHtmlTagOpen(input.theme)}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${safeName} ($${safeSymbol}) — Pennysia Tokens</title>
+  <title>${safeName} ($${safeSymbol}) | Pennysia Tokens</title>
   ${PENNYSIA_BRAND_HEAD_LINKS}
   ${renderSeoHeadMeta({
-    title: `${token.symbol} (${token.name}) — Pennysia Tokens`,
+    title: `${token.symbol} (${token.name}) | Pennysia Tokens`,
     description: `Spot price ${formatPriceUsd(token.market.priceUsd)}, on-chain security signals, live Solana DEX pools, and ${token.sources.length}-source attestations for ${token.name} ($${token.symbol}).`,
     canonicalPath: `/token/${encodeURIComponent(token.mint)}`,
     siteOrigin: input.siteOrigin,
@@ -1422,7 +1442,7 @@ ${renderHtmlTagOpen(input.theme)}
     jsonLd: {
       "@context": "https://schema.org",
       "@type": "WebPage",
-      name: `${token.name} ($${token.symbol}) — Pennysia Tokens`,
+      name: `${token.name} ($${token.symbol}) | Pennysia Tokens`,
       url: `${(input.siteOrigin || "https://tokens.pennysia.com").replace(/\/+$/, "")}/token/${encodeURIComponent(token.mint)}`,
       about: {
         "@type": "FinancialProduct",
@@ -1658,6 +1678,16 @@ ${SHARED_THEME_CSS}
       font-variant-numeric: tabular-nums;
     }
 
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .chart-pill-text {
+        fill: #0f0f0f;
+      }
+    }
+
+    :root[data-theme="dark"] .chart-pill-text {
+      fill: #0f0f0f;
+    }
+
     .chart-hover-bubble {
       display: flex;
       flex-direction: column;
@@ -1750,6 +1780,18 @@ ${SHARED_THEME_CSS}
     .chart-source-note {
       font-size: 12px;
       color: var(--text-extra-low);
+    }
+
+    .chart-source-link {
+      color: inherit;
+      text-decoration: underline;
+      text-decoration-color: var(--border-medium);
+      text-underline-offset: 2px;
+    }
+
+    .chart-source-link:hover {
+      color: var(--text-high);
+      text-decoration-color: currentColor;
     }
 
     .chart-empty-frame {
@@ -2953,7 +2995,7 @@ ${SHARED_THEME_CSS}
             token.coingeckoId
               ? `<div class="meta-row">
             <div class="meta-key">CoinGecko ID</div>
-            <div class="meta-val meta-mono">${escapeHtml(token.coingeckoId)}</div>
+            <div class="meta-val meta-mono"><a class="chart-source-link" href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">${escapeHtml(token.coingeckoId)}</a></div>
           </div>`
               : ""
           }
@@ -3073,7 +3115,7 @@ ${SHARED_THEME_CSS}
           if (a >= 1) return sign + "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
           if (a >= 0.01) return sign + "$" + a.toFixed(4);
           if (a >= 0.0001) return sign + "$" + a.toFixed(6);
-          const m = /^(\d)\.(\d+)e-(\d+)$/.exec(a.toExponential(2));
+          const m = /^(\\d)\\.(\\d+)e-(\\d+)$/.exec(a.toExponential(2));
           if (m && Number(m[3]) - 1 >= 4) {
             const sub = String(Number(m[3]) - 1).split("").map((c) => SUBS[Number(c)] || c).join("");
             return sign + "$0.0" + sub + m[1] + m[2];
@@ -3361,7 +3403,7 @@ ${renderHtmlTagOpen(input.theme)}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Token Not Found — Pennysia Tokens</title>
+  <title>Token Not Found | Pennysia Tokens</title>
   <meta name="robots" content="noindex, nofollow" />
   ${PENNYSIA_BRAND_HEAD_LINKS}
   <meta name="color-scheme" content="light dark" />

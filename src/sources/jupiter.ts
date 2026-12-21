@@ -348,7 +348,7 @@ export async function fetchJupiterVerifiedSource(
     for (const item of stocksPayload) {
       const rec = parseJupiterRecord(item, false);
       if (rec && !result.has(rec.mint)) {
-        if (!rec.tags.includes("stock")) rec.tags.push("stock");
+        if (!rec.tags.includes("stocks")) rec.tags.push("stocks");
         result.set(rec.mint, rec);
       }
     }

@@ -106,6 +106,8 @@ export interface VenueDiscoveryRecord {
   venues: string[];
   /** Inferred audited launchpad protocol if graduated from a known curve. */
   launchpad: string | null;
+  /** True when `launchpad` was inferred from pool venue or mint suffix rather than authoritatively reported. */
+  launchpadInferred?: boolean;
   graduatedPool: string | null;
   pairCreatedAtMs: number | null;
   priceUsd: number | null;
@@ -231,6 +233,7 @@ function parseGeckoTerminalVenuePayload(
   inferredLaunchpad: string | null,
   byMint: Map<string, VenueDiscoveryRecord>,
   venuesByMint: Map<string, Set<string>>,
+  seenPoolsByMint: Map<string, Set<string>>,
 ): number {
   if (!isRecord(payload) || !Array.isArray(payload.data)) return 0;
 
@@ -276,7 +279,10 @@ function parseGeckoTerminalVenuePayload(
     } else {
       addVenueTag(rec, venuesByMint, venueId);
     }
-    if (!rec.launchpad && inferredLaunchpad) rec.launchpad = inferredLaunchpad;
+    if (!rec.launchpad && inferredLaunchpad) {
+      rec.launchpad = inferredLaunchpad;
+      rec.launchpadInferred = true;
+    }
 
     if (baseAttr) {
       rec.symbol ??= trimmedStringOrNull(baseAttr.symbol, 32);
@@ -324,11 +330,22 @@ function parseGeckoTerminalVenuePayload(
       rec.graduatedPool = poolAddr;
     }
 
-    if (vol24 !== null) {
-      rec.volume24hUsd = (rec.volume24hUsd ?? 0) + vol24;
+    const poolKey = poolAddr ?? (typeof pool.id === "string" ? pool.id.trim() : null);
+    let seenPools = seenPoolsByMint.get(mint);
+    if (!seenPools) {
+      seenPools = new Set<string>();
+      seenPoolsByMint.set(mint, seenPools);
     }
-    if (buys24 !== null) rec.buys24h = (rec.buys24h ?? 0) + buys24;
-    if (sells24 !== null) rec.sells24h = (rec.sells24h ?? 0) + sells24;
+    const alreadyCounted = poolKey !== null && seenPools.has(poolKey);
+    if (poolKey !== null) seenPools.add(poolKey);
+
+    if (!alreadyCounted) {
+      if (vol24 !== null) {
+        rec.volume24hUsd = (rec.volume24hUsd ?? 0) + vol24;
+      }
+      if (buys24 !== null) rec.buys24h = (rec.buys24h ?? 0) + buys24;
+      if (sells24 !== null) rec.sells24h = (rec.sells24h ?? 0) + sells24;
+    }
     if (
       createdMs !== null &&
       (rec.pairCreatedAtMs === null || createdMs < rec.pairCreatedAtMs)
@@ -544,6 +561,7 @@ function parsePumpFunLivePayload(
     const rec = ensureVenueRecord(byMint, venuesByMint, mint);
     addVenueTag(rec, venuesByMint, "pumpswap");
     rec.launchpad = "pump.fun";
+    rec.launchpadInferred = false;
     rec.graduatedPool ??= poolAddr;
     rec.symbol ??= trimmedStringOrNull(item.symbol, 32);
     rec.name ??= trimmedStringOrNull(item.name, 96);
@@ -671,7 +689,13 @@ function parseDexScreenerPairsPayload(
     }
     rec.marketCapUsd ??= positiveNumberOrNull(pair.marketCap);
     rec.fdvUsd ??= positiveNumberOrNull(pair.fdv);
-    rec.launchpad ??= inferLaunchpadFromMintAndVenues(mint, rec.venues);
+    if (!rec.launchpad) {
+      const inferred = inferLaunchpadFromMintAndVenues(mint, rec.venues);
+      if (inferred) {
+        rec.launchpad = inferred;
+        rec.launchpadInferred = true;
+      }
+    }
     parsed += 1;
   }
   return parsed;
@@ -692,7 +716,7 @@ export async function enrichMintsViaDexScreener(
     timeoutMs?: number;
     maxMints?: number;
   } = {},
-): Promise<void> {
+): Promise<number> {
   const timeoutMs = Math.min(options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS, 4_500);
   const maxMints = options.maxMints ?? 60;
   const cleanMints: string[] = [];
@@ -710,6 +734,7 @@ export async function enrichMintsViaDexScreener(
     chunks.push(cleanMints.slice(i, i + 30));
   }
 
+  let parsedTotal = 0;
   await Promise.all(
     chunks.map(async (chunk) => {
       const payload = await fetchJsonWithTimeout(
@@ -723,9 +748,10 @@ export async function enrichMintsViaDexScreener(
           fetchImpl: options.fetchImpl,
         },
       );
-      parseDexScreenerPairsPayload(payload, byMint, venuesByMint);
+      parsedTotal += parseDexScreenerPairsPayload(payload, byMint, venuesByMint);
     }),
   );
+  return parsedTotal;
 }
 
 /**
@@ -884,6 +910,7 @@ export async function fetchMultiVenueDiscovery(options: {
 
   const byMint = new Map<string, VenueDiscoveryRecord>();
   const venuesByMint = new Map<string, Set<string>>();
+  const seenGtPoolsByMint = new Map<string, Set<string>>();
   const activeVenuesSet = new Set<string>();
 
   for (const { feed, payload } of gtResults) {
@@ -893,6 +920,7 @@ export async function fetchMultiVenueDiscovery(options: {
       feed.inferredLaunchpad,
       byMint,
       venuesByMint,
+      seenGtPoolsByMint,
     );
     if (count > 0) activeVenuesSet.add(feed.venueId);
   }
@@ -946,17 +974,25 @@ export async function fetchMultiVenueDiscovery(options: {
   }
 
   if (dsMintsToEnrich.length > 0) {
-    await enrichMintsViaDexScreener(dsMintsToEnrich, byMint, venuesByMint, {
+    const dsParsedCount = await enrichMintsViaDexScreener(dsMintsToEnrich, byMint, venuesByMint, {
       fetchImpl: options.fetchImpl,
       timeoutMs,
       maxMints: options.deep ? 180 : 60,
     });
-    activeVenuesSet.add("dexscreener");
+    if (dsParsedCount > 0 || (Array.isArray(dsBoosts) && dsBoosts.length > 0) || (Array.isArray(dsProfiles) && dsProfiles.length > 0)) {
+      activeVenuesSet.add("dexscreener");
+    }
   }
 
   // Finalize launchpad inference for every discovered mint
   for (const rec of byMint.values()) {
-    rec.launchpad ??= inferLaunchpadFromMintAndVenues(rec.mint, rec.venues);
+    if (!rec.launchpad) {
+      const inferred = inferLaunchpadFromMintAndVenues(rec.mint, rec.venues);
+      if (inferred) {
+        rec.launchpad = inferred;
+        rec.launchpadInferred = true;
+      }
+    }
   }
 
   // Advance rotating pagination cursors cleanly for D1 stateful crawling

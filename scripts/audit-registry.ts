@@ -12,34 +12,44 @@ import { parseOnChainMintAccount } from "../src/sources/solana-rpc.js";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CURATED_PATH = resolve(__dirname, "../data/curated.json");
 const BLOCKED_PATH = resolve(__dirname, "../data/blocked.json");
-const SOLANA_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
+const DEFAULT_SOLANA_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
+
+function resolveRpcUrl(): string {
+  const envUrl = process.env.SOLANA_RPC_URL?.trim();
+  if (envUrl && envUrl.startsWith("https://")) return envUrl;
+  return DEFAULT_SOLANA_MAINNET_RPC;
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5_000);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function verifyLogoReachability(
   tokens: readonly CuratedSeedToken[],
-): Promise<number> {
+): Promise<{ broken: number; checked: number }> {
+  const withLogos = tokens.filter((t) => Boolean(t.logoUrl));
   let broken = 0;
   const BATCH = 20;
-  for (let i = 0; i < tokens.length; i += BATCH) {
-    const chunk = tokens.slice(i, i + BATCH);
+  for (let i = 0; i < withLogos.length; i += BATCH) {
+    const chunk = withLogos.slice(i, i + BATCH);
     await Promise.all(
       chunk.map(async (tok) => {
         if (!tok.logoUrl) return;
         try {
-          const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 5_000);
-          let res = await fetch(tok.logoUrl, {
-            method: "HEAD",
-            signal: ctrl.signal,
-          });
-          clearTimeout(timer);
-          if (!res.ok) {
-            const ctrl2 = new AbortController();
-            const timer2 = setTimeout(() => ctrl2.abort(), 5_000);
-            res = await fetch(tok.logoUrl, {
-              method: "GET",
-              signal: ctrl2.signal,
-            });
-            clearTimeout(timer2);
+          let res: Response | null = null;
+          try {
+            res = await fetchWithTimeout(tok.logoUrl, { method: "HEAD" });
+          } catch {
+            res = null;
+          }
+          if (!res || !res.ok) {
+            res = await fetchWithTimeout(tok.logoUrl, { method: "GET" });
           }
           if (!res.ok) {
             console.error(
@@ -56,10 +66,18 @@ async function verifyLogoReachability(
       }),
     );
   }
-  return broken;
+  return { broken, checked: withLogos.length };
 }
 
 async function verifyOnChainRpc(tokens: readonly CuratedSeedToken[]): Promise<number> {
+  const rpcUrl = resolveRpcUrl();
+  const rpcHost = (() => {
+    try {
+      return new URL(rpcUrl).hostname;
+    } catch {
+      return "rpc";
+    }
+  })();
   let mismatches = 0;
   let permanentDelegateCount = 0;
   let transferHookCount = 0;
@@ -67,26 +85,47 @@ async function verifyOnChainRpc(tokens: readonly CuratedSeedToken[]): Promise<nu
   const BATCH = 100;
   for (let i = 0; i < tokens.length; i += BATCH) {
     const chunk = tokens.slice(i, i + BATCH);
-    const res = await fetch(SOLANA_MAINNET_RPC, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getMultipleAccounts",
-        params: [chunk.map((t) => t.mint), { encoding: "jsonParsed" }],
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getMultipleAccounts",
+          params: [chunk.map((t) => t.mint), { encoding: "jsonParsed" }],
+        }),
+      });
+    } catch (err) {
+      console.error(
+        `RPC check failed (${rpcHost}): ${err instanceof Error ? err.name : "network error"}`,
+      );
+      return 1;
+    }
     if (!res.ok) {
-      console.error(`RPC check failed with HTTP ${res.status}`);
+      console.error(`RPC check failed (${rpcHost}) with HTTP ${res.status}`);
       return 1;
     }
     const json = (await res.json()) as {
+      error?: { code?: number; message?: string };
       result?: {
         value?: Array<unknown>;
       };
     };
-    const values = json.result?.value ?? [];
+    if (json.error) {
+      console.error(
+        `RPC check returned JSON-RPC error (${rpcHost}): ${json.error.code ?? "unknown"} ${json.error.message ?? ""}`.trim(),
+      );
+      return 1;
+    }
+    const values = json.result?.value;
+    if (!Array.isArray(values) || values.length !== chunk.length) {
+      console.error(
+        `RPC check returned unexpected result length from ${rpcHost} (expected ${chunk.length}, got ${Array.isArray(values) ? values.length : "non-array"})`,
+      );
+      return 1;
+    }
     for (let j = 0; j < chunk.length; j += 1) {
       const tok = chunk[j]!;
       const info = parseOnChainMintAccount(tok.mint, values[j]);
@@ -165,9 +204,15 @@ async function main(): Promise<void> {
       !obj ||
       !isValidSolanaMint(obj.mint) ||
       typeof obj.symbol !== "string" ||
-      typeof obj.reason !== "string"
+      obj.symbol.trim().length === 0 ||
+      typeof obj.reason !== "string" ||
+      obj.reason.trim().length === 0
     ) {
       console.error("Invalid entry in data/blocked.json");
+      process.exit(1);
+    }
+    if (blockedMints.has(obj.mint)) {
+      console.error(`Duplicate mint in data/blocked.json: ${obj.mint}`);
       process.exit(1);
     }
     blockedMints.add(obj.mint);
@@ -194,6 +239,12 @@ async function main(): Promise<void> {
     const tok = res.value;
     if (seenMints.has(tok.mint)) {
       errors.push(`Duplicate mint: ${tok.mint}`);
+      continue;
+    }
+    if (blockedMints.has(tok.mint)) {
+      errors.push(
+        `Mint ${tok.mint} (${tok.symbol}) appears in both data/curated.json and data/blocked.json`,
+      );
       continue;
     }
     seenMints.add(tok.mint);
@@ -257,12 +308,14 @@ async function main(): Promise<void> {
 
   if (checkLogos) {
     console.log("Verifying HTTP reachability for all curated logos...");
-    const broken = await verifyLogoReachability(tokens);
+    const { broken, checked } = await verifyLogoReachability(tokens);
     if (broken > 0) {
       console.error(`Logo reachability audit failed with ${broken} broken URL(s).`);
       process.exit(1);
     }
-    console.log(`Logo reachability audit passed: ${tokens.length}/${tokens.length} logos live.`);
+    console.log(
+      `Logo reachability audit passed: ${checked}/${checked} logos live (${tokens.length - checked} unset).`,
+    );
   }
 }
 
