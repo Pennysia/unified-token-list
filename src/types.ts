@@ -37,6 +37,28 @@ export interface TokenOrigin {
   detail: string;
 }
 
+export type TokenIssuerKind =
+  | "issuer"
+  | "bridge"
+  | "launchpad"
+  | "lst-pool"
+  | "protocol";
+
+export interface TokenIssuer {
+  id: string;
+  name: string;
+  kind: TokenIssuerKind;
+}
+
+export interface MarketProvenance {
+  price?: string | null;
+  change24h?: string | null;
+  marketCap?: string | null;
+  volume24h?: string | null;
+  liquidity?: string | null;
+  holders?: string | null;
+}
+
 export interface PipelineStats {
   rawCandidates: number;
   blocked: number;
@@ -220,6 +242,8 @@ export interface TokenMarket {
   trades24h?: number | null;
   traders24h?: number | null;
   sparkline7d?: readonly number[] | null;
+  /** Per-metric data source attribution (UI-only; stripped from /private/v1/tokens). */
+  provenance?: MarketProvenance;
 }
 
 export interface RegistryToken {
@@ -250,6 +274,10 @@ export interface RegistryToken {
   listedOn?: string[];
   /** UI-only true on-chain token origin & provenance classification (stripped from /private/v1/tokens). */
   origin?: TokenOrigin;
+  /** UI-only structured asset issuer / bridge / launchpad / LST operator (stripped from /private/v1/tokens). */
+  issuer?: TokenIssuer | null;
+  /** UI-only settlement mechanism for permissioned RWAs without AMM pools (stripped from /private/v1/tokens). */
+  settlementMode?: "amm" | "mint-redeem";
 }
 
 export interface RegistryListInfo {

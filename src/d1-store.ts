@@ -8,6 +8,7 @@ import {
   type RawLaunchpadCandidate,
 } from "./sources/launchpads.js";
 import {
+  fetchJupiterSparklinesByMints,
   fetchJupiterTokensByMints,
   fetchJupiterVerifiedSource,
   type JupiterTokenRecord,
@@ -20,8 +21,12 @@ import {
 } from "./sources/rugcheck.js";
 import { fetchSanctumLstSource } from "./sources/sanctum.js";
 import { checkRoundTripSellabilityBatch } from "./sources/sellability.js";
-import { inspectSolanaMintsOnChain } from "./sources/solana-rpc.js";
+import {
+  fetchExactSmallHolderCount,
+  inspectSolanaMintsOnChain,
+} from "./sources/solana-rpc.js";
 import { fetchSunriseSolanaSource } from "./sources/sunrise.js";
+import { fetchTokensXyzSource } from "./sources/tokens-xyz.js";
 import {
   type CrawlCursorState,
   DEFAULT_CRAWL_CURSORS,
@@ -44,6 +49,10 @@ const D1_REVERIFY_BATCH_SIZE = 40;
 /** D1 Jupiter/DEX enrichment cache TTL for Sunrise/Backpack/Orca/Raydium/Sanctum mints (zero CoinGecko data). */
 export const D1_REGISTRY_ENRICHMENT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const D1_ENRICHMENT_BATCH_SIZE = 600;
+/** D1 Jupiter Datapi on-chain sparkline cache TTL (24h, zero CoinGecko data). */
+export const D1_ONCHAIN_SPARKLINE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const D1_SPARKLINE_BACKFILL_BATCH_SIZE = 60;
+const D1_RWA_HOLDER_BACKFILL_BATCH_SIZE = 12;
 /** Paginated in-memory CoinGecko Solana mint reference scan size (zero CoinGecko data stored). */
 const D1_CG_SCAN_BATCH_SIZE = 300;
 const D1_CG_SCAN_AUDIT_MAX = 24;
@@ -107,6 +116,7 @@ export interface PersistedTokenAudit {
   rugcheckDanger: boolean;
   roundtripSellable: boolean | null;
   roundtripLossBps: number | null;
+  holdersCount?: number | null;
   auditedAt: number;
 }
 
@@ -124,6 +134,7 @@ interface TokenAuditRow {
   rugcheck_danger: number;
   roundtrip_sellable: number | null;
   roundtrip_loss_bps: number | null;
+  holders_count: number | null;
   audited_at: number;
 }
 
@@ -138,7 +149,15 @@ export interface SweepRunResult {
   universalAuditedCount?: number;
   enrichedRegistryCount?: number;
   cgDiscoveredPromoted?: number;
+  sparklinesCachedCount?: number;
+  rwaHoldersBackfilled?: number;
   durationMs: number;
+}
+
+interface OnChainSparklineRow {
+  mint: string;
+  points_json: string;
+  updated_at: number;
 }
 
 interface CrawlCursorRow {
@@ -528,6 +547,87 @@ export async function upsertRegistryEnrichmentInD1(
 }
 
 /**
+ * Loads freshly cached Jupiter Datapi on-chain 7D sparklines from D1 `onchain_sparklines`
+ * (24h TTL, strictly zero CoinGecko data).
+ */
+export async function loadOnChainSparklinesFromD1(
+  db: D1Database | undefined,
+  nowMs: number = Date.now(),
+): Promise<Map<string, readonly number[]>> {
+  const result = new Map<string, readonly number[]>();
+  if (!db) return result;
+  const minUpdatedAt = nowMs - D1_ONCHAIN_SPARKLINE_MAX_AGE_MS;
+  try {
+    const query = await db
+      .prepare(
+        `SELECT mint, points_json, updated_at FROM onchain_sparklines
+         WHERE updated_at >= ?
+         LIMIT 3000`,
+      )
+      .bind(minUpdatedAt)
+      .all<OnChainSparklineRow>();
+    for (const row of query.results ?? []) {
+      if (!isValidSolanaMint(row.mint)) continue;
+      try {
+        const parsed: unknown = JSON.parse(row.points_json);
+        if (!Array.isArray(parsed) || parsed.length < 2) continue;
+        const nums = parsed.filter(
+          (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0,
+        );
+        if (nums.length >= 2) result.set(row.mint, nums);
+      } catch {
+        // Ignore malformed JSON row
+      }
+    }
+  } catch {
+    // Non-fatal if migration 0004 not yet applied
+  }
+  return result;
+}
+
+/**
+ * Persists Jupiter Datapi on-chain hourly candle sparklines in D1 `onchain_sparklines`.
+ * NEVER pass CoinGecko sparklines into this function.
+ */
+export async function upsertOnChainSparklinesInD1(
+  db: D1Database | undefined,
+  sparklines: ReadonlyMap<string, readonly number[]>,
+  nowMs: number = Date.now(),
+): Promise<number> {
+  if (!db || sparklines.size === 0) return 0;
+  const statements: D1PreparedStatement[] = [];
+  for (const [mint, points] of sparklines) {
+    if (!isValidSolanaMint(mint) || points.length < 2) continue;
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO onchain_sparklines (mint, points_json, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(mint) DO UPDATE SET
+             points_json = excluded.points_json,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(mint, JSON.stringify(points), nowMs),
+    );
+  }
+  let written = 0;
+  try {
+    for (let i = 0; i < statements.length; i += 80) {
+      await db.batch(statements.slice(i, i + 80));
+      written += Math.min(80, statements.length - i);
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 upsertOnChainSparklinesInD1 failed",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+  return written;
+}
+
+/**
  * Loads freshly auto-verified tokens (verified within the last 72h) from Cloudflare D1.
  * Fails closed to an empty map if `REGISTRY_DB` is not bound or schema is uninitialized.
  * Strictly zero CoinGecko data is ever persisted or read from D1.
@@ -605,6 +705,13 @@ export async function loadTokenAuditsFromD1(
         rugcheckDanger: row.rugcheck_danger === 1,
         roundtripSellable: boolFromInt(row.roundtrip_sellable),
         roundtripLossBps: row.roundtrip_loss_bps,
+        holdersCount:
+          typeof row.holders_count === "number" &&
+          Number.isInteger(row.holders_count) &&
+          row.holders_count > 0 &&
+          row.holders_count < 20
+            ? row.holders_count
+            : null,
         auditedAt: row.audited_at,
       });
     }
@@ -1102,6 +1209,7 @@ export async function runScheduledVerificationSweep(
   // on-chain DEX telemetry via Jupiter /tokens/v2/search, verifies via Solana Mainnet RPC +
   // RugCheck + round-trip sellability, and persists ONLY non-CoinGecko on-chain facts in D1.
   let cgDiscoveredPromoted = 0;
+  const cgSparkMints = new Set<string>();
   try {
     const cgData = await fetchCoinGeckoSource({
       apiKey: env.COINGECKO_API_KEY,
@@ -1109,6 +1217,11 @@ export async function runScheduledVerificationSweep(
       fetchImpl: options.fetchImpl,
       nowMs,
     });
+    for (const [m, rec] of cgData.byMint) {
+      if (rec.sparkline7d && rec.sparkline7d.length >= 2) {
+        cgSparkMints.add(m);
+      }
+    }
     const cgRefMints = Array.from(cgData.mintToId?.keys() ?? [])
       .filter((m) => !jupVerified.has(m) && !sellableAdmitted.has(m))
       .sort();
@@ -1321,6 +1434,166 @@ export async function runScheduledVerificationSweep(
     );
   }
 
+  // Backfill up to 60 missing on-chain Jupiter Datapi sparklines into D1 (24h TTL, ZERO CoinGecko data).
+  let sparklinesCachedCount = 0;
+  try {
+    const existingSparklines = await loadOnChainSparklinesFromD1(db, nowMs);
+    const sparkCandidates: Array<{ mint: string; score: number }> = [];
+    const seenSpark = new Set<string>();
+    const pushSparkCand = (
+      mint: string,
+      priceUsd: number | null,
+      liq: number | null,
+      vol: number | null,
+    ) => {
+      if (
+        priceUsd === null ||
+        seenSpark.has(mint) ||
+        existingSparklines.has(mint) ||
+        cgSparkMints.has(mint)
+      ) {
+        return;
+      }
+      seenSpark.add(mint);
+      sparkCandidates.push({ mint, score: (liq ?? 0) + (vol ?? 0) });
+    };
+    for (const r of jupVerified.values()) {
+      pushSparkCand(r.mint, r.priceUsd, r.liquidityUsd, r.volume24hUsd);
+    }
+    for (const r of existingEnrichment.values()) {
+      pushSparkCand(r.mint, r.priceUsd, r.liquidityUsd, r.volume24hUsd);
+    }
+    for (const r of sellableAdmitted.values()) {
+      pushSparkCand(r.mint, r.priceUsd, r.liquidityUsd, r.volume24hUsd);
+    }
+    const targetSparkMints = sparkCandidates
+      .sort((a, b) => b.score - a.score)
+      .slice(0, D1_SPARKLINE_BACKFILL_BATCH_SIZE)
+      .map((c) => c.mint);
+    if (targetSparkMints.length > 0) {
+      const freshSparks = await fetchJupiterSparklinesByMints(targetSparkMints, {
+        fetchImpl: options.fetchImpl,
+        nowMs,
+        maxMints: D1_SPARKLINE_BACKFILL_BATCH_SIZE,
+        concurrency: 6,
+        bypassCache: true,
+      });
+      if (freshSparks.size > 0) {
+        sparklinesCachedCount = await upsertOnChainSparklinesInD1(db, freshSparks, nowMs);
+      }
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 onchain sparkline backfill skipped",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+
+  // Exact small-holder backfill via Solana RPC `getTokenLargestAccounts` strictly for
+  // permissioned mint/redeem RWAs (e.g. BUIDL, USYC, USTB, JAAA) missing holder counts.
+  let rwaHoldersBackfilled = 0;
+  try {
+    const rwaTargets: Array<{ mint: string; program: TokenProgram; decimals: number | null; originCategory: string; originLabel: string }> = [];
+    const seenRwa = new Set<string>();
+    const checkRwa = (rec: JupiterTokenRecord) => {
+      if (seenRwa.has(rec.mint) || rec.holders !== null) return;
+      const prev = existingAudits.get(rec.mint);
+      if (prev?.holdersCount !== null && prev?.holdersCount !== undefined) return;
+      const cls = classifyTokenOrigin({
+        mint: rec.mint,
+        symbol: rec.symbol,
+        name: rec.name,
+        lists: ["rwas"],
+        sources: ["jupiter"],
+        launchpad: rec.launchpad ?? null,
+      });
+      if (!cls.isMintRedeemRwa) return;
+      seenRwa.add(rec.mint);
+      rwaTargets.push({
+        mint: rec.mint,
+        program: rec.program,
+        decimals: rec.decimals,
+        originCategory: cls.origin.category,
+        originLabel: cls.origin.label,
+      });
+    };
+    for (const r of jupVerified.values()) checkRwa(r);
+    for (const r of existingEnrichment.values()) checkRwa(r);
+    const txyzMap = await fetchTokensXyzSource({
+      apiKey: env.TOKENS_XYZ_API_KEY,
+      fetchImpl: options.fetchImpl,
+    });
+    for (const t of txyzMap.values()) {
+      if (seenRwa.has(t.mint) || t.holders !== null || !t.symbol || !t.name) continue;
+      const prev = existingAudits.get(t.mint);
+      if (prev?.holdersCount !== null && prev?.holdersCount !== undefined) continue;
+      const cls = classifyTokenOrigin({
+        mint: t.mint,
+        symbol: t.symbol,
+        name: t.name,
+        lists: t.lists,
+        sources: ["tokens.xyz"],
+        launchpad: null,
+      });
+      if (!cls.isMintRedeemRwa) continue;
+      seenRwa.add(t.mint);
+      rwaTargets.push({
+        mint: t.mint,
+        program: t.program ?? "spl-token",
+        decimals: t.decimals,
+        originCategory: cls.origin.category,
+        originLabel: cls.origin.label,
+      });
+    }
+    const boundedRwaTargets = rwaTargets.slice(0, D1_RWA_HOLDER_BACKFILL_BATCH_SIZE);
+    if (boundedRwaTargets.length > 0) {
+      const holderStmts: D1PreparedStatement[] = [];
+      for (const target of boundedRwaTargets) {
+        const count = await fetchExactSmallHolderCount(target.mint, {
+          rpcUrl: env.SOLANA_RPC_URL,
+          fetchImpl: options.fetchImpl,
+        });
+        if (count === null) continue;
+        holderStmts.push(
+          db
+            .prepare(
+              `INSERT INTO token_audits (
+                 mint, program, decimals, rpc_verified, mint_authority, freeze_authority,
+                 metadata_mutable, critical_flags, rugcheck_score, lp_locked_pct,
+                 rugcheck_danger, roundtrip_sellable, roundtrip_loss_bps,
+                 origin_category, origin_label, holders_count, audited_at
+               ) VALUES (?, ?, ?, 0, NULL, NULL, NULL, '[]', NULL, NULL, 0, NULL, NULL, ?, ?, ?, ?)
+               ON CONFLICT(mint) DO UPDATE SET
+                 holders_count = excluded.holders_count,
+                 audited_at = excluded.audited_at`,
+            )
+            .bind(
+              target.mint,
+              target.program,
+              target.decimals,
+              target.originCategory,
+              target.originLabel,
+              count,
+              nowMs,
+            ),
+        );
+        rwaHoldersBackfilled += 1;
+      }
+      if (holderStmts.length > 0) {
+        await db.batch(holderStmts);
+      }
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 rwa holder backfill skipped",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+
   // Continuous auto-revocation sweep on oldest auto-verified entries not just refreshed
   let revokedCount = 0;
   try {
@@ -1455,6 +1728,8 @@ export async function runScheduledVerificationSweep(
       universalAuditedCount,
       enrichedRegistryCount,
       cgDiscoveredPromoted,
+      sparklinesCachedCount,
+      rwaHoldersBackfilled,
       durationMs,
     };
   } catch (err) {
@@ -1475,6 +1750,8 @@ export async function runScheduledVerificationSweep(
       universalAuditedCount,
       enrichedRegistryCount,
       cgDiscoveredPromoted,
+      sparklinesCachedCount,
+      rwaHoldersBackfilled,
       durationMs: Math.max(0, Date.now() - startMs),
     };
   }

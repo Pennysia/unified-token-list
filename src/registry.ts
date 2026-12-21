@@ -69,6 +69,7 @@ import {
 } from "./sources/venues.js";
 import {
   loadAutoVerifiedFromD1,
+  loadOnChainSparklinesFromD1,
   loadRegistryEnrichmentFromD1,
   loadTokenAuditsFromD1,
   type PersistedTokenAudit,
@@ -83,6 +84,7 @@ import {
   type CuratedListId,
   type CuratedSeedToken,
   isValidSolanaMint,
+  type MarketProvenance,
   type PennysiaPrivateRegistryPayload,
   type RegistryListInfo,
   type RegistryToken,
@@ -351,6 +353,7 @@ export interface BuildRegistryOptions {
   launchpads?: LaunchpadSourceResult;
   d1AutoVerified?: ReadonlyMap<string, LaunchpadTokenRecord>;
   d1TokenAudits?: ReadonlyMap<string, PersistedTokenAudit>;
+  d1OnChainSparklines?: ReadonlyMap<string, readonly number[]>;
   venueDiscovery?: MultiVenueDiscoveryResult;
   coingecko?: CoinGeckoSourceData;
   nowMs?: number;
@@ -446,6 +449,7 @@ export function buildRegistrySnapshot(
   const launchpads = options.launchpads;
   const d1AutoVerified = options.d1AutoVerified;
   const d1TokenAudits = options.d1TokenAudits;
+  const d1OnChainSparklines = options.d1OnChainSparklines;
   const venueDiscovery = options.venueDiscovery;
   const coingecko = options.coingecko;
 
@@ -754,21 +758,74 @@ export function buildRegistrySnapshot(
       jupHasLiquidPrice &&
       Math.abs(cg.priceUsd - onChainPriceUsd!) / onChainPriceUsd! > 0.2;
 
-    if (cgPriceStale) {
+    // 3+ source price consensus median guard (CoinGecko vs tokens.xyz vs Jupiter/on-chain):
+    // When >= 3 independent sources report positive prices and liquid on-chain depth exists
+    // (>= $10K), override CoinGecko if it deviates >20% from the 3-way median.
+    const priceCandidates: Array<{ source: string; price: number }> = [];
+    if (cg?.priceUsd !== null && cg?.priceUsd !== undefined && cg.priceUsd > 0) {
+      priceCandidates.push({ source: "coingecko", price: cg.priceUsd });
+    }
+    if (txyz?.priceUsd !== null && txyz?.priceUsd !== undefined && txyz.priceUsd > 0) {
+      priceCandidates.push({ source: "tokens.xyz", price: txyz.priceUsd });
+    }
+    if (jup?.priceUsd !== null && jup?.priceUsd !== undefined && jup.priceUsd > 0) {
+      priceCandidates.push({ source: "jupiter", price: jup.priceUsd });
+    } else if (lp?.priceUsd !== null && lp?.priceUsd !== undefined && lp.priceUsd > 0) {
+      priceCandidates.push({ source: "launchpad", price: lp.priceUsd });
+    }
+
+    let consensusPriceUsd: number | null = null;
+    if (
+      !cgPriceStale &&
+      priceCandidates.length >= 3 &&
+      (onChainLiquidityUsd ?? 0) >= 10_000 &&
+      cg?.priceUsd !== null &&
+      cg?.priceUsd !== undefined
+    ) {
+      const sorted = priceCandidates.map((c) => c.price).sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const median =
+        sorted.length % 2 === 1
+          ? sorted[mid]!
+          : (sorted[mid - 1]! + sorted[mid]!) / 2;
+      if (median > 0 && Math.abs(cg.priceUsd - median) / median > 0.2) {
+        consensusPriceUsd = median;
+      }
+    }
+
+    if (cgPriceStale || consensusPriceUsd !== null) {
       pipeline.stalePricesOverridden += 1;
     }
 
     const priceDivergencePct =
-      !cgPriceStale && jupHasLiquidPrice
+      !cgPriceStale && consensusPriceUsd === null && jupHasLiquidPrice
         ? computePriceDivergencePct(cg?.priceUsd ?? null, onChainPriceUsd, 15)
         : null;
     if (priceDivergencePct !== null) {
       pipeline.priceDivergenceWarnings += 1;
     }
 
-    const observedPriceUsd = cgPriceStale
-      ? onChainPriceUsd!
-      : (cg?.priceUsd ?? txyz?.priceUsd ?? onChainPriceUsd ?? null);
+    let observedPriceUsd: number | null = null;
+    let priceProvenance: string | null = null;
+    if (consensusPriceUsd !== null) {
+      observedPriceUsd = consensusPriceUsd;
+      priceProvenance = "consensus";
+    } else if (cgPriceStale) {
+      observedPriceUsd = onChainPriceUsd!;
+      priceProvenance = jup?.priceUsd !== null && jup?.priceUsd !== undefined ? "jupiter" : "launchpad";
+    } else if (cg?.priceUsd !== null && cg?.priceUsd !== undefined) {
+      observedPriceUsd = cg.priceUsd;
+      priceProvenance = "coingecko";
+    } else if (txyz?.priceUsd !== null && txyz?.priceUsd !== undefined) {
+      observedPriceUsd = txyz.priceUsd;
+      priceProvenance = "tokens.xyz";
+    } else if (jup?.priceUsd !== null && jup?.priceUsd !== undefined) {
+      observedPriceUsd = jup.priceUsd;
+      priceProvenance = "jupiter";
+    } else if (lp?.priceUsd !== null && lp?.priceUsd !== undefined) {
+      observedPriceUsd = lp.priceUsd;
+      priceProvenance = "launchpad";
+    }
     const lists: CuratedListId[] =
       preliminaryLists.length > 0 || override?.lists !== undefined
         ? preliminaryLists
@@ -862,8 +919,27 @@ export function buildRegistrySnapshot(
     });
 
     const observedLiquidityUsd = safeJup.liquidityUsd ?? txyz?.liquidityUsd ?? null;
+    const liquidityProvenance: string | null =
+      safeJup.liquidityUsd !== null
+        ? jup?.liquidityUsd !== null && jup?.liquidityUsd !== undefined
+          ? "jupiter"
+          : "launchpad"
+        : txyz?.liquidityUsd !== null && txyz?.liquidityUsd !== undefined
+          ? "tokens.xyz"
+          : null;
+
     const observedVolume24hUsd =
       cg?.volume24hUsd ?? txyz?.volume24hUsd ?? safeJup.volume24hUsd ?? null;
+    const volumeProvenance: string | null =
+      cg?.volume24hUsd !== null && cg?.volume24hUsd !== undefined
+        ? "coingecko"
+        : txyz?.volume24hUsd !== null && txyz?.volume24hUsd !== undefined
+          ? "tokens.xyz"
+          : safeJup.volume24hUsd !== null
+            ? jup?.volume24hUsd !== null && jup?.volume24hUsd !== undefined
+              ? "jupiter"
+              : "launchpad"
+            : null;
 
     // For tokenized equities/ETFs, never trust uncorroborated tokens.xyz mcap/fdv
     // when on-chain DEX liquidity is negligible (< $10K) — prevents $584M CLSKx / $66M WBDx distortion.
@@ -878,14 +954,41 @@ export function buildRegistrySnapshot(
 
     // Derive exact observed 24h % change from real 7D sparkline trailing 24h observations
     // (CoinGecko or Jupiter Datapi on-chain candles) ONLY when upstream omitted change24hPct.
-    let derivedChange24hPct: number | null = cgPriceStale
-      ? (jup?.change24hPct ?? lp?.change24hPct ?? null)
-      : (cg?.change24hPct ??
-        txyz?.change24hPct ??
-        jup?.change24hPct ??
-        lp?.change24hPct ??
-        null);
-    const realSpark7d = cg?.sparkline7d ?? jupiterSparklines?.get(mint) ?? null;
+    let derivedChange24hPct: number | null = null;
+    let change24hProvenance: string | null = null;
+    if (cgPriceStale || consensusPriceUsd !== null) {
+      if (jup?.change24hPct !== null && jup?.change24hPct !== undefined) {
+        derivedChange24hPct = jup.change24hPct;
+        change24hProvenance = "jupiter";
+      } else if (lp?.change24hPct !== null && lp?.change24hPct !== undefined) {
+        derivedChange24hPct = lp.change24hPct;
+        change24hProvenance = "launchpad";
+      }
+    } else if (cg?.change24hPct !== null && cg?.change24hPct !== undefined) {
+      derivedChange24hPct = cg.change24hPct;
+      change24hProvenance = "coingecko";
+    } else if (txyz?.change24hPct !== null && txyz?.change24hPct !== undefined) {
+      derivedChange24hPct = txyz.change24hPct;
+      change24hProvenance = "tokens.xyz";
+    } else if (jup?.change24hPct !== null && jup?.change24hPct !== undefined) {
+      derivedChange24hPct = jup.change24hPct;
+      change24hProvenance = "jupiter";
+    } else if (lp?.change24hPct !== null && lp?.change24hPct !== undefined) {
+      derivedChange24hPct = lp.change24hPct;
+      change24hProvenance = "launchpad";
+    }
+
+    const sparkSource =
+      cg?.sparkline7d
+        ? "coingecko"
+        : jupiterSparklines?.get(mint) || d1OnChainSparklines?.get(mint)
+          ? "jupiter"
+          : null;
+    const realSpark7d =
+      cg?.sparkline7d ??
+      jupiterSparklines?.get(mint) ??
+      d1OnChainSparklines?.get(mint) ??
+      null;
     if (derivedChange24hPct === null && realSpark7d && realSpark7d.length >= 12) {
       const sliceCount =
         realSpark7d.length >= 140
@@ -900,8 +1003,57 @@ export function buildRegistrySnapshot(
         end24 > 0
       ) {
         derivedChange24hPct = ((end24 - start24) / start24) * 100;
+        change24hProvenance = sparkSource;
       }
     }
+
+    const observedMarketCapUsd =
+      cgPriceStale || consensusPriceUsd !== null
+        ? (safeJup.marketCapUsd ?? safeTxyzMcap ?? cg?.marketCapUsd ?? null)
+        : (cg?.marketCapUsd ?? safeTxyzMcap ?? safeJup.marketCapUsd);
+    const marketCapProvenance: string | null =
+      observedMarketCapUsd === null
+        ? null
+        : cgPriceStale || consensusPriceUsd !== null
+          ? safeJup.marketCapUsd !== null
+            ? jup?.marketCapUsd !== null && jup?.marketCapUsd !== undefined
+              ? "jupiter"
+              : "launchpad"
+            : safeTxyzMcap !== null
+              ? "tokens.xyz"
+              : "coingecko"
+          : cg?.marketCapUsd !== null && cg?.marketCapUsd !== undefined
+            ? "coingecko"
+            : safeTxyzMcap !== null
+              ? "tokens.xyz"
+              : jup?.marketCapUsd !== null && jup?.marketCapUsd !== undefined
+                ? "jupiter"
+                : "launchpad";
+
+    let observedHolders: number | null = null;
+    let holdersProvenance: string | null = null;
+    if (jup?.holders !== null && jup?.holders !== undefined) {
+      observedHolders = jup.holders;
+      holdersProvenance = "jupiter";
+    } else if (lp?.holders !== null && lp?.holders !== undefined) {
+      observedHolders = lp.holders;
+      holdersProvenance = "launchpad";
+    } else if (txyz?.holders !== null && txyz?.holders !== undefined) {
+      observedHolders = txyz.holders;
+      holdersProvenance = "tokens.xyz";
+    } else if (d1Audit?.holdersCount !== null && d1Audit?.holdersCount !== undefined) {
+      observedHolders = d1Audit.holdersCount;
+      holdersProvenance = "solana-rpc";
+    }
+
+    const provenance: MarketProvenance = {
+      price: priceProvenance,
+      change24h: change24hProvenance,
+      marketCap: marketCapProvenance,
+      volume24h: volumeProvenance,
+      liquidity: liquidityProvenance,
+      holders: holdersProvenance,
+    };
 
     const market: TokenMarket = {
       priceUsd: observedPriceUsd,
@@ -912,13 +1064,12 @@ export function buildRegistrySnapshot(
         lp?.change1hPct ??
         null,
       change24hPct: derivedChange24hPct,
-      change7dPct: cgPriceStale ? null : (cg?.change7dPct ?? null),
-      marketCapUsd: cgPriceStale
-        ? (safeJup.marketCapUsd ?? safeTxyzMcap ?? cg?.marketCapUsd ?? null)
-        : (cg?.marketCapUsd ?? safeTxyzMcap ?? safeJup.marketCapUsd),
-      fdvUsd: cgPriceStale
-        ? (safeJup.fdvUsd ?? safeTxyzFdv ?? cg?.fdvUsd ?? null)
-        : (cg?.fdvUsd ?? safeTxyzFdv ?? safeJup.fdvUsd),
+      change7dPct: cgPriceStale || consensusPriceUsd !== null ? null : (cg?.change7dPct ?? null),
+      marketCapUsd: observedMarketCapUsd,
+      fdvUsd:
+        cgPriceStale || consensusPriceUsd !== null
+          ? (safeJup.fdvUsd ?? safeTxyzFdv ?? cg?.fdvUsd ?? null)
+          : (cg?.fdvUsd ?? safeTxyzFdv ?? safeJup.fdvUsd),
       marketCapRank: cg?.marketCapRank ?? null,
       volume24hUsd: observedVolume24hUsd,
       circulatingSupply:
@@ -935,14 +1086,27 @@ export function buildRegistrySnapshot(
         null,
       maxSupply: cg?.maxSupply ?? null,
       liquidityUsd: observedLiquidityUsd,
-      holders: jup?.holders ?? lp?.holders ?? txyz?.holders ?? null,
+      holders: observedHolders,
       volume1hUsd: safeJup.volume1hUsd ?? txyz?.volume1hUsd ?? null,
       trades1h: jup?.trades1h ?? lp?.trades1h ?? txyz?.trades1h ?? null,
       traders1h: jup?.traders1h ?? lp?.traders1h ?? txyz?.traders1h ?? null,
       trades24h: jup?.trades24h ?? lp?.trades24h ?? txyz?.trades24h ?? null,
       traders24h: jup?.traders24h ?? lp?.traders24h ?? txyz?.traders24h ?? null,
       sparkline7d: realSpark7d,
+      provenance,
     };
+
+    const originInfo = classifyTokenOrigin({
+      mint,
+      symbol,
+      name,
+      lists,
+      sources,
+      launchpad: lp?.launchpad ?? jup?.launchpad ?? null,
+      isBackpackEquity: Boolean(bp?.isTokenizedEquity),
+      sunriseOriginChain: sun?.originChain ?? null,
+      sunriseBridgeRoute: sun?.bridgeRoute ?? null,
+    });
 
     // Stage 4b: Active Curated Quality Gate (production data hygiene)
     // Preserve advisory-flagged tokens (status="listed") so direct /token/:mint lookups
@@ -1002,6 +1166,7 @@ export function buildRegistrySnapshot(
         market.holders !== null &&
         market.holders < 50 &&
         liqUsd < 250_000 &&
+        !originInfo.isMintRedeemRwa &&
         !(isInstitutionalOrRfqAsset && Boolean(txyz) && volUsd >= 1_000_000);
       if (
         logoUrl === null ||
@@ -1025,18 +1190,6 @@ export function buildRegistrySnapshot(
         }
       }
     }
-
-    const originInfo = classifyTokenOrigin({
-      mint,
-      symbol,
-      name,
-      lists,
-      sources,
-      launchpad: lp?.launchpad ?? jup?.launchpad ?? null,
-      isBackpackEquity: Boolean(bp?.isTokenizedEquity),
-      sunriseOriginChain: sun?.originChain ?? null,
-      sunriseBridgeRoute: sun?.bridgeRoute ?? null,
-    });
 
     const riskFlags = computeTokenRiskFlags({
       advisory,
@@ -1141,6 +1294,10 @@ export function buildRegistrySnapshot(
       priceDivergencePct,
       listedOn,
       origin: originInfo.origin,
+      issuer: originInfo.issuer,
+      ...(originInfo.isMintRedeemRwa && market.liquidityUsd === null
+        ? { settlementMode: "mint-redeem" as const }
+        : {}),
     });
   }
 
@@ -1359,6 +1516,7 @@ export function toPrivateApiSnapshot(
         traders1h: _u1,
         trades24h: _t24,
         traders24h: _u24,
+        provenance: _prov,
         ...compactMarket
       } = token.market;
       const {
@@ -1387,6 +1545,8 @@ export function toPrivateApiSnapshot(
         priceDivergencePct: _pd,
         listedOn: _lo,
         origin: _orig,
+        issuer: _iss,
+        settlementMode: _sm,
         ...compactToken
       } = token;
       return {
@@ -1494,6 +1654,7 @@ async function buildLiveRegistrySnapshot(
     d1AutoVerified,
     d1TokenAudits,
     d1RegistryEnrichment,
+    d1OnChainSparklines,
     tokensXyz,
     jupiter,
     sanctum,
@@ -1508,6 +1669,7 @@ async function buildLiveRegistrySnapshot(
     loadAutoVerifiedFromD1(env.REGISTRY_DB, nowMs),
     loadTokenAuditsFromD1(env.REGISTRY_DB, nowMs),
     loadRegistryEnrichmentFromD1(env.REGISTRY_DB, nowMs),
+    loadOnChainSparklinesFromD1(env.REGISTRY_DB, nowMs),
     fetchTokensXyzSource({
       apiKey: env.TOKENS_XYZ_API_KEY,
       fetchImpl: options.fetchImpl,
@@ -1683,6 +1845,7 @@ async function buildLiveRegistrySnapshot(
     launchpads,
     d1AutoVerified,
     d1TokenAudits,
+    d1OnChainSparklines,
     venueDiscovery,
     coingecko,
     nowMs,
@@ -1741,6 +1904,7 @@ async function buildLiveRegistrySnapshot(
     launchpads,
     d1AutoVerified,
     d1TokenAudits,
+    d1OnChainSparklines,
     venueDiscovery,
     coingecko,
     nowMs,

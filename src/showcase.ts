@@ -83,7 +83,24 @@ interface CompactClientToken {
   sp: readonly number[] | null; // compact real 24h sparkline points (null if unavailable)
   dup?: 1; // 1 when another active token shares this uppercase symbol
   lp?: 1; // 1 when token originated from a verified Solana launchpad
+  is?: string; // structured issuer/provider id
+  isn?: string; // structured issuer/provider display name
+  src?: string[]; // active registry source ids
+  sm?: "mr"; // "mr" when permissioned mint/redeem RWA without AMM liquidity pool
 }
+
+const SOURCE_FILTER_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: "all", label: "All Sources" },
+  { id: "pennysia", label: "Pennysia Curated" },
+  { id: "tokens.xyz", label: "tokens.xyz" },
+  { id: "jupiter", label: "Jupiter" },
+  { id: "backpack", label: "Backpack" },
+  { id: "sunrise", label: "Sunrise" },
+  { id: "sanctum", label: "Sanctum" },
+  { id: "raydium", label: "Raydium" },
+  { id: "orca", label: "Orca" },
+  { id: "launchpads", label: "Launchpads" },
+];
 
 function toCompactClientToken(
   token: RegistryToken,
@@ -94,6 +111,9 @@ function toCompactClientToken(
   const isLaunchpad =
     (token.launchpad !== null && token.launchpad !== "dex-native") ||
     token.origin?.category === "launchpad-graduated";
+  const isMintRedeem =
+    token.settlementMode === "mint-redeem" && token.market.liquidityUsd === null;
+  const cleanSources = token.sources.filter((s) => s !== "kv-override");
   return {
     m: token.mint,
     s: token.symbol,
@@ -111,6 +131,9 @@ function toCompactClientToken(
     sp: spark24,
     ...(isDup ? { dup: 1 as const } : {}),
     ...(isLaunchpad ? { lp: 1 as const } : {}),
+    ...(token.issuer ? { is: token.issuer.id, isn: token.issuer.name } : {}),
+    ...(cleanSources.length > 0 ? { src: cleanSources } : {}),
+    ...(isMintRedeem ? { sm: "mr" as const } : {}),
   };
 }
 
@@ -602,7 +625,11 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   const change24 = formatChangePct(token.market.change24hPct);
   const mcapText = escapeHtml(formatCompactUsd(token.market.marketCapUsd));
   const volText = escapeHtml(formatCompactUsd(token.market.volume24hUsd));
-  const liqText = escapeHtml(formatCompactUsd(token.market.liquidityUsd));
+  const isMintRedeem =
+    token.settlementMode === "mint-redeem" && token.market.liquidityUsd === null;
+  const liqCellHtml = isMintRedeem
+    ? `<span class="liq-mr" title="Primary issuer mint and redeem settlement (no AMM pool)">Mint/Redeem</span>`
+    : escapeHtml(formatCompactUsd(token.market.liquidityUsd));
   const holdersText = escapeHtml(formatCompactNumber(token.market.holders));
 
   const sparkPoints = sliceSparkline24h(token.market.sparkline7d);
@@ -637,7 +664,7 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   <td class="col-num col-change tnum tone-${change24.tone}">${escapeHtml(change24.text)}</td>
   <td class="col-num col-mcap tnum">${mcapText}</td>
   <td class="col-num col-vol tnum">${volText}</td>
-  <td class="col-num col-liq tnum">${liqText}</td>
+  <td class="col-num col-liq tnum">${liqCellHtml}</td>
   <td class="col-num col-holders tnum">${holdersText}</td>
 </tr>`;
 }
@@ -719,6 +746,11 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     (tab, idx) =>
       `<button type="button" class="${idx === 0 ? "cat-tab is-active" : "cat-tab"}" data-tab="${escapeHtml(tab.id)}" aria-pressed="${idx === 0 ? "true" : "false"}">${escapeHtml(tab.label)}</button>`,
   ).join("\n          ");
+
+  const sourceSelectOptionsHtml = SOURCE_FILTER_OPTIONS.map(
+    (opt) =>
+      `<option value="${escapeHtml(opt.id)}">${escapeHtml(opt.label)}</option>`,
+  ).join("");
 
   const dupSymbols = computeDuplicateSymbolSet(tokens);
   const initialTokens = tokens.slice(0, PAGE_SIZE);
@@ -1511,6 +1543,134 @@ ${SHARED_THEME_CSS}
       white-space: nowrap;
     }
 
+    .source-filter-wrap {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .source-select {
+      height: 32px;
+      padding: 0 26px 0 11px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background-color: var(--card);
+      background-image: linear-gradient(45deg, transparent 50%, var(--text-low) 50%), linear-gradient(135deg, var(--text-low) 50%, transparent 50%);
+      background-position: calc(100% - 14px) 13px, calc(100% - 9px) 13px;
+      background-size: 5px 5px, 5px 5px;
+      background-repeat: no-repeat;
+      color: var(--text-high);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+      max-width: 148px;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+
+    .source-select:hover,
+    .source-select:focus-visible {
+      border-color: var(--border-medium);
+      background-color: var(--surface);
+      outline: none;
+    }
+
+    .provider-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: -4px 0 12px;
+      padding: 2px 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+
+    .provider-row[hidden] { display: none; }
+    .provider-row::-webkit-scrollbar { display: none; }
+
+    .provider-label {
+      flex: 0 0 auto;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-extra-low);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding-right: 2px;
+    }
+
+    .issuer-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
+    .issuer-pill {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: transparent;
+      color: var(--text-medium);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+    }
+
+    .issuer-pill:hover {
+      border-color: var(--border-medium);
+      background: var(--surface);
+      color: var(--text-extra-high);
+    }
+
+    .issuer-pill.is-active {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .issuer-pill-count {
+      font-size: 11px;
+      opacity: 0.72;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .liq-mr {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: var(--surface);
+      color: var(--text-low);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: help;
+    }
+
+    @media (max-width: 600px) {
+      .source-select {
+        height: 30px;
+        font-size: 11.5px;
+        max-width: 116px;
+        padding: 0 22px 0 9px;
+        background-position: calc(100% - 12px) 12px, calc(100% - 7px) 12px;
+      }
+      .filter-bar { gap: 8px; }
+    }
+
     /* Rounded bordered table frame with transparent content canvas & distinct header band */
     .table-card {
       border: 1px solid var(--border-light);
@@ -2054,8 +2214,18 @@ ${SHARED_THEME_CSS}
         <span class="cat-tab-pill" id="cat-tab-pill" aria-hidden="true"></span>
         ${tabsHtml}
       </div>
+      <div class="source-filter-wrap">
+        <select id="source-filter" class="source-select" aria-label="Filter by data source">
+          ${sourceSelectOptionsHtml}
+        </select>
+      </div>
       <div class="count-caption" id="count-caption" aria-live="polite"><span id="count-tokens">${escapeHtml(countTokensText)}</span><span class="count-sources">${escapeHtml(countSourcesText)}</span></div>
     </section>
+
+    <div class="provider-row" id="provider-row" hidden aria-label="Filter by asset issuer or provider">
+      <span class="provider-label">Issuer</span>
+      <div class="issuer-pills" id="issuer-pills" role="group" aria-label="Asset issuers"></div>
+    </div>
 
     <main class="table-card">
       <div class="table-scroll">
@@ -2118,14 +2288,23 @@ ${rowsHtml}
       const tabs = Array.from(document.querySelectorAll("[data-tab]"));
       const sortBtns = Array.from(document.querySelectorAll("[data-sort]"));
       const countTokensEl = document.getElementById("count-tokens");
+      const sourceSelect = document.getElementById("source-filter");
+      const providerRow = document.getElementById("provider-row");
+      const issuerPillsEl = document.getElementById("issuer-pills");
       const emptyState = document.getElementById("empty-state");
       const pager = document.getElementById("pager");
       const showMoreBtn = document.getElementById("show-more-btn");
 
       const CRYPTO_LISTS = new Set(["majors", "defi", "lsts", "memes", "ai", "depin"]);
+      const ISSUER_FILTER_TABS = new Set(["rwas", "stocks", "currencies", "lsts", "launchpads"]);
+      const VALID_SOURCES = new Set(
+        sourceSelect ? Array.from(sourceSelect.options).map((o) => o.value) : ["all"],
+      );
       const SVG_NS = "http://www.w3.org/2000/svg";
 
       let activeTab = "all";
+      let activeIssuer = "all";
+      let activeSource = "all";
       let sortKey = "default";
       let sortDir = "desc";
       let visibleLimit = pageSize;
@@ -2350,7 +2529,15 @@ ${rowsHtml}
         tr.appendChild(el("td", "col-num col-change tnum tone-" + ch.tone, ch.text));
         tr.appendChild(el("td", "col-num col-mcap tnum", fmtCompactUsd(t.mc)));
         tr.appendChild(el("td", "col-num col-vol tnum", fmtCompactUsd(t.v24)));
-        tr.appendChild(el("td", "col-num col-liq tnum", fmtCompactUsd(t.lq)));
+        const tdLiq = el("td", "col-num col-liq tnum");
+        if (t.lq === null && t.sm === "mr") {
+          const mrSpan = el("span", "liq-mr", "Mint/Redeem");
+          mrSpan.title = "Primary issuer mint and redeem settlement (no AMM pool)";
+          tdLiq.appendChild(mrSpan);
+        } else {
+          tdLiq.textContent = fmtCompactUsd(t.lq);
+        }
+        tr.appendChild(tdLiq);
         tr.appendChild(el("td", "col-num col-holders tnum", fmtCompactCount(t.hd)));
 
         return tr;
@@ -2411,12 +2598,79 @@ ${rowsHtml}
         }
       }
 
+      function renderIssuerPills() {
+        if (!providerRow || !issuerPillsEl) return;
+        const shouldShow = ISSUER_FILTER_TABS.has(activeTab) || activeIssuer !== "all";
+        if (!shouldShow) {
+          providerRow.hidden = true;
+          issuerPillsEl.replaceChildren();
+          return;
+        }
+        const counts = new Map();
+        const names = new Map();
+        for (const t of allTokens) {
+          if (activeIssuer === "all" && !matchesTab(t, activeTab)) continue;
+          if (!ISSUER_FILTER_TABS.has(activeTab) && activeIssuer !== "all" && t.is !== activeIssuer) continue;
+          if (ISSUER_FILTER_TABS.has(activeTab) && !matchesTab(t, activeTab)) continue;
+          if (activeSource !== "all" && (!Array.isArray(t.src) || !t.src.includes(activeSource))) continue;
+          if (t.is && t.isn) {
+            counts.set(t.is, (counts.get(t.is) || 0) + 1);
+            if (!names.has(t.is)) names.set(t.is, t.isn);
+          }
+        }
+        const ranked = Array.from(counts.entries())
+          .sort((a, b) => b[1] - a[1] || String(names.get(a[0])).localeCompare(String(names.get(b[0]))))
+          .slice(0, 12);
+        if (activeIssuer !== "all" && !ranked.some(([id]) => id === activeIssuer)) {
+          const fallbackTok = allTokens.find((t) => t.is === activeIssuer);
+          if (fallbackTok && fallbackTok.isn) {
+            names.set(activeIssuer, fallbackTok.isn);
+            ranked.unshift([activeIssuer, allTokens.filter((t) => t.is === activeIssuer).length]);
+          }
+        }
+        if (ranked.length === 0) {
+          providerRow.hidden = true;
+          issuerPillsEl.replaceChildren();
+          return;
+        }
+        providerRow.hidden = false;
+        const frag = document.createDocumentFragment();
+        const allBtn = el("button", activeIssuer === "all" ? "issuer-pill is-active" : "issuer-pill", "All Issuers");
+        allBtn.type = "button";
+        allBtn.setAttribute("aria-pressed", activeIssuer === "all" ? "true" : "false");
+        allBtn.addEventListener("click", () => {
+          activeIssuer = "all";
+          syncUrlState();
+          recompute(true);
+        });
+        frag.appendChild(allBtn);
+        for (const [id, count] of ranked) {
+          const isAct = activeIssuer === id;
+          const btn = el("button", isAct ? "issuer-pill is-active" : "issuer-pill");
+          btn.type = "button";
+          btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+          btn.appendChild(el("span", "", names.get(id) || id));
+          btn.appendChild(el("span", "issuer-pill-count", String(count)));
+          btn.addEventListener("click", () => {
+            activeIssuer = activeIssuer === id ? "all" : id;
+            syncUrlState();
+            recompute(true);
+          });
+          frag.appendChild(btn);
+        }
+        issuerPillsEl.replaceChildren(frag);
+      }
+
       function recompute(resetPage) {
         if (resetPage) visibleLimit = pageSize;
         const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
 
+        renderIssuerPills();
+
         filteredTokens = allTokens.filter((t) => {
           if (!matchesTab(t, activeTab)) return false;
+          if (activeIssuer !== "all" && t.is !== activeIssuer) return false;
+          if (activeSource !== "all" && (!Array.isArray(t.src) || !t.src.includes(activeSource))) return false;
           if (q.length > 0) {
             return (
               t.s.toLowerCase().includes(q) ||
@@ -2475,6 +2729,10 @@ ${rowsHtml}
           const params = new URLSearchParams(window.location.search);
           if (activeTab !== "all") params.set("tab", activeTab);
           else params.delete("tab");
+          if (activeIssuer !== "all") params.set("issuer", activeIssuer);
+          else params.delete("issuer");
+          if (activeSource !== "all") params.set("source", activeSource);
+          else params.delete("source");
           if (sortKey !== "default") {
             params.set("sort", sortKey);
             params.set("dir", sortDir);
@@ -2511,6 +2769,7 @@ ${rowsHtml}
       for (const tab of tabs) {
         tab.addEventListener("click", () => {
           activeTab = tab.getAttribute("data-tab") || "all";
+          activeIssuer = "all";
           for (const t of tabs) {
             const isAct = t === tab;
             t.classList.toggle("is-active", isAct);
@@ -2567,10 +2826,21 @@ ${rowsHtml}
         });
       }
 
-      // Hydrate shareable URL filter/sort state (?tab=defi&sort=vol24h&dir=desc)
+      if (sourceSelect) {
+        sourceSelect.addEventListener("change", () => {
+          const val = sourceSelect.value || "all";
+          activeSource = VALID_SOURCES.has(val) ? val : "all";
+          syncUrlState();
+          recompute(true);
+        });
+      }
+
+      // Hydrate shareable URL filter/sort state (?tab=rwas&issuer=ondo&source=jupiter&sort=vol24h&dir=desc)
       try {
         const initParams = new URLSearchParams(window.location.search);
         const initTab = initParams.get("tab");
+        const initIssuer = initParams.get("issuer");
+        const initSource = initParams.get("source");
         const initSort = initParams.get("sort");
         const initDir = initParams.get("dir");
         let needsRecompute = false;
@@ -2581,6 +2851,15 @@ ${rowsHtml}
             t.classList.toggle("is-active", isAct);
             t.setAttribute("aria-pressed", isAct ? "true" : "false");
           }
+          needsRecompute = true;
+        }
+        if (initIssuer && /^[a-z0-9-]+$/i.test(initIssuer)) {
+          activeIssuer = initIssuer.toLowerCase();
+          needsRecompute = true;
+        }
+        if (initSource && VALID_SOURCES.has(initSource) && initSource !== "all") {
+          activeSource = initSource;
+          if (sourceSelect) sourceSelect.value = initSource;
           needsRecompute = true;
         }
         if (initSort && VALID_SORTS.has(initSort)) {

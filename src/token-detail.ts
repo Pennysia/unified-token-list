@@ -568,7 +568,13 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
           <button type="button" class="range-btn" data-chart-range="24h" aria-pressed="false">24H</button>
           <button type="button" class="range-btn is-active" data-chart-range="7d" aria-pressed="true">7D</button>
         </div>
-        <span class="chart-source-note">Observed CoinGecko spot series</span>
+        <span class="chart-source-note">${
+          token.sources.includes("coingecko") &&
+          (token.market.provenance?.change24h === "coingecko" ||
+            token.market.provenance?.price === "coingecko")
+            ? "Observed CoinGecko spot series"
+            : "Observed Jupiter DEX candles"
+        }</span>
       </div>
     </div>`;
   } else {
@@ -634,6 +640,23 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       ? { icon: "warn" as const, value: "Flagged", cls: "sec-val-warn" }
       : { icon: "ok" as const, value: "Clear", cls: "sec-val-ok" };
 
+  const isMintRedeemRwa =
+    token.settlementMode === "mint-redeem" && token.market.liquidityUsd === null;
+  const prov = token.market.provenance;
+  const formatProvTag = (src: string | null | undefined): string => {
+    if (!src) return "";
+    if (src === "coingecko") return `<div class="stat-src">via CoinGecko</div>`;
+    if (src === "jupiter") return `<div class="stat-src">via Jupiter</div>`;
+    if (src === "tokens.xyz") return `<div class="stat-src">via tokens.xyz</div>`;
+    if (src === "launchpad") return `<div class="stat-src">via Launchpad</div>`;
+    if (src === "solana-rpc") return `<div class="stat-src">via Solana RPC</div>`;
+    if (src === "consensus") return `<div class="stat-src">via Consensus</div>`;
+    return `<div class="stat-src">via ${escapeHtml(formatSourceLabel(src))}</div>`;
+  };
+  const liqProvHtml = isMintRedeemRwa
+    ? `<div class="stat-src">Mint/Redeem</div>`
+    : formatProvTag(prov?.liquidity);
+
   const liqRow =
     token.market.liquidityUsd !== null
       ? {
@@ -647,7 +670,9 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
               ? "sec-val-ok"
               : "sec-val-warn",
         }
-      : { icon: "neutral" as const, value: "—", cls: "sec-val-muted" };
+      : isMintRedeemRwa
+        ? { icon: "neutral" as const, value: "Mint/Redeem", cls: "sec-val-muted" }
+        : { icon: "neutral" as const, value: "—", cls: "sec-val-muted" };
 
   const holdersRow =
     token.market.holders !== null
@@ -729,6 +754,15 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       </div>`
     : "";
 
+  const issuerRowHtml = token.issuer
+    ? `<div class="meta-row">
+        <div class="meta-key">Asset Issuer / Provider</div>
+        <div class="meta-val">
+          <a class="meta-pill meta-pill-link" href="/?issuer=${encodeURIComponent(token.issuer.id)}">${escapeHtml(token.issuer.name)}</a>
+        </div>
+      </div>`
+    : "";
+
   const originRowHtml = token.origin
     ? `<div class="meta-row">
         <div class="meta-key">Token Origin</div>
@@ -739,11 +773,26 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       </div>`
     : "";
 
+  const FILTERABLE_SOURCE_IDS = new Set([
+    "pennysia",
+    "tokens.xyz",
+    "jupiter",
+    "backpack",
+    "sunrise",
+    "sanctum",
+    "raydium",
+    "orca",
+    "launchpads",
+  ]);
   const unifiedVenues = token.listedOn && token.listedOn.length > 0 ? token.listedOn : token.sources;
   const unifiedVenuePillsHtml =
     unifiedVenues.length > 0
       ? unifiedVenues
-          .map((v) => `<span class="meta-pill">${escapeHtml(formatSourceLabel(v))}</span>`)
+          .map((v) =>
+            FILTERABLE_SOURCE_IDS.has(v)
+              ? `<a class="meta-pill meta-pill-link" href="/?source=${encodeURIComponent(v)}">${escapeHtml(formatSourceLabel(v))}</a>`
+              : `<span class="meta-pill">${escapeHtml(formatSourceLabel(v))}</span>`,
+          )
           .join("")
       : `<span class="meta-muted">&mdash;</span>`;
 
@@ -1339,6 +1388,14 @@ ${SHARED_THEME_CSS}
     .stat-val.tone-neg { color: var(--neg); }
     .stat-val.tone-flat { color: var(--text-low); }
 
+    .stat-src {
+      margin-top: 3px;
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-extra-low);
+      letter-spacing: 0.01em;
+    }
+
     .stat-info {
       display: inline-flex;
       align-items: center;
@@ -1889,6 +1946,17 @@ ${SHARED_THEME_CSS}
       font-size: 12px;
       font-weight: 500;
       color: var(--text-high);
+      text-decoration: none;
+    }
+
+    a.meta-pill-link {
+      transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+    }
+
+    a.meta-pill-link:hover {
+      border-color: var(--border-medium);
+      background: var(--card);
+      color: var(--text-extra-high);
     }
 
     .meta-muted { color: var(--text-low); font-size: 13px; }
@@ -2223,14 +2291,17 @@ ${SHARED_THEME_CSS}
             <div class="stat-cell">
               <div class="stat-label">Market Cap <span class="stat-info" title="Circulating supply multiplied by current spot price">i</span></div>
               <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.marketCapUsd))}</div>
+              ${formatProvTag(prov?.marketCap)}
             </div>
             <div class="stat-cell">
               <div class="stat-label">Liquidity <span class="stat-info" title="Total available Solana DEX pool liquidity">i</span></div>
-              <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.liquidityUsd))}</div>
+              <div class="stat-val tnum">${isMintRedeemRwa ? "Mint/Redeem" : escapeHtml(formatCompactUsd(token.market.liquidityUsd))}</div>
+              ${liqProvHtml}
             </div>
             <div class="stat-cell">
               <div class="stat-label">24H Volume <span class="stat-info" title="Observed 24-hour trading volume">i</span></div>
               <div class="stat-val tnum">${escapeHtml(formatCompactUsd(token.market.volume24hUsd))}</div>
+              ${formatProvTag(prov?.volume24h)}
             </div>
             <div class="stat-cell">
               <div class="stat-label">Circulating Supply</div>
@@ -2239,10 +2310,12 @@ ${SHARED_THEME_CSS}
             <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">Price</div>
               <div class="stat-val tnum">${escapeHtml(formatPriceUsd(token.market.priceUsd))}</div>
+              ${formatProvTag(prov?.price)}
             </div>
             <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">24H Change</div>
               <div class="stat-val tnum tone-${change24h.tone}">${escapeHtml(change24h.text)}</div>
+              ${formatProvTag(prov?.change24h)}
             </div>
             <div class="stat-cell${hasRow3Stats || hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">FDV <span class="stat-info" title="Fully diluted valuation based on total token supply">i</span></div>
@@ -2265,6 +2338,7 @@ ${SHARED_THEME_CSS}
             <div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">Holders</div>
               <div class="stat-val tnum">${escapeHtml(formatInteger(token.market.holders))}</div>
+              ${formatProvTag(prov?.holders)}
             </div>
             <div class="stat-cell${hasRow4Stats ? "" : " stat-cell-last-row"}">
               <div class="stat-label">Market Cap Rank</div>
@@ -2377,6 +2451,7 @@ ${SHARED_THEME_CSS}
               <div class="meta-key">CoinGecko ID</div>
               <div class="meta-val meta-mono">${token.coingeckoId ? escapeHtml(token.coingeckoId) : "&mdash;"}</div>
             </div>
+            ${issuerRowHtml}
             ${originRowHtml}
             <div class="meta-row">
               <div class="meta-key">Curated Lists</div>

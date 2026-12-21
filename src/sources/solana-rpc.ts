@@ -355,3 +355,75 @@ export async function inspectSolanaMintsOnChain(
 
   return result;
 }
+
+/**
+ * Queries `getTokenLargestAccounts` (max 20 entries) to derive an exact on-chain holder
+ * count strictly for small-holder permissioned RWAs (e.g. BUIDL, USYC, USTB, JAAA).
+ * Fails closed (`null`) whenever >= 20 accounts are returned, RPC fails, or zero positive
+ * balances exist so we never misreport a truncated count as an exact total.
+ */
+export async function fetchExactSmallHolderCount(
+  mint: string,
+  options: {
+    rpcUrl?: string;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+  } = {},
+): Promise<number | null> {
+  if (!isValidSolanaMint(mint)) return null;
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchImpl !== "function") return null;
+
+  const primaryRpcUrl = options.rpcUrl?.trim() || DEFAULT_SOLANA_MAINNET_RPC;
+  const rpcEndpoints =
+    options.rpcUrl?.trim() || options.fetchImpl !== undefined
+      ? [primaryRpcUrl]
+      : [FALLBACK_SOLANA_MAINNET_RPC, primaryRpcUrl];
+  const timeoutMs = options.timeoutMs ?? RPC_TIMEOUT_MS;
+
+  for (const rpcUrl of rpcEndpoints) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetchImpl(rpcUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          "user-agent": "pennysia-tokens/1.0 (+https://pennysia.com)",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getTokenLargestAccounts",
+          params: [mint],
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as unknown;
+      if (!isRecord(json) || !isRecord(json.result) || !Array.isArray(json.result.value)) {
+        continue;
+      }
+      const accounts = json.result.value;
+      // Fail closed: >= 20 returned means there may be more holders beyond the RPC cap.
+      if (accounts.length >= 20) return null;
+      let nonZeroCount = 0;
+      for (const acc of accounts) {
+        if (!isRecord(acc)) continue;
+        const amountStr = typeof acc.amount === "string" ? acc.amount : null;
+        if (amountStr && /^[0-9]+$/.test(amountStr)) {
+          if (/[1-9]/.test(amountStr)) nonZeroCount += 1;
+        } else if (typeof acc.uiAmount === "number" && Number.isFinite(acc.uiAmount) && acc.uiAmount > 0) {
+          nonZeroCount += 1;
+        }
+      }
+      return nonZeroCount > 0 ? nonZeroCount : null;
+    } catch {
+      // Try fallback endpoint; otherwise fail closed
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}

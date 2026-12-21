@@ -3128,4 +3128,353 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(gtDisc.byMint.get(gtMint)?.venues).toContain("phoenix");
     expect(gtDisc.nextCursors?.gtSolanaPage).toBe(4);
   });
+
+  it("classifies structured issuers, applies 3-way price consensus, surfaces D1 sparklines & RPC holders, and renders issuer/source filters with strict CSP", async () => {
+    const { classifyTokenOrigin } = await import("./filtration.js");
+    const { fetchExactSmallHolderCount } = await import("./sources/solana-rpc.js");
+    const { renderShowcaseHtml } = await import("./showcase.js");
+    const { renderTokenDetailHtml } = await import("./token-detail.js");
+
+    const nowMs = Date.UTC(2026, 11, 21, 12, 0, 0);
+    const buidlMint = "BU1DL11111111111111111111111111111111111111";
+    const usycMint = "USYC111111111111111111111111111111111111111";
+    const usdyMint = "USDY111111111111111111111111111111111111111";
+    const nvdaxMint = "NVDAx11111111111111111111111111111111111111";
+    const nvdaBpMint = "NVDAB11111111111111111111111111111111111111";
+    const ustbMint = "USTB111111111111111111111111111111111111111";
+    const jaaaMint = "JAAA111111111111111111111111111111111111111";
+    const monMint = "CrAr4RRJMBVwRsZtT62pEhfA9H5utymC2mVx8e7FreP2";
+    const cbbtcMint = "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij";
+    const consensusMint = "CNS1111111111111111111111111111111111111111";
+
+    // 1. Structured issuer classification
+    expect(
+      classifyTokenOrigin({
+        mint: buidlMint,
+        symbol: "BUIDL",
+        name: "BlackRock USD Institutional Digital Liquidity Fund",
+        lists: ["rwas"],
+        sources: ["jupiter"],
+        launchpad: null,
+      }),
+    ).toMatchObject({
+      issuer: { id: "blackrock", name: "BlackRock", kind: "issuer" },
+      isMintRedeemRwa: true,
+    });
+
+    expect(
+      classifyTokenOrigin({
+        mint: usycMint,
+        symbol: "USYC",
+        name: "US Yield Coin",
+        lists: ["rwas"],
+        sources: ["jupiter"],
+        launchpad: null,
+      }),
+    ).toMatchObject({
+      issuer: { id: "circle", name: "Circle", kind: "issuer" },
+      isMintRedeemRwa: true,
+    });
+
+    expect(
+      classifyTokenOrigin({
+        mint: usdyMint,
+        symbol: "USDY",
+        name: "Ondo US Dollar Yield",
+        lists: ["rwas"],
+        sources: ["jupiter"],
+        launchpad: null,
+      }).issuer,
+    ).toEqual({ id: "ondo", name: "Ondo", kind: "issuer" });
+
+    expect(
+      classifyTokenOrigin({
+        mint: nvdaxMint,
+        symbol: "NVDAx",
+        name: "NVIDIA xStock",
+        lists: ["stocks", "rwas"],
+        sources: ["jupiter"],
+        launchpad: null,
+      }).issuer,
+    ).toEqual({ id: "backed-xstocks", name: "Backed / xStocks", kind: "issuer" });
+
+    expect(
+      classifyTokenOrigin({
+        mint: nvdaBpMint,
+        symbol: "NVDA.US",
+        name: "NVIDIA",
+        lists: ["stocks", "rwas"],
+        sources: ["backpack"],
+        launchpad: null,
+        isBackpackEquity: true,
+      }).issuer,
+    ).toEqual({ id: "backpack-securities", name: "Backpack Securities", kind: "issuer" });
+
+    expect(
+      classifyTokenOrigin({
+        mint: ustbMint,
+        symbol: "USTB",
+        name: "Superstate Short Duration US Government Securities",
+        lists: ["rwas"],
+        sources: ["jupiter"],
+        launchpad: null,
+      }),
+    ).toMatchObject({
+      issuer: { id: "superstate", name: "Superstate", kind: "issuer" },
+      isMintRedeemRwa: true,
+    });
+
+    expect(
+      classifyTokenOrigin({
+        mint: jaaaMint,
+        symbol: "JAAA",
+        name: "Janus Henderson Anemoy AAA CLO Fund",
+        lists: ["rwas"],
+        sources: ["jupiter"],
+        launchpad: null,
+      }),
+    ).toMatchObject({
+      issuer: { id: "centrifuge", name: "Centrifuge", kind: "issuer" },
+      isMintRedeemRwa: true,
+    });
+
+    expect(
+      classifyTokenOrigin({
+        mint: monMint,
+        symbol: "MON",
+        name: "Monad",
+        lists: [],
+        sources: ["sunrise"],
+        launchpad: null,
+        sunriseOriginChain: "Monad",
+        sunriseBridgeRoute: "Wormhole NTT",
+      }).issuer,
+    ).toEqual({ id: "sunrise", name: "Sunrise", kind: "bridge" });
+
+    expect(
+      classifyTokenOrigin({
+        mint: cbbtcMint,
+        symbol: "cbBTC",
+        name: "Coinbase Wrapped BTC",
+        lists: ["majors"],
+        sources: ["jupiter"],
+        launchpad: null,
+      }).issuer,
+    ).toEqual({ id: "coinbase", name: "Coinbase", kind: "bridge" });
+
+    // 2. Exact small holder count helper fails closed at >= 20 accounts
+    const smallCount = await fetchExactSmallHolderCount(buidlMint, {
+      fetchImpl: async () =>
+        Response.json({
+          jsonrpc: "2.0",
+          result: {
+            value: [
+              { amount: "1000000" },
+              { amount: "500000" },
+              { amount: "0" },
+            ],
+          },
+        }),
+    });
+    expect(smallCount).toBe(2);
+
+    const truncatedCount = await fetchExactSmallHolderCount(usdyMint, {
+      fetchImpl: async () =>
+        Response.json({
+          jsonrpc: "2.0",
+          result: {
+            value: Array.from({ length: 20 }, () => ({ amount: "1000" })),
+          },
+        }),
+    });
+    expect(truncatedCount).toBeNull();
+
+    // 3. 3-way price consensus + D1 sparklines + D1 RPC holder backfill + private API stripping
+    const d1Spark = [1.0, 1.01, 1.02, 1.03, 1.02, 1.04];
+    const snap = buildRegistrySnapshot({
+      seed: [],
+      nowMs,
+      tokensXyz: new Map([
+        [
+          consensusMint,
+          {
+            mint: consensusMint,
+            symbol: "CNS",
+            name: "Consensus Token",
+            decimals: 6,
+            program: "spl-token",
+            lists: ["defi"],
+            advisory: "none",
+            logoUrl: "https://example.com/cns.png",
+            coingeckoId: "consensus-token",
+            website: null,
+            priceUsd: 10.0,
+            change1hPct: null,
+            change24hPct: 1.5,
+            marketCapUsd: 1_000_000,
+            fdvUsd: 1_000_000,
+            volume1hUsd: null,
+            volume24hUsd: 50_000,
+            liquidityUsd: 80_000,
+            trades1h: null,
+            traders1h: null,
+            trades24h: null,
+            traders24h: null,
+            holders: 500,
+            circulatingSupply: 100_000,
+            totalSupply: 100_000,
+          },
+        ],
+      ]),
+      jupiter: new Map([
+        [
+          consensusMint,
+          {
+            mint: consensusMint,
+            symbol: "CNS",
+            name: "Consensus Token",
+            decimals: 6,
+            program: "spl-token",
+            logoUrl: "https://example.com/cns.png",
+            website: null,
+            priceUsd: 10.1,
+            marketCapUsd: 1_010_000,
+            fdvUsd: 1_010_000,
+            liquidityUsd: 100_000,
+            circulatingSupply: 100_000,
+            totalSupply: 100_000,
+            holders: 600,
+            organicScore: 80,
+            change24hPct: 2.0,
+            volume24hUsd: 80_000,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: ["verified"],
+          },
+        ],
+        [
+          buidlMint,
+          {
+            mint: buidlMint,
+            symbol: "BUIDL",
+            name: "BlackRock USD Institutional Digital Liquidity Fund",
+            decimals: 6,
+            program: "spl-token",
+            logoUrl: "https://example.com/buidl.png",
+            website: null,
+            priceUsd: 1.0,
+            marketCapUsd: 2_000_000_000,
+            fdvUsd: 2_000_000_000,
+            liquidityUsd: null,
+            circulatingSupply: 2_000_000_000,
+            totalSupply: 2_000_000_000,
+            holders: null,
+            organicScore: null,
+            change24hPct: 0.0,
+            volume24hUsd: 100_000,
+            mintAuthorityRevoked: false,
+            freezeAuthorityRevoked: false,
+            tags: ["verified", "rwa"],
+          },
+        ],
+      ]),
+      coingecko: {
+        byMint: new Map([
+          [
+            consensusMint,
+            {
+              coingeckoId: "consensus-token",
+              mint: consensusMint,
+              symbol: "CNS",
+              name: "Consensus Token",
+              logoUrl: "https://example.com/cns.png",
+              priceUsd: 15.0, // >20% outlier vs median 10.1
+              change1hPct: null,
+              change24hPct: 50.0,
+              change7dPct: 55.0,
+              marketCapUsd: 1_500_000,
+              fdvUsd: 1_500_000,
+              marketCapRank: null,
+              volume24hUsd: 90_000,
+              circulatingSupply: 100_000,
+              totalSupply: 100_000,
+              maxSupply: null,
+              sparkline7d: d1Spark,
+            },
+          ],
+        ]),
+        byId: new Map(),
+      },
+      d1OnChainSparklines: new Map([[buidlMint, d1Spark]]),
+      d1TokenAudits: new Map([
+        [
+          buidlMint,
+          {
+            mint: buidlMint,
+            program: "spl-token",
+            decimals: 6,
+            rpcVerified: true,
+            mintAuthorityRevoked: false,
+            freezeAuthorityRevoked: false,
+            metadataMutable: false,
+            criticalFlags: [],
+            rugcheckScore: null,
+            lpLockedPct: null,
+            rugcheckDanger: false,
+            roundtripSellable: null,
+            roundtripLossBps: null,
+            holdersCount: 11,
+            auditedAt: nowMs,
+          },
+        ],
+      ]),
+    });
+
+    const cnsTok = snap.tokens.find((t) => t.mint === consensusMint);
+    expect(cnsTok?.market.priceUsd).toBe(10.1);
+    expect(cnsTok?.market.provenance?.price).toBe("consensus");
+
+    const buidlTok = snap.tokens.find((t) => t.mint === buidlMint);
+    expect(buidlTok?.market.sparkline7d).toEqual(d1Spark);
+    expect(buidlTok?.market.holders).toBe(11);
+    expect(buidlTok?.market.provenance?.holders).toBe("solana-rpc");
+    expect(buidlTok?.settlementMode).toBe("mint-redeem");
+    expect(buidlTok?.issuer).toEqual({ id: "blackrock", name: "BlackRock", kind: "issuer" });
+
+    // Private API strips issuer, settlementMode, and market.provenance
+    const priv = toPrivateApiSnapshot(snap);
+    const privBuidl = priv.tokens.find((t) => t.mint === buidlMint);
+    expect(privBuidl).toBeDefined();
+    expect("issuer" in (privBuidl ?? {})).toBe(false);
+    expect("settlementMode" in (privBuidl ?? {})).toBe(false);
+    expect("provenance" in (privBuidl?.market ?? {})).toBe(false);
+
+    // 4. Showcase UI: Source select, Issuer row, Mint/Redeem pill, strict CSP
+    const showcaseHtml = renderShowcaseHtml({
+      tokens: snap.tokens,
+      sourcesActive: snap.sourcesActive,
+      updatedAt: nowMs,
+      nonce: "test-nonce-1",
+    });
+    const showcaseNoScript = showcaseHtml.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(showcaseHtml).toContain('id="source-filter"');
+    expect(showcaseHtml).toContain('id="provider-row"');
+    expect(showcaseHtml).toContain("Mint/Redeem");
+    expect(showcaseNoScript).not.toMatch(/\sstyle\s*=/i);
+    expect(showcaseNoScript).not.toMatch(/\son[a-z]+\s*=/i);
+
+    // 5. Token detail UI: clickable Issuer link, clickable Source pill, via provenance tags
+    const detailHtml = renderTokenDetailHtml({
+      token: buidlTok!,
+      updatedAt: nowMs,
+      nonce: "test-nonce-2",
+    });
+    const detailNoScript = detailHtml.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(detailHtml).toContain('href="/?issuer=blackrock"');
+    expect(detailHtml).toContain('href="/?source=jupiter"');
+    expect(detailHtml).toContain("via Solana RPC");
+    expect(detailHtml).toContain("Mint/Redeem");
+    expect(detailNoScript).not.toMatch(/\sstyle\s*=/i);
+    expect(detailNoScript).not.toMatch(/\son[a-z]+\s*=/i);
+  });
 });
