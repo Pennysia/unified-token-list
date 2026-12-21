@@ -902,11 +902,11 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
         .sort(),
     );
 
-    // Sorting check: Pennysia-verified majors (USDT, SOL, USDC, JUP) appear right at the top
+    // Sorting check: SOL (featured native asset) is pinned #1, followed by Pennysia-verified majors
     // ahead of obscure rank-1 wrapped token (wOBSCURE with $1.9T mcap)!
     expect(body.tokens.slice(0, 4).map((t) => t.symbol)).toEqual([
-      "USDT",
       "SOL",
+      "USDT",
       "USDC",
       "JUP",
     ]);
@@ -1606,7 +1606,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).not.toContain("<h1>Tokens on Solana</h1>");
     expect(html).toContain("Verified Tokens");
     expect(html).toContain("Tracked Liquidity");
-    expect(html).toContain("Live Priced Assets");
+    expect(html).not.toContain("Live Priced Assets");
     expect(html).toContain("Trusted Sources");
     expect(html).toContain('id="cmd-palette"');
     expect(html).toContain("Featured Asset");
@@ -1622,8 +1622,9 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Perps");
     expect(html).toContain("AI &amp; DePIN");
     expect(html).not.toContain("Verified only");
-    expect(html).toContain("126 tokens");
+    expect(html).toContain("125 tokens");
     expect(html).toContain("4 sources");
+    expect(html).toContain('<th class="col-rank">#</th>');
     expect(html).toContain('property="og:title"');
     expect(html).toContain('data-sort="name">Token');
     expect(html).toContain('data-sort="mcap">Market Cap');

@@ -214,13 +214,13 @@ export function renderMiniSparklineSvg(
   const isCard = variant === "card";
   const isList = variant === "list";
   // Exact 1:1 mirror of apps/web DotSpark.tsx (card: 54x20@0.7, mini: 28x12@0.55)
-  // and TokenList.tsx (LIST_DOT_GRID: 60x16@0.58) with dotY (10% headroom, 28% floor).
-  const width = options.width ?? (isCard ? 250 : isList ? 340 : 108);
+  // and Explore TokenList physical pitch (255x44 / 60x16 @ 0.52 = 0.58 * 0.9 desktop zoom).
+  const width = options.width ?? (isCard ? 250 : isList ? 255 : 108);
   const height = options.height ?? (isCard ? 88 : isList ? 44 : 36);
   const grid = isCard
     ? { cols: 54, rows: 20, scale: 0.7 }
     : isList
-      ? { cols: 60, rows: 16, scale: 0.58 }
+      ? { cols: 60, rows: 16, scale: 0.52 }
       : { cols: 28, rows: 12, scale: 0.55 };
 
   const lastIdx = points.length - 1;
@@ -909,9 +909,10 @@ export const SHARED_THEME_CSS = `
     }
 
     .header-inner {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 0 24px;
+      width: 100%;
+      max-width: none;
+      margin: 0;
+      padding: 0 28px;
       height: 64px;
       display: grid;
       grid-template-columns: 1fr auto 1fr;
@@ -1136,11 +1137,11 @@ export const SHARED_THEME_CSS = `
 
     .header-cta:hover { background: var(--primary-hover); }
 
-    /* Shared Page Container */
+    /* Shared Page Container (tokens.xyz spacious desktop canvas) */
     .page-shell {
-      max-width: 1200px;
+      max-width: 1360px;
       margin: 0 auto;
-      padding: 0 24px 64px;
+      padding: 0 28px 64px;
     }
 
     /* Avatars */
@@ -1464,9 +1465,9 @@ export const SHARED_THEME_CSS = `
     }
 
     .footer-inner {
-      max-width: 1200px;
+      max-width: 1360px;
       margin: 0 auto;
-      padding: 24px 24px 32px;
+      padding: 24px 28px 32px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;

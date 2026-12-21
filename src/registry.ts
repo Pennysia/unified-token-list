@@ -57,6 +57,7 @@ import {
   type PennysiaPrivateRegistryPayload,
   type RegistryListInfo,
   type RegistryToken,
+  SOL_NATIVE_MINT,
   type TokenAdvisory,
   type TokenMarket,
   type TokenOverride,
@@ -891,9 +892,12 @@ export function buildRegistrySnapshot(
     });
   }
 
-  // Sort cleanly: Pennysia-verified first, then marketCapUsd desc, marketCapRank asc,
-  // volume24hUsd desc, curated seed order (when unpriced), symbol asc, mint asc.
+  // Sort cleanly: SOL (featured native asset) always #1, then Pennysia-verified,
+  // marketCapUsd desc, marketCapRank asc, volume24hUsd desc, curated seed order, symbol asc, mint asc.
   tokens.sort((a, b) => {
+    if (a.mint === SOL_NATIVE_MINT && b.mint !== SOL_NATIVE_MINT) return -1;
+    if (b.mint === SOL_NATIVE_MINT && a.mint !== SOL_NATIVE_MINT) return 1;
+
     const tierDiff = sortTier(a) - sortTier(b);
     if (tierDiff !== 0) return tierDiff;
 
@@ -1002,14 +1006,19 @@ export function buildRegistrySnapshot(
 }
 
 /**
- * Produces the showcase list of tokens safe for public display (excludes blocked mints).
+ * Produces the showcase list of strictly verified tokens safe for public directory display
+ * (excludes blocked, unverified, and advisory-flagged/listed tokens so 100% of showcase
+ * tokens are verified).
  */
 export function selectShowcaseTokens(
   snapshot: PennysiaPrivateRegistryPayload,
 ): RegistryToken[] {
   const blocked = new Set(snapshot.blockedMints);
   return snapshot.tokens.filter(
-    (token) => token.status !== "blocked" && !blocked.has(token.mint),
+    (token) =>
+      token.status === "verified" &&
+      token.advisory !== "flagged" &&
+      !blocked.has(token.mint),
   );
 }
 

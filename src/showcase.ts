@@ -423,7 +423,7 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   const hasSpark = sparkPoints !== null && sparkPoints.length >= 2;
   const sparkHtml = hasSpark
     ? renderMiniSparklineSvg(sparkPoints, {
-        width: 340,
+        width: 255,
         height: 44,
         tone: change24.tone,
         className: "row-spark-svg",
@@ -433,6 +433,7 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
     : "";
 
   return `<tr class="dir-row" data-href="${detailHref}">
+  <td class="col-rank tnum">${rowIdx + 1}</td>
   <td class="col-name">
     <a class="row-token-link" href="${detailHref}">
       <span class="row-token-lead">${buildLogoMarkup(token)}</span>
@@ -471,15 +472,12 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const sourceCount = Math.max(1, activeSourceList.length);
   const sourceSummary = activeSourceList.map(formatSourceLabel).join(" · ");
 
-  // Compute live, 100% observed registry stats for the hero strip (never synthesized)
+  // Compute live, 100% observed verified-only registry stats for the 3-column hero strip
   let verifiedCount = 0;
-  let flaggedCount = 0;
   let splCount = 0;
   let token2022Count = 0;
-  let pricedCount = 0;
   let liquidCount = 0;
   let totalLiquidityUsd = 0;
-  const activeListIds = new Set<string>();
 
   for (const token of tokens) {
     if (token.status === "verified") {
@@ -487,13 +485,10 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       if (token.program === "token-2022") token2022Count += 1;
       else splCount += 1;
     }
-    if (token.advisory === "flagged") flaggedCount += 1;
-    if (token.market.priceUsd !== null) pricedCount += 1;
     if (token.market.liquidityUsd !== null && token.market.liquidityUsd > 0) {
       liquidCount += 1;
       totalLiquidityUsd += token.market.liquidityUsd;
     }
-    for (const listId of token.lists) activeListIds.add(listId);
   }
 
   const verifiedSub = `${splCount.toLocaleString("en-US")} SPL · ${token2022Count.toLocaleString("en-US")} Token-2022`;
@@ -503,12 +498,6 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     liquidCount > 0
       ? `Across ${liquidCount.toLocaleString("en-US")} liquid Solana assets`
       : "Live on-chain DEX pool depth";
-  const pricedValue =
-    pricedCount > 0 ? pricedCount.toLocaleString("en-US") : "—";
-  const pricedSub =
-    flaggedCount > 0
-      ? `${activeListIds.size} curated lists · ${flaggedCount} caution`
-      : `${activeListIds.size} curated lists · 0 flagged`;
 
   const { featured, highestVolume, biggestGainer, biggestLoser } =
     pickHighlightCards(tokens);
@@ -559,6 +548,8 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
   const clientDataPayload = safeJsonForScript({
     pageSize: PAGE_SIZE,
     sourceCount,
+    featuredMint:
+      tokens[0]?.mint === SOL_NATIVE_MINT ? SOL_NATIVE_MINT : null,
     tokens: tokens.map((t) => toCompactClientToken(t, dupSymbols)),
   });
 
@@ -577,11 +568,11 @@ ${renderHtmlTagOpen(input.theme)}
   <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
-    /* Registry Stats Hero Strip */
+    /* Registry Stats Hero Strip (3 verified-only metrics) */
     .hero-stats {
       margin: 26px 0 18px;
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 24px;
     }
 
@@ -1015,9 +1006,21 @@ ${SHARED_THEME_CSS}
       white-space: nowrap;
     }
 
+    thead th.col-rank,
+    td.col-rank {
+      width: 42px;
+      padding-left: 8px;
+      padding-right: 4px;
+      color: var(--text-low);
+      font-size: 13px;
+      font-weight: 400;
+      text-align: left;
+      white-space: nowrap;
+    }
+
     thead th.col-name,
     td.col-name {
-      width: 42%;
+      width: 40%;
     }
 
     .sort-btn {
@@ -1086,13 +1089,13 @@ ${SHARED_THEME_CSS}
       align-items: center;
     }
 
-    /* Inline gradient-masked LED DotSpark inside Token cell (TokenList.module.css) */
+    /* Inline gradient-masked LED DotSpark matching apps/web Explore TokenList (255x44 / 60x16 @ 0.52) */
     .row-spark-svg {
       position: absolute;
       top: calc(50% + 2px);
       left: auto;
       right: -2px;
-      width: min(calc(100% - 44px), 340px);
+      width: min(calc(100% - 44px), 255px);
       height: 44px;
       transform: translateY(-50%);
       display: block;
@@ -1247,7 +1250,7 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 900px) {
-      .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+      .hero-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
       .col-liq { display: none; }
     }
 
@@ -1292,22 +1295,27 @@ ${SHARED_THEME_CSS}
       .row-token-id { max-width: min(calc(100% - 42px), 130px); }
       .row-spark-svg {
         right: -2px;
-        width: min(calc(100% - 42px), 280px);
+        width: min(calc(100% - 42px), 230px);
         height: 44px;
       }
     }
 
     @media (max-width: 680px) {
       .highlights { grid-template-columns: 1fr; }
-      .hero-stats { margin: 16px 0 14px; gap: 14px 16px; }
+      .hero-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 16px 0 14px; gap: 12px 14px; }
       .hero-stat { padding: 4px 0; }
-      .hero-stat-val { font-size: 22px; }
+      .hero-stat-val { font-size: 20px; }
+    }
+
+    @media (max-width: 600px) {
+      .col-rank { display: none; }
+      .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     @media (max-width: 560px) {
       .row-spark-svg {
         right: -2px;
-        width: min(calc(100% - 40px), 200px);
+        width: min(calc(100% - 40px), 175px);
         height: 40px;
       }
     }
@@ -1349,11 +1357,6 @@ ${SHARED_THEME_CSS}
         <div class="hero-stat-sub">${escapeHtml(liquiditySub)}</div>
       </div>
       <div class="hero-stat">
-        <div class="hero-stat-label">Live Priced Assets</div>
-        <div class="hero-stat-val tnum">${escapeHtml(pricedValue)}</div>
-        <div class="hero-stat-sub">${escapeHtml(pricedSub)}</div>
-      </div>
-      <div class="hero-stat">
         <div class="hero-stat-label">Trusted Sources</div>
         <div class="hero-stat-val tnum">${escapeHtml(String(sourceCount))}</div>
         <div class="hero-stat-sub" title="${escapeHtml(sourceSummary)}">${escapeHtml(sourceSummary)}</div>
@@ -1376,6 +1379,7 @@ ${SHARED_THEME_CSS}
         <table>
           <thead>
             <tr>
+              <th class="col-rank">#</th>
               <th class="col-name">
                 <button type="button" class="sort-btn" data-sort="name">Token <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
@@ -1422,6 +1426,7 @@ ${rowsHtml}
       const allTokens = payload && Array.isArray(payload.tokens) ? payload.tokens : [];
       const pageSize = (payload && payload.pageSize) || 50;
       const sourceCount = (payload && payload.sourceCount) || 1;
+      const featuredMint = (payload && payload.featuredMint) || null;
 
       const tbody = document.getElementById("token-tbody");
       const searchInput = document.getElementById("token-search");
@@ -1511,10 +1516,10 @@ ${rowsHtml}
         if (!Array.isArray(points) || points.length < 2) {
           return null;
         }
-        // Exact 1:1 mirror of apps/web TokenList LIST_DOT_GRID (60x16 @ scale 0.58) & DotSpark dotY
+        // Exact 1:1 mirror of apps/web Explore TokenList physical pitch (255x44 / 60x16 @ 0.52)
         const cols = 60;
         const rows = 16;
-        const scale = 0.58;
+        const scale = 0.52;
         const nLevels = 8;
         const smooth = points.map((_, i) => {
           const s = Math.max(0, i - 1);
@@ -1560,7 +1565,7 @@ ${rowsHtml}
         const svg = document.createElementNS(SVG_NS, "svg");
         svg.setAttribute("class", "row-spark-svg");
         svg.setAttribute("viewBox", "0 0 300 100");
-        svg.setAttribute("width", "340");
+        svg.setAttribute("width", "255");
         svg.setAttribute("height", "44");
         svg.setAttribute("preserveAspectRatio", "none");
         svg.setAttribute("fill", "none");
@@ -1598,10 +1603,12 @@ ${rowsHtml}
         return svg;
       }
 
-      function buildRowNode(t) {
+      function buildRowNode(t, rowIdx) {
         const detailHref = "/token/" + encodeURIComponent(t.m);
         const tr = el("tr", "dir-row");
         tr.setAttribute("data-href", detailHref);
+
+        tr.appendChild(el("td", "col-rank tnum", String(rowIdx + 1)));
 
         const ch = fmtPct(t.c24);
         const tdName = el("td", "col-name");
@@ -1675,8 +1682,8 @@ ${rowsHtml}
         if (!tbody) return;
         const slice = filteredTokens.slice(0, visibleLimit);
         const frag = document.createDocumentFragment();
-        for (const token of slice) {
-          frag.appendChild(buildRowNode(token));
+        for (let i = 0; i < slice.length; i += 1) {
+          frag.appendChild(buildRowNode(slice[i], i));
         }
         tbody.replaceChildren(frag);
 
@@ -1745,7 +1752,11 @@ ${rowsHtml}
         } else if (sortKey === "holders") {
           filteredTokens.sort((a, b) => cmpNum(a.hd, b.hd, sortDir));
         } else if (activeTab === "trending") {
-          filteredTokens.sort((a, b) => cmpNum(a.v24, b.v24, "desc") || cmpNum(a.c24, b.c24, "desc"));
+          filteredTokens.sort((a, b) => {
+            if (featuredMint && a.m === featuredMint && b.m !== featuredMint) return -1;
+            if (featuredMint && b.m === featuredMint && a.m !== featuredMint) return 1;
+            return cmpNum(a.v24, b.v24, "desc") || cmpNum(a.c24, b.c24, "desc");
+          });
         }
 
         syncSortIndicators();
