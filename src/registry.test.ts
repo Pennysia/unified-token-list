@@ -2553,5 +2553,128 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     };
     expect(sweepBody.ok).toBe(true);
     expect(sweepBody.sweep.discoveredCount).toBeGreaterThanOrEqual(1);
+
+    // 5. RugCheck-corroborated CBUCKS-class PumpSwap fast-track (medium organicScore 59.9 + 1/100 RugCheck + 99.97% LP locked)
+    const cbucksCandidate: RawLaunchpadCandidate = {
+      ...singleVenueCandidate,
+      mint: "DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump",
+      symbol: "CBUCKS",
+      name: "Cartoon Money",
+      holders: 3135,
+      liquidityUsd: 94_956,
+      volume24hUsd: 68_000,
+      organicVolume24hUsd: 15_091,
+      sellVolume24hUsd: 38_371,
+      numBuys24h: 388,
+      numSells24h: 365,
+      traders24h: 307,
+      organicScore: 59.9,
+      topHoldersPct: 34.0,
+      devBalancePct: 0,
+      mintAuthorityDisabled: true,
+      freezeAuthorityDisabled: true,
+    };
+    const cbucksRc = parseRugCheckSummary(cbucksCandidate.mint, {
+      score: 1,
+      score_normalised: 1,
+      lpLockedPct: 99.97,
+      risks: [],
+    });
+    expect(
+      evaluateLaunchpadCandidate(
+        cbucksCandidate,
+        { ...cleanSplRpc, mint: cbucksCandidate.mint },
+        nowMs,
+        cbucksRc,
+      ).admitted,
+    ).toBe(true);
+
+    // 6. Dead-token & duplicate-symbol dead-clone pruner
+    const deadCloneMint = "METADDFL6wWMWEoKTFJwcThTbUmtarRJZjRpzUvkxhr";
+    const activeLeaderMint = "METAwkXcqyXKy1AtsSgJ8JiUHwGCafnZL38n3vYmeta";
+    const zeroLiqShellMint = "9DRPPWWw5sH8j6y7nK9L1mN2pQ3rS4tU5vW6xY7zA8bC";
+    const dedupSnap = buildRegistrySnapshot({
+      jupiter: new Map([
+        [
+          activeLeaderMint,
+          {
+            mint: activeLeaderMint,
+            symbol: "META",
+            name: "MetaDAO",
+            decimals: 6,
+            program: "spl-token",
+            logoUrl: "https://cdn.example.com/meta.png",
+            website: null,
+            priceUsd: 5.5,
+            marketCapUsd: 120_000_000,
+            fdvUsd: 120_000_000,
+            liquidityUsd: 920_000,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 12_000,
+            organicScore: 90,
+            change24hPct: 2.1,
+            volume24hUsd: 11_900_000,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: ["verified"],
+          },
+        ],
+        [
+          deadCloneMint,
+          {
+            mint: deadCloneMint,
+            symbol: "META",
+            name: "MetaDAO Legacy v1",
+            decimals: 6,
+            program: "spl-token",
+            logoUrl: "https://cdn.example.com/meta-old.png",
+            website: null,
+            priceUsd: 5.0,
+            marketCapUsd: 50_000_000,
+            fdvUsd: 50_000_000,
+            liquidityUsd: 22_000,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 400,
+            organicScore: 5,
+            change24hPct: 0,
+            volume24hUsd: 78,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: ["verified"],
+          },
+        ],
+        [
+          zeroLiqShellMint,
+          {
+            mint: zeroLiqShellMint,
+            symbol: "ULTRA",
+            name: "Dead Zero Liq Shell",
+            decimals: 6,
+            program: "spl-token",
+            logoUrl: "https://cdn.example.com/ultra.png",
+            website: null,
+            priceUsd: 1.0,
+            marketCapUsd: 31_000_000,
+            fdvUsd: 31_000_000,
+            liquidityUsd: 0,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 1,
+            organicScore: 0,
+            change24hPct: 0,
+            volume24hUsd: 0,
+            mintAuthorityRevoked: true,
+            freezeAuthorityRevoked: true,
+            tags: ["verified"],
+          },
+        ],
+      ]),
+      nowMs,
+    });
+    expect(dedupSnap.tokens.find((t) => t.mint === activeLeaderMint)).toBeDefined();
+    expect(dedupSnap.tokens.find((t) => t.mint === deadCloneMint)).toBeUndefined();
+    expect(dedupSnap.tokens.find((t) => t.mint === zeroLiqShellMint)).toBeUndefined();
   });
 });

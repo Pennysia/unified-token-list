@@ -23,17 +23,15 @@
   },
   "triggers": {
     "crons": ["*/10 * * * *"]
-  }
-
-  // Optional Cloudflare D1 database for continuous 10,000+ daily token ingestion,
-  // auto-verification & auto-revocation (apply migrations/0001_unified_registry.sql):
-  // "d1_databases": [
-  //   {
-  //     "binding": "REGISTRY_DB",
-  //     "database_name": "pennysia-tokens-registry",
-  //     "database_id": "<REPLACE_WITH_D1_DATABASE_ID>"
-  //   }
-  // ],
+  },
+  "d1_databases": [
+    {
+      "binding": "REGISTRY_DB",
+      "database_name": "pennysia-tokens-registry",
+      "database_id": "8171b998-0cc9-47b5-bb30-840f26a939b7",
+      "migrations_dir": "migrations"
+    }
+  ]
 
   // Production custom domain for the public showcase & private API:
   // "routes": [

@@ -108,6 +108,17 @@ export const LAUNCHPAD_SAFETY_THRESHOLDS = {
   minHolders: 1_000,
   minOrganicScore: 70,
   minOrganicVolume24hUsd: 25_000,
+  /**
+   * Dual-corroboration bar when RugCheck independently confirms ultra-clean safety
+   * (risk <= 25/100, LP locked >= 80%, zero danger flags) + deep liquidity & balanced DEX flow
+   * (fixes legitimate PumpSwap/LaunchLab tokens like CBUCKS where Jupiter organicScore is 55-69).
+   */
+  rugcheckCorroboratedMinOrganicScore: 55,
+  rugcheckCorroboratedMinOrganicVolUsd: 10_000,
+  rugcheckCorroboratedMaxRiskScore: 25,
+  rugcheckCorroboratedMinLiquidityUsd: 50_000,
+  rugcheckCorroboratedMinVolume24hUsd: 40_000,
+  rugcheckCorroboratedMinTraders24h: 100,
   minSells24h: 10,
   minTraders24h: 50,
   maxTopHoldersPct: 40,
@@ -297,6 +308,33 @@ export function evaluateLaunchpadCandidate(
 
   if (hasJupiterOrganicTelemetry) {
     // Path A: Jupiter Organic + Holder Distribution + Two-Sided Volume
+    // Supports RugCheck-corroborated fast-track for legitimate PumpSwap/LaunchLab tokens
+    // with medium Jupiter organic score (55-69) when RugCheck independently proves
+    // ultra-low risk (<= 25/100), >= 80% LP locked, >= $50K liq, >= $40K vol & balanced flow.
+    const rcUltraClean =
+      rugCheck !== null &&
+      evaluateRugCheckSafety(rugCheck).safe &&
+      rugCheck.riskScoreNormalized !== null &&
+      rugCheck.riskScoreNormalized <=
+        LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMaxRiskScore &&
+      rugCheck.lpLockedPct !== null &&
+      rugCheck.lpLockedPct >=
+        LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinLpLockedPct &&
+      (candidate.liquidityUsd ?? 0) >=
+        LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinLiquidityUsd &&
+      (candidate.volume24hUsd ?? 0) >=
+        LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinVolume24hUsd &&
+      (candidate.traders24h ?? 0) >=
+        LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinTraders24h &&
+      (candidate.numSells24h ?? 0) >=
+        LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinSells24h &&
+      (candidate.numBuys24h ?? 0) >=
+        LAUNCHPAD_SAFETY_THRESHOLDS.singleVenueMinBuys24h &&
+      (candidate.numBuys24h ?? 0) / Math.max(1, candidate.numSells24h ?? 1) >=
+        0.2 &&
+      (candidate.numBuys24h ?? 0) / Math.max(1, candidate.numSells24h ?? 1) <=
+        5.0;
+
     if (
       candidate.liquidityUsd === null ||
       candidate.liquidityUsd < LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd
@@ -309,13 +347,17 @@ export function evaluateLaunchpadCandidate(
     ) {
       reasons.push("low_holders");
     }
-    if (candidate.organicScore! < LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore) {
+    const minOrgScore = rcUltraClean
+      ? LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinOrganicScore
+      : LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore;
+    const minOrgVol = rcUltraClean
+      ? LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinOrganicVolUsd
+      : LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd;
+
+    if (candidate.organicScore! < minOrgScore) {
       reasons.push("low_organic_score");
     }
-    if (
-      candidate.organicVolume24hUsd! <
-      LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd
-    ) {
+    if (candidate.organicVolume24hUsd! < minOrgVol) {
       reasons.push("low_organic_volume");
     }
     if (
@@ -812,14 +854,25 @@ export async function fetchVerifiedLaunchpadSource(options: {
       const hasJupOrganic =
         c.organicScore !== null && c.organicVolume24hUsd !== null;
       if (hasJupOrganic) {
+        const passesStandard =
+          (c.liquidityUsd ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd &&
+          (c.organicScore ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore &&
+          (c.organicVolume24hUsd ?? 0) >=
+            LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd;
+        const passesRugcheckTrack =
+          (c.liquidityUsd ?? 0) >=
+            LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinLiquidityUsd &&
+          (c.volume24hUsd ?? 0) >=
+            LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinVolume24hUsd &&
+          (c.organicScore ?? 0) >=
+            LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinOrganicScore &&
+          (c.organicVolume24hUsd ?? 0) >=
+            LAUNCHPAD_SAFETY_THRESHOLDS.rugcheckCorroboratedMinOrganicVolUsd;
         return (
           c.mintAuthorityDisabled === true &&
           c.freezeAuthorityDisabled === true &&
-          (c.liquidityUsd ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minLiquidityUsd &&
           (c.holders ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minHolders &&
-          (c.organicScore ?? 0) >= LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicScore &&
-          (c.organicVolume24hUsd ?? 0) >=
-            LAUNCHPAD_SAFETY_THRESHOLDS.minOrganicVolume24hUsd
+          (passesStandard || passesRugcheckTrack)
         );
       }
       // Single-venue pre-check

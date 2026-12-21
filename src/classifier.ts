@@ -68,6 +68,127 @@ function isFiatLikeNameOrSymbol(symbol: string, name: string): boolean {
 const WRAPPED_MAJOR_SYMBOL_RE =
   /^(w|cb|t|z|s|l|f|st|wst|re|we|uni|solv|gt|21|x|so)?(btc|eth)$/i;
 
+const KNOWN_MAJOR_SYMBOLS = new Set([
+  "SOL",
+  "WSOL",
+  "AVAX",
+  "WAVAX",
+  "BNB",
+  "WBNB",
+  "LINK",
+  "AAVE",
+  "UNI",
+  "ARB",
+  "OP",
+  "SUI",
+  "APT",
+  "NEAR",
+  "ATOM",
+  "DOT",
+  "ADA",
+  "XRP",
+  "LTC",
+  "BCH",
+  "HBAR",
+  "TON",
+  "POL",
+  "MATIC",
+  "TRX",
+  "INJ",
+  "SEI",
+  "TIA",
+  "STRK",
+  "MNT",
+  "CRO",
+  "OKB",
+  "GT",
+  "KCS",
+  "BGB",
+  "ENA",
+  "LDO",
+  "MKR",
+  "SKY",
+  "ONDO",
+  "BAT",
+  "CAKE",
+  "WLFI",
+  "CC",
+  "SOON",
+  "BORG",
+  "CHZ",
+  "RNDR",
+  "RENDER",
+  "TAO",
+  "FET",
+  "FIL",
+  "GRT",
+  "ICP",
+  "STX",
+  "IMX",
+  "VET",
+  "ALGO",
+  "XLM",
+]);
+
+const KNOWN_MEME_SYMBOLS = new Set([
+  "PEPE",
+  "SHIB",
+  "DOGE",
+  "FLOKI",
+  "BONK",
+  "WIF",
+  "POPCAT",
+  "MEW",
+  "PNUT",
+  "FARTCOIN",
+  "GOAT",
+  "MOODENG",
+  "SPX",
+  "GIGA",
+  "PONKE",
+  "BOME",
+  "SLERF",
+  "MYRO",
+  "SAMO",
+  "WEN",
+  "PENGU",
+  "TRUMP",
+  "MELANIA",
+  "BRETT",
+  "MOG",
+  "TURBO",
+  "NEIRO",
+  "DOG",
+  "MEME",
+  "MEMECOIN",
+  "WOJAK",
+  "CHAD",
+  "TOSHI",
+  "USELESS",
+  "AURA",
+  "TROLL",
+  "VINE",
+  "CHILLGUY",
+  "FWOG",
+  "MICHI",
+  "SIGMA",
+  "MANEKI",
+  "MOTHER",
+  "DADDY",
+  "BILLY",
+  "RETARDIO",
+  "LOCKIN",
+  "HARAMBE",
+  "COPE",
+  "LOL",
+  "FOXY",
+  "NYAN",
+  "CBUCKS",
+]);
+
+const ONDO_STOCK_SYMBOL_RE = /^[A-Z0-9]{2,8}on$/;
+const XSTOCK_SYMBOL_RE = /^[A-Z0-9]{2,6}x$/;
+
 /**
  * High-precision secondary classifier that ONLY runs when a verified token has
  * zero explicit curated lists from Pennysia seed, KV overrides, tokens.xyz, or
@@ -82,11 +203,12 @@ export function inferSecondaryLists(input: {
 }): CuratedListId[] {
   const { mint, symbol, name, priceUsd, jupTags } = input;
   const sym = symbol.trim();
+  const upperSym = sym.toUpperCase();
   const nm = name.trim();
   const lowerTags = new Set((jupTags ?? []).map((t) => t.toLowerCase()));
 
-  // 1. Wrapped BTC / ETH majors
-  if (WRAPPED_MAJOR_SYMBOL_RE.test(sym)) {
+  // 1. Wrapped BTC / ETH & well-known L1 / blue-chip bridged majors
+  if (WRAPPED_MAJOR_SYMBOL_RE.test(sym) || KNOWN_MAJOR_SYMBOLS.has(upperSym)) {
     return ["majors"];
   }
 
@@ -111,21 +233,70 @@ export function inferSecondaryLists(input: {
     return ["lsts"];
   }
 
-  // 4. Tokenized equities / RWA naming fallback
-  if (/\b(xstock|ondo|tokenized\s+(stock|equity|etf|reinsurance|treasury))\b/i.test(nm)) {
-    return /\b(reinsurance|treasury|bond|gold|silver)\b/i.test(nm)
+  // 4. Tokenized equities / ETFs (xStocks, Ondo *on, Backed) & RWAs
+  if (
+    ONDO_STOCK_SYMBOL_RE.test(sym) ||
+    /\b(xstock|ondo|prestock|tokenized\s+(stock|equity|etf)|etf\s*\(ondo\)|equity)\b/i.test(
+      nm,
+    ) ||
+    (XSTOCK_SYMBOL_RE.test(sym) && /\b(stock|etf|inc\.?|corp\.?|holdings)\b/i.test(nm))
+  ) {
+    return /\b(reinsurance|treasury|bond|gold|silver|credit|money market)\b/i.test(nm)
       ? ["rwas"]
       : ["stocks"];
   }
 
-  // 5. Pump.fun / Bonk / Moonshot launchpad community memes
+  if (
+    /\b(treasury|t-bill|tokenized\s+(reinsurance|gold|silver|bond|credit)|liquidstone|money market|blackrock|apollo|vaneck|superstate|centrifuge|securitize|spiko|matrixdock|pax gold|tether gold)\b/i.test(
+      nm,
+    )
+  ) {
+    return ["rwas"];
+  }
+
+  // 5. AI & DePIN infrastructure / agent tokens
+  if (
+    /\b(ai|a\.i\.|artificial intelligence|neural|agent|agents|llm|compute|gpu|inference|robotics|model)\b/i.test(
+      nm,
+    ) ||
+    /(^ai|ai$)/i.test(sym)
+  ) {
+    return ["ai"];
+  }
+  if (
+    /\b(depin|wireless|iot|mapping|bandwidth|storage|decentralized physical|sensors|telemetry|telecom)\b/i.test(
+      nm,
+    )
+  ) {
+    return ["depin"];
+  }
+
+  // 6. Perpetuals & derivatives tokens
+  if (/\b(perp|perps|perpetual|derivatives|futures|leverage)\b/i.test(nm)) {
+    return ["perps"];
+  }
+
+  // 7. Canonical memes & Pump.fun / Bonk / Moonshot launchpad community memes
   const isMemeLaunchpad =
     mint.endsWith("pump") ||
     mint.endsWith("bonk") ||
     lowerTags.has("moonshot") ||
     (lowerTags.has("launchpad") && lowerTags.has("moonshot-verified"));
-  if (isMemeLaunchpad && !/\b(ai|agent|protocol|finance|network|swap|dao)\b/i.test(nm)) {
+  if (
+    KNOWN_MEME_SYMBOLS.has(upperSym) ||
+    (isMemeLaunchpad && !/\b(ai|agent|protocol|finance|network|swap|dao)\b/i.test(nm)) ||
+    /\b(inu|doge|pepe|shiba|cat|frog|meme|wojak|wif|bonk|coin of|moon)\b/i.test(nm)
+  ) {
     return ["memes"];
+  }
+
+  // 8. DeFi / protocol / infrastructure tokens
+  if (
+    /\b(swap|dex|finance|protocol|lend|lending|yield|vault|bridge|oracle|network|chain|layer|rollup|liquidity|stake|staking|dao|governance|exchange|capital|labs|game|gaming|pay|payments|wallet|studio|world|meta|cloud|data)\b/i.test(
+      nm,
+    )
+  ) {
+    return ["defi"];
   }
 
   return [];

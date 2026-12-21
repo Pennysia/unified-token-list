@@ -874,7 +874,9 @@ export function buildRegistrySnapshot(
     };
 
     // Stage 4b: Active Curated Quality Gate (production data hygiene)
-    if (!isCoreCurated) {
+    // Preserve advisory-flagged tokens (status="listed") so direct /token/:mint lookups
+    // display the Caution Banner; they remain excluded from the verified directory.
+    if (!isCoreCurated && advisory !== "flagged") {
       // Always exclude legacy insolvent Sollet wrapped shells (soETH, soBTC, etc.)
       if (/^so[A-Z]{2,5}$/.test(symbol) || /\(Sollet\)/i.test(name)) {
         pipeline.deprecatedExcluded += 1;
@@ -884,41 +886,42 @@ export function buildRegistrySnapshot(
         pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
-      const hasTradeActivity =
-        (market.liquidityUsd !== null && market.liquidityUsd >= 1_000) ||
-        (market.volume24hUsd !== null && market.volume24hUsd >= 500);
-      if (isStockLike && !hasTradeActivity) {
+      const liqUsd = market.liquidityUsd ?? 0;
+      const volUsd = market.volume24hUsd ?? 0;
+      // Tokenized equities/ETFs must have active on-chain liquidity (>= $2,500) or strong volume
+      if (isStockLike && liqUsd < 2_500 && volUsd < 10_000) {
         pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
-      if (!txyz) {
-        const hasLogo = logoUrl !== null;
-        const isRwaOrStable =
-          lists.includes("rwas") || lists.includes("stablecoins");
-        const hasActivity =
-          hasTradeActivity ||
-          (isRwaOrStable &&
-            market.marketCapUsd !== null &&
-            market.marketCapUsd >= 1_000_000) ||
-          (cg?.marketCapUsd !== null &&
-            cg?.marketCapUsd !== undefined &&
-            cg.marketCapUsd >= 500_000);
-        if (!hasLogo || !hasActivity) {
-          pipeline.dustOrUnpricedPruned += 1;
-          continue;
-        }
+      // Enforce real Solana on-chain liquidity + activity floor across ALL non-core-curated
+      // tokens (including tokens.xyz shells with $0 liquidity & 1 holder like ULTRA/BLKGRWon).
+      const hasRealSolanaLiquidity =
+        liqUsd >= 2_500 || (market.liquidityUsd === null && volUsd >= 50_000);
+      const hasHealthyActivity =
+        liqUsd >= 50_000 ||
+        (liqUsd >= 10_000 && volUsd >= 250) ||
+        (liqUsd >= 2_500 && volUsd >= 2_500) ||
+        (market.liquidityUsd === null && volUsd >= 50_000);
+      const hasTinyHolderShell =
+        market.holders !== null && market.holders < 50 && liqUsd < 250_000;
+      if (
+        logoUrl === null ||
+        !hasRealSolanaLiquidity ||
+        !hasHealthyActivity ||
+        hasTinyHolderShell
+      ) {
+        pipeline.dustOrUnpricedPruned += 1;
+        continue;
       }
       // Orca-only whitelisted tokens earn verified status only when backed by real
       // liquidity/volume plus CoinGecko corroboration or revoked authorities & >=100 holders.
       if (status === "listed" && advisory === "none" && orc) {
-        const hasDeepActivity =
-          (market.liquidityUsd ?? 0) >= 10_000 ||
-          (market.volume24hUsd ?? 0) >= 5_000;
+        const hasDeepActivity = liqUsd >= 10_000 || volUsd >= 5_000;
         const safeAuthorities =
           mintAuthorityRevoked === true &&
           freezeAuthorityRevoked === true &&
           (market.holders ?? 0) >= 100;
-        if (logoUrl !== null && hasDeepActivity && (Boolean(cg) || safeAuthorities)) {
+        if (hasDeepActivity && (Boolean(cg) || safeAuthorities)) {
           status = "verified";
         }
       }
@@ -1022,6 +1025,63 @@ export function buildRegistrySnapshot(
       priceDivergencePct,
       listedOn,
     });
+  }
+
+  // Stage 4c: Duplicate-Symbol Dead-Clone Pruner
+  // When multiple non-core-curated tokens share an identical uppercase ticker (e.g. migrated
+  // v1 tokens or abandoned clones alongside a liquid leader), prune dormant duplicates.
+  const byUpperSym = new Map<string, RegistryToken[]>();
+  for (const t of tokens) {
+    const k = t.symbol.trim().toUpperCase();
+    let arr = byUpperSym.get(k);
+    if (!arr) {
+      arr = [];
+      byUpperSym.set(k, arr);
+    }
+    arr.push(t);
+  }
+  const deadCloneMints = new Set<string>();
+  for (const group of byUpperSym.values()) {
+    if (group.length < 2) continue;
+    let leaderLiq = 0;
+    let leaderVol = 0;
+    for (const item of group) {
+      if ((item.market.liquidityUsd ?? 0) > leaderLiq) {
+        leaderLiq = item.market.liquidityUsd ?? 0;
+      }
+      if ((item.market.volume24hUsd ?? 0) > leaderVol) {
+        leaderVol = item.market.volume24hUsd ?? 0;
+      }
+    }
+    if (leaderLiq < 25_000 && leaderVol < 10_000) continue;
+    for (const item of group) {
+      const isCore =
+        item.sources.includes("pennysia") || item.sources.includes("kv-override");
+      if (isCore) continue;
+      const itemLiq = item.market.liquidityUsd ?? 0;
+      const itemVol = item.market.volume24hUsd ?? 0;
+      if (
+        itemVol < 500 &&
+        itemVol < leaderVol * 0.02 &&
+        itemLiq < leaderLiq * 0.15
+      ) {
+        deadCloneMints.add(item.mint);
+      }
+    }
+  }
+  if (deadCloneMints.size > 0) {
+    for (let i = tokens.length - 1; i >= 0; i -= 1) {
+      const item = tokens[i];
+      if (!item || !deadCloneMints.has(item.mint)) continue;
+      if (item.trustTier) {
+        pipeline.tierCounts[item.trustTier] = Math.max(
+          0,
+          pipeline.tierCounts[item.trustTier] - 1,
+        );
+      }
+      pipeline.dustOrUnpricedPruned += 1;
+      tokens.splice(i, 1);
+    }
   }
 
   // Sort cleanly: SOL (featured native asset) always #1, then Pennysia-verified,
@@ -1481,7 +1541,7 @@ async function buildLiveRegistrySnapshot(
   const missingSparkMints = [
     ...launchpadMissingSpark,
     ...generalMissingSpark,
-  ].slice(0, 56);
+  ].slice(0, 80);
 
   if (missingSparkMints.length === 0) {
     return preliminary;
@@ -1492,7 +1552,7 @@ async function buildLiveRegistrySnapshot(
     {
       fetchImpl: options.fetchImpl,
       nowMs,
-      maxMints: 56,
+      maxMints: 80,
       concurrency: 6,
       bypassCache: options.bypassCache,
     },
