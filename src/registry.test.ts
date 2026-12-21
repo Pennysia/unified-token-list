@@ -1619,11 +1619,11 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Featured Asset");
     expect(html).toContain("Highest Volume (24H)");
     expect(html).toContain("Biggest Gainer (24H)");
-    expect(html).not.toContain("Biggest Loser (24H)");
+    expect(html).toContain("Biggest Loser (24H)");
     expect(html).toContain('data-promo-tone="violet"');
     expect(html).toContain('data-promo-tone="blue"');
     expect(html).toContain('data-promo-tone="green"');
-    expect(html).not.toContain('data-promo-tone="red"');
+    expect(html).toContain('data-promo-tone="red"');
     expect(html).toContain("/fonts/Geist-Variable.woff2");
     expect(html).toContain("ETFs &amp; Stocks");
     expect(html).toContain("Perps");

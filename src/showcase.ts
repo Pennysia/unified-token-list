@@ -340,12 +340,14 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
   featured: RegistryToken | null;
   highestVolume: RegistryToken | null;
   biggestGainer: RegistryToken | null;
+  biggestLoser: RegistryToken | null;
 } {
   if (tokens.length === 0) {
     return {
       featured: null,
       highestVolume: null,
       biggestGainer: null,
+      biggestLoser: null,
     };
   }
 
@@ -440,10 +442,68 @@ function pickHighlightCards(tokens: readonly RegistryToken[]): {
       ) ?? featured;
   }
 
-  return { featured, highestVolume, biggestGainer };
+  // 4. Biggest Loser (24H): sharpest negative verified change24hPct (preferring liquid tokens >= $500K vol & >= $100K liq with real sparkline)
+  const sparkLiquidLosers = pool.filter(
+    (t) =>
+      t.mint !== featured?.mint &&
+      t.mint !== highestVolume?.mint &&
+      t.mint !== biggestGainer?.mint &&
+      t.market.change24hPct !== null &&
+      t.market.change24hPct < -0.05 &&
+      (t.market.volume24hUsd ?? 0) >= 500_000 &&
+      (t.market.liquidityUsd ?? 0) >= 100_000 &&
+      hasSparkline(t),
+  );
+  const sparkAnyLosers = pool.filter(
+    (t) =>
+      t.mint !== biggestGainer?.mint &&
+      t.market.change24hPct !== null &&
+      t.market.change24hPct < -0.05 &&
+      (t.market.volume24hUsd ?? 0) >= 100_000 &&
+      hasSparkline(t),
+  );
+  const liquidLosers = pool.filter(
+    (t) =>
+      t.market.change24hPct !== null &&
+      t.market.change24hPct < 0 &&
+      (t.market.volume24hUsd ?? 0) >= 100_000,
+  );
+  const loserPool =
+    sparkLiquidLosers.length > 0
+      ? sparkLiquidLosers
+      : sparkAnyLosers.length > 0
+        ? sparkAnyLosers
+        : liquidLosers.length > 0
+          ? liquidLosers
+          : pool.filter(
+              (t) =>
+                t.market.change24hPct !== null && t.market.change24hPct < 0,
+            );
+
+  let biggestLoser: RegistryToken | null = null;
+  for (const t of loserPool) {
+    if (
+      biggestLoser === null ||
+      (t.market.change24hPct ?? Infinity) <
+        (biggestLoser.market.change24hPct ?? Infinity)
+    ) {
+      biggestLoser = t;
+    }
+  }
+  if (!biggestLoser) {
+    biggestLoser =
+      pool.find(
+        (t) =>
+          t.mint !== featured?.mint &&
+          t.mint !== highestVolume?.mint &&
+          t.mint !== biggestGainer?.mint,
+      ) ?? featured;
+  }
+
+  return { featured, highestVolume, biggestGainer, biggestLoser };
 }
 
-type HeroPromoTone = "blue" | "violet" | "green";
+type HeroPromoTone = "blue" | "violet" | "green" | "red";
 
 /**
  * Renders a hero highlight card wrapped in the main Pennysia web app's
@@ -489,7 +549,7 @@ function buildHighlightCardHtml(options: {
   const sparkMarkup =
     sparkPoints && sparkPoints.length >= 2
       ? renderMiniSparklineSvg(sparkPoints, {
-          width: 425,
+          width: 315,
           height: 88,
           tone: sparkTone,
           className: "tc-spark",
@@ -618,7 +678,7 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       ? `Across ${liquidCount.toLocaleString("en-US")} liquid Solana assets`
       : "Live on-chain DEX pool depth";
 
-  const { featured, highestVolume, biggestGainer } =
+  const { featured, highestVolume, biggestGainer, biggestLoser } =
     pickHighlightCards(tokens);
 
   const highlightsHtml = [
@@ -639,6 +699,12 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       tone: "green",
       token: biggestGainer,
       gradId: "hl-grad-gainer",
+    }),
+    buildHighlightCardHtml({
+      label: "Biggest Loser (24H)",
+      tone: "red",
+      token: biggestLoser,
+      gradId: "hl-grad-loser",
     }),
   ].join("\n        ");
 
@@ -1048,12 +1114,12 @@ ${SHARED_THEME_CSS}
       color: var(--text-extra-high);
     }
 
-    /* 3 Institutional Jewel Hero Cards (HeroPromoShell.module.css + TokenCard.module.css) */
+    /* 4 Institutional Jewel Hero Cards (HeroPromoShell.module.css + TokenCard.module.css) */
     .highlights {
       position: relative;
       z-index: 1;
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
       margin: 0;
     }
@@ -1752,16 +1818,13 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 1080px) {
+      .highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .col-holders { display: none; }
     }
 
     @media (max-width: 900px) {
       .hero-stat { padding: 8px 24px; }
       .col-liq { display: none; }
-    }
-
-    @media (max-width: 820px) {
-      .highlights { grid-template-columns: 1fr; }
     }
 
     @media (max-width: 760px) {
@@ -2637,7 +2700,7 @@ ${rowsHtml}
         const origChange = changeEl ? changeEl.textContent || "" : "";
         const origChangeCls = changeEl ? changeEl.className : "";
         const baseColor = fmtPct(token.c24).tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
-        let liveCols = 84;
+        let liveCols = 64;
 
         const syncCardDots = (w) => {
           if (!w || w <= 0) return;
