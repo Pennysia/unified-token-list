@@ -1309,6 +1309,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
       .doc-mobile-bar { top: 58px; }
     }
   </style>
+  <style id="theme-wave-dyn" nonce="${safeNonce}"></style>
 </head>
 <body>
   ${renderStickyHeaderHtml(tradeBaseUrl)}

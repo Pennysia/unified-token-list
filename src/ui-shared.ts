@@ -1881,7 +1881,10 @@ export const THEME_TOGGLE_CLIENT_JS = `
         if (!btns.length) return;
         const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
         const TAU = Math.PI * 2;
-        let activeAnim = null;
+        const waveDyn = document.getElementById("theme-wave-dyn");
+        let activeFallback = null;
+        let activeVt = null;
+        let activeTarget = null;
 
         function cellHash(c, r) {
           return (((c * 374761393) ^ (r * 668265263)) >>> 0) % 100;
@@ -1900,38 +1903,8 @@ export const THEME_TOGGLE_CLIENT_JS = `
           document.documentElement.dataset.theme = next;
         }
 
-        function drawDotBuckets(ctx, mainColor, mainDots, accents, accentBuckets) {
-          if (mainDots.length > 0) {
-            ctx.fillStyle = mainColor;
-            ctx.beginPath();
-            for (let i = 0; i < mainDots.length; i += 3) {
-              const cx = mainDots[i];
-              const cy = mainDots[i + 1];
-              const rad = mainDots[i + 2];
-              ctx.moveTo(cx + rad, cy);
-              ctx.arc(cx, cy, rad, 0, TAU);
-            }
-            ctx.fill();
-          }
-          ctx.globalAlpha = 0.88;
-          for (let a = 0; a < accents.length; a += 1) {
-            const bucket = accentBuckets[a];
-            if (bucket.length === 0) continue;
-            ctx.fillStyle = accents[a];
-            ctx.beginPath();
-            for (let i = 0; i < bucket.length; i += 3) {
-              const cx = bucket[i];
-              const cy = bucket[i + 1];
-              const rad = bucket[i + 2];
-              ctx.moveTo(cx + rad, cy);
-              ctx.arc(cx, cy, rad, 0, TAU);
-            }
-            ctx.fill();
-          }
-          ctx.globalAlpha = 1;
-        }
-
-        function runDotThemeWave(ox, oy, next) {
+        function runSingleRingFallback(ox, oy, next) {
+          applyThemeAttr(next);
           const canvas = document.createElement("canvas");
           canvas.className = "theme-dot-canvas";
           canvas.setAttribute("aria-hidden", "true");
@@ -1941,24 +1914,18 @@ export const THEME_TOGGLE_CLIENT_JS = `
           canvas.width = Math.max(1, Math.round(w * dpr));
           canvas.height = Math.max(1, Math.round(h * dpr));
           const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            applyThemeAttr(next);
-            return;
-          }
+          if (!ctx) return;
           document.body.appendChild(canvas);
 
           const isDark = next === "dark";
-          const targetBg = isDark ? "#0f0f0f" : "#e4eaee";
           const accents = isDark
             ? ["#16c784", "#6d5ce7", "#3b82f6", "#f1f1f1"]
             : ["#01754b", "#5b4ec4", "#2563c9", "#121212"];
           const cell = w < 768 ? 12 : 14;
           const maxR = Math.hypot(Math.max(ox, w - ox), Math.max(oy, h - oy)) + cell;
-          const band = Math.max(210, Math.min(340, maxR * 0.27));
-          const duration = 760;
-          const split = 0.48;
+          const ringW = Math.max(110, Math.min(180, maxR * 0.14));
+          const duration = 560;
           const startTs = typeof performance !== "undefined" ? performance.now() : Date.now();
-          let flipped = false;
           let rafId = null;
           let done = false;
 
@@ -1970,12 +1937,14 @@ export const THEME_TOGGLE_CLIENT_JS = `
               rafId = null;
             }
             if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
-            if (activeAnim && activeAnim.cancel === finish) {
-              activeAnim = null;
+            if (activeFallback && activeFallback.cancel === finish) {
+              activeFallback = null;
+              activeTarget = null;
             }
           };
 
-          activeAnim = { target: next, cancel: finish };
+          activeFallback = { cancel: finish };
+          activeTarget = next;
 
           const tick = (nowTs) => {
             if (done) return;
@@ -1983,106 +1952,52 @@ export const THEME_TOGGLE_CLIENT_JS = `
               ? nowTs
               : (typeof performance !== "undefined" ? performance.now() : Date.now());
             const t = Math.min(1, Math.max(0, (now - startTs) / duration));
+            const ease = 1 - Math.pow(1 - t, 2.2);
+            const rOuter = ease * (maxR + ringW);
+            const rInner = Math.max(0, rOuter - ringW);
+            const fade = 1 - Math.pow(t, 2.4);
 
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, w, h);
 
-            const mainDots = [];
-            const accentBuckets = accents.map(() => []);
+            const buckets = accents.map(() => []);
+            const cMin = Math.max(0, Math.floor((ox - rOuter - cell) / cell));
+            const cMax = Math.min(Math.ceil(w / cell), Math.ceil((ox + rOuter + cell) / cell));
+            const rMin = Math.max(0, Math.floor((oy - rOuter - cell) / cell));
+            const rMax = Math.min(Math.ceil(h / cell), Math.ceil((oy + rOuter + cell) / cell));
 
-            if (t < split) {
-              const p1 = t / split;
-              const e1 = 1 - Math.pow(1 - p1, 2.3);
-              const outerR = e1 * (maxR + band);
-              const innerR = Math.max(0, outerR - band);
-
-              if (innerR > 0) {
-                ctx.fillStyle = targetBg;
-                ctx.beginPath();
-                ctx.arc(ox, oy, innerR, 0, TAU);
-                ctx.fill();
+            for (let r = rMin; r <= rMax; r += 1) {
+              const cy = r * cell + cell * 0.5;
+              const dy = cy - oy;
+              for (let c = cMin; c <= cMax; c += 1) {
+                const cx = c * cell + cell * 0.5;
+                const d = Math.hypot(cx - ox, dy);
+                if (d < rInner || d > rOuter) continue;
+                const u = 1 - Math.abs((d - (rInner + ringW * 0.5)) / (ringW * 0.5));
+                const b = BAYER4[((r & 3) << 2) | (c & 3)] / 16;
+                const s = Math.max(0, Math.min(1, (u * 1.25 - b * 0.5) / 0.75));
+                if (s <= 0.08) continue;
+                const rad = s * cell * 0.36;
+                buckets[cellHash(c + 7, r + 13) % accents.length].push(cx, cy, rad);
               }
-
-              const cMin = Math.max(0, Math.floor((ox - outerR - cell) / cell));
-              const cMax = Math.min(Math.ceil(w / cell), Math.ceil((ox + outerR + cell) / cell));
-              const rMin = Math.max(0, Math.floor((oy - outerR - cell) / cell));
-              const rMax = Math.min(Math.ceil(h / cell), Math.ceil((oy + outerR + cell) / cell));
-              const minDist = Math.max(0, innerR - cell);
-              const maxDist = outerR + cell;
-
-              for (let r = rMin; r <= rMax; r += 1) {
-                const cy = r * cell + cell * 0.5;
-                const dy = cy - oy;
-                for (let c = cMin; c <= cMax; c += 1) {
-                  const cx = c * cell + cell * 0.5;
-                  const dx = cx - ox;
-                  const d = Math.hypot(dx, dy);
-                  if (d < minDist || d > maxDist) continue;
-                  const ripple = Math.sin(Math.atan2(dy, dx) * 3 + d * 0.01) * (cell * 0.7);
-                  const u = Math.max(0, Math.min(1, (outerR - (d + ripple)) / band));
-                  const b = BAYER4[((r & 3) << 2) | (c & 3)] / 16;
-                  const s = Math.max(0, Math.min(1, (u * 1.38 - b * 0.55) / 0.83));
-                  if (s <= 0.04) continue;
-                  const rad = s * cell * 0.72;
-                  if (u > 0.06 && u < 0.42 && cellHash(c, r) < 24) {
-                    const bucketIdx = cellHash(c + 7, r + 13) % accents.length;
-                    accentBuckets[bucketIdx].push(cx, cy, rad);
-                  } else {
-                    mainDots.push(cx, cy, rad);
-                  }
-                }
-              }
-              drawDotBuckets(ctx, targetBg, mainDots, accents, accentBuckets);
-            } else {
-              if (!flipped) {
-                flipped = true;
-                applyThemeAttr(next);
-              }
-              const p2 = (t - split) / (1 - split);
-              const e2 = 1 - Math.pow(1 - p2, 2.1);
-              const clearOuter = e2 * (maxR + band);
-              const clearInner = Math.max(0, clearOuter - band);
-
-              ctx.fillStyle = targetBg;
-              ctx.beginPath();
-              ctx.rect(0, 0, w, h);
-              if (clearOuter > 0) {
-                ctx.moveTo(ox + clearOuter, oy);
-                ctx.arc(ox, oy, clearOuter, 0, TAU);
-              }
-              ctx.fill("evenodd");
-
-              const cMin = Math.max(0, Math.floor((ox - clearOuter - cell) / cell));
-              const cMax = Math.min(Math.ceil(w / cell), Math.ceil((ox + clearOuter + cell) / cell));
-              const rMin = Math.max(0, Math.floor((oy - clearOuter - cell) / cell));
-              const rMax = Math.min(Math.ceil(h / cell), Math.ceil((oy + clearOuter + cell) / cell));
-              const minDist = Math.max(0, clearInner - cell);
-              const maxDist = clearOuter + cell;
-
-              for (let r = rMin; r <= rMax; r += 1) {
-                const cy = r * cell + cell * 0.5;
-                const dy = cy - oy;
-                for (let c = cMin; c <= cMax; c += 1) {
-                  const cx = c * cell + cell * 0.5;
-                  const dx = cx - ox;
-                  const d = Math.hypot(dx, dy);
-                  if (d < minDist || d > maxDist) continue;
-                  const ripple = Math.sin(Math.atan2(dy, dx) * 3 - d * 0.01) * (cell * 0.7);
-                  const u = Math.max(0, Math.min(1, ((d + ripple) - clearInner) / band));
-                  const b = BAYER4[((r & 3) << 2) | (c & 3)] / 16;
-                  const s = Math.max(0, Math.min(1, (u * 1.38 - b * 0.55) / 0.83));
-                  if (s <= 0.04) continue;
-                  const rad = s * cell * 0.72;
-                  if (u > 0.06 && u < 0.36 && cellHash(c, r) < 22) {
-                    const bucketIdx = cellHash(c + 7, r + 13) % accents.length;
-                    accentBuckets[bucketIdx].push(cx, cy, rad);
-                  } else {
-                    mainDots.push(cx, cy, rad);
-                  }
-                }
-              }
-              drawDotBuckets(ctx, targetBg, mainDots, accents, accentBuckets);
             }
+
+            ctx.globalAlpha = 0.55 * fade;
+            for (let a = 0; a < accents.length; a += 1) {
+              const list = buckets[a];
+              if (list.length === 0) continue;
+              ctx.fillStyle = accents[a];
+              ctx.beginPath();
+              for (let i = 0; i < list.length; i += 3) {
+                const cx = list[i];
+                const cy = list[i + 1];
+                const rad = list[i + 2];
+                ctx.moveTo(cx + rad, cy);
+                ctx.arc(cx, cy, rad, 0, TAU);
+              }
+              ctx.fill();
+            }
+            ctx.globalAlpha = 1;
 
             if (t >= 1) {
               finish();
@@ -2094,6 +2009,48 @@ export const THEME_TOGGLE_CLIENT_JS = `
           rafId = requestAnimationFrame(tick);
         }
 
+        function runSingleDotThemeWave(ox, oy, next) {
+          if (activeFallback) activeFallback.cancel();
+          if (typeof document.startViewTransition === "function" && waveDyn) {
+            if (activeVt) {
+              try { activeVt.skipTransition(); } catch {}
+              activeVt = null;
+            }
+            const maxR = Math.ceil(
+              Math.hypot(Math.max(ox, window.innerWidth - ox), Math.max(oy, window.innerHeight - oy)) + 230,
+            );
+            waveDyn.textContent =
+              ":root.is-theme-waving::view-transition-new(root){--vt-x:" +
+              Math.round(ox) + "px;--vt-y:" + Math.round(oy) +
+              "px;--vt-max:" + maxR + "px;}";
+            document.documentElement.classList.add("is-theme-waving");
+            activeTarget = next;
+            let vt = null;
+            try {
+              vt = document.startViewTransition(() => {
+                applyThemeAttr(next);
+              });
+            } catch {
+              document.documentElement.classList.remove("is-theme-waving");
+              waveDyn.textContent = "";
+              activeTarget = null;
+              applyThemeAttr(next);
+              return;
+            }
+            activeVt = vt;
+            vt.finished.finally(() => {
+              if (activeVt === vt) {
+                document.documentElement.classList.remove("is-theme-waving");
+                waveDyn.textContent = "";
+                activeVt = null;
+                activeTarget = null;
+              }
+            });
+            return;
+          }
+          runSingleRingFallback(ox, oy, next);
+        }
+
         for (const btn of btns) {
           let popTimer = null;
           btn.addEventListener("click", () => {
@@ -2101,8 +2058,8 @@ export const THEME_TOGGLE_CLIENT_JS = `
               typeof window.matchMedia === "function" &&
               window.matchMedia("(prefers-color-scheme: dark)").matches;
             const stored = document.documentElement.dataset.theme;
-            const current = activeAnim
-              ? activeAnim.target
+            const current = activeTarget
+              ? activeTarget
               : stored === "light" || stored === "dark"
                 ? stored
                 : prefersDark
@@ -2124,17 +2081,21 @@ export const THEME_TOGGLE_CLIENT_JS = `
               typeof window.matchMedia === "function" &&
               window.matchMedia("(prefers-reduced-motion: reduce)").matches;
             if (reducedMotion || typeof requestAnimationFrame !== "function") {
-              if (activeAnim) activeAnim.cancel();
+              if (activeFallback) activeFallback.cancel();
+              if (activeVt) {
+                try { activeVt.skipTransition(); } catch {}
+                activeVt = null;
+              }
+              activeTarget = null;
               applyThemeAttr(next);
               return;
             }
 
-            if (activeAnim) activeAnim.cancel();
             const rect = btn.getBoundingClientRect();
             const hasRect = rect.width > 0 || rect.height > 0;
             const ox = hasRect ? rect.left + rect.width / 2 : window.innerWidth - 48;
             const oy = hasRect ? rect.top + rect.height / 2 : 32;
-            runDotThemeWave(ox, oy, next);
+            runSingleDotThemeWave(ox, oy, next);
           });
         }
       }
@@ -2703,9 +2664,52 @@ export const SHARED_THEME_CSS = `
       z-index: 9999;
     }
 
+    @property --vt-r {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+
+    ::view-transition-old(root) { z-index: 1; }
+    ::view-transition-new(root) { z-index: 2; }
+
+    @keyframes vtDotWave {
+      from { --vt-r: 0px; }
+      to { --vt-r: var(--vt-max, 2200px); }
+    }
+
+    :root.is-theme-waving::view-transition-new(root) {
+      -webkit-mask-image:
+        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 210px), transparent calc(var(--vt-r) - 135px)),
+        radial-gradient(circle, #000 4.6px, transparent 5.2px),
+        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 165px), rgba(0, 0, 0, 0.92) calc(var(--vt-r) - 65px), transparent var(--vt-r));
+      mask-image:
+        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 210px), transparent calc(var(--vt-r) - 135px)),
+        radial-gradient(circle, #000 4.6px, transparent 5.2px),
+        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 165px), rgba(0, 0, 0, 0.92) calc(var(--vt-r) - 65px), transparent var(--vt-r));
+      -webkit-mask-size: 100% 100%, 14px 14px, 100% 100%;
+      mask-size: 100% 100%, 14px 14px, 100% 100%;
+      -webkit-mask-repeat: no-repeat, repeat, no-repeat;
+      mask-repeat: no-repeat, repeat, no-repeat;
+      -webkit-mask-composite: source-over, source-in;
+      mask-composite: add, intersect;
+      animation: vtDotWave 820ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .theme-toggle-btn.is-toggling svg {
         animation: none;
+      }
+      :root.is-theme-waving::view-transition-new(root) {
+        animation: none;
+        -webkit-mask-image: none;
+        mask-image: none;
       }
     }
 

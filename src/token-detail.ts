@@ -2847,6 +2847,7 @@ ${SHARED_THEME_CSS}
       .pool-dex-inline { display: inline; }
     }
   </style>
+  <style id="theme-wave-dyn" nonce="${safeNonce}"></style>
 </head>
 <body>
   ${renderStickyHeaderHtml(tradeBaseUrl)}
@@ -3602,6 +3603,7 @@ ${SHARED_THEME_CSS}
     }
     .back-pill:hover { background: var(--primary-hover); }
   </style>
+  <style id="theme-wave-dyn" nonce="${safeNonce}"></style>
 </head>
 <body>
   ${renderStickyHeaderHtml(tradeBaseUrl, { showSearch: false })}

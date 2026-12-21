@@ -3526,7 +3526,7 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(showcaseHtml).toContain('aria-label="Scroll categories left"');
     expect(showcaseHtml).toContain('aria-label="Scroll categories right"');
     expect(showcaseHtml).toContain('id="directory-layout"');
-    expect(showcaseHtml).toContain("580ms cubic-bezier(0.16, 1, 0.3, 1)");
+    expect(showcaseHtml).toContain("960ms cubic-bezier(0.25, 0.85, 0.3, 1)");
     expect(showcaseHtml).toContain("dir-sidebar-inner");
     expect(showcaseHtml).toContain("data-collapsible");
     expect(showcaseHtml).toContain("side-group-trigger");
@@ -5190,6 +5190,8 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(html).toContain("spark-reveal-core");
     expect(html).toContain('svg.querySelector("[data-reveal-group]")');
     expect(html).toContain("slot.clientWidth || svg.clientWidth");
+    expect(html).toContain("transition: grid-template-columns 960ms cubic-bezier(0.25, 0.85, 0.3, 1), gap 960ms cubic-bezier(0.25, 0.85, 0.3, 1);");
+    expect(html).toContain("animateDotSparkReveal(svg, token.sp, resolveSparkColor(token), 60, 16, 0.52, delay, 1350);");
 
     // Strict CSP guarantees: zero inline style/event attributes, zero innerHTML
     const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
@@ -5199,7 +5201,7 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(html).not.toMatch(/\.style\./);
   });
 
-  it("renders Bayer-dithered LED dot-matrix theme wave animation across /, /token/:mint, and /methodology with strict CSP", async () => {
+  it("renders single-wave LED dot-matrix theme transition across /, /token/:mint, and /methodology with strict CSP", async () => {
     const env = makeEnv();
     const routes = ["/", `/token/${SOL_MINT}`, "/methodology"];
 
@@ -5213,12 +5215,17 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
       expect(csp, path).not.toContain("unsafe-inline");
       const html = await res.text();
 
-      expect(html, path).toContain(".theme-dot-canvas");
+      expect(html, path).toContain("@property --vt-r");
+      expect(html, path).toContain("@keyframes vtDotWave");
+      expect(html, path).toContain(":root.is-theme-waving::view-transition-new(root)");
+      expect(html, path).toContain("mask-composite: add, intersect;");
+      expect(html, path).toContain('id="theme-wave-dyn"');
+      expect(html, path).toContain("startViewTransition");
+      expect(html, path).toContain("function runSingleDotThemeWave(");
+      expect(html, path).toContain("const BAYER4 =");
       expect(html, path).toContain("@keyframes themeIconPop");
       expect(html, path).toContain(".theme-toggle-btn.is-toggling svg");
-      expect(html, path).toContain("const BAYER4 =");
-      expect(html, path).toContain("function runDotThemeWave(");
-      expect(html, path).toContain("evenodd");
+      expect(html, path).not.toContain("evenodd");
 
       const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
       expect(htmlWithoutScripts, path).not.toMatch(/\sstyle\s*=/i);
@@ -5227,15 +5234,16 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
       expect(html, path).not.toMatch(/\.style\./);
     }
 
-    // 404 page also keeps strict CSP with dot theme wave
+    // 404 page also keeps strict CSP with single-wave dot theme transition
     const notFoundRes = await handleRequest(
       new Request("https://tokens.pennysia.com/token/not-a-valid-mint"),
       env,
     );
     expect(notFoundRes.status).toBe(404);
     const notFoundHtml = await notFoundRes.text();
-    expect(notFoundHtml).toContain("function runDotThemeWave(");
-    expect(notFoundHtml).toContain(".theme-dot-canvas");
+    expect(notFoundHtml).toContain("function runSingleDotThemeWave(");
+    expect(notFoundHtml).toContain('id="theme-wave-dyn"');
+    expect(notFoundHtml).not.toContain("evenodd");
     expect(notFoundHtml).not.toMatch(/\.style\./);
 
     // Search modal right column and results pane match the root canvas background (--bg)

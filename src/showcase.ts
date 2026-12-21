@@ -1527,7 +1527,7 @@ ${SHARED_THEME_CSS}
       grid-template-columns: 0px minmax(0, 1fr);
       gap: 0px;
       align-items: start;
-      transition: grid-template-columns 580ms cubic-bezier(0.16, 1, 0.3, 1), gap 580ms cubic-bezier(0.16, 1, 0.3, 1);
+      transition: grid-template-columns 960ms cubic-bezier(0.25, 0.85, 0.3, 1), gap 960ms cubic-bezier(0.25, 0.85, 0.3, 1);
     }
 
     .directory-layout.is-sidebar-visible {
@@ -1559,7 +1559,7 @@ ${SHARED_THEME_CSS}
       transform: translateX(-16px);
       pointer-events: none;
       visibility: hidden;
-      transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1), transform 540ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 540ms;
+      transition: opacity 720ms cubic-bezier(0.25, 0.85, 0.3, 1), transform 920ms cubic-bezier(0.25, 0.85, 0.3, 1), visibility 0s linear 920ms;
     }
 
     .directory-layout.is-sidebar-visible .dir-sidebar {
@@ -1567,7 +1567,7 @@ ${SHARED_THEME_CSS}
       transform: translateX(0);
       pointer-events: auto;
       visibility: visible;
-      transition: opacity 480ms cubic-bezier(0.16, 1, 0.3, 1) 90ms, transform 580ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0s;
+      transition: opacity 820ms cubic-bezier(0.25, 0.85, 0.3, 1) 120ms, transform 960ms cubic-bezier(0.25, 0.85, 0.3, 1), visibility 0s linear 0s;
     }
 
     .dir-sidebar-inner {
@@ -1710,7 +1710,7 @@ ${SHARED_THEME_CSS}
       z-index: 0;
       opacity: 0;
       will-change: transform, width;
-      transition: transform 240ms cubic-bezier(0.2, 0, 0, 1), width 240ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease;
+      transition: transform 460ms cubic-bezier(0.25, 0.85, 0.3, 1), width 460ms cubic-bezier(0.25, 0.85, 0.3, 1), opacity 200ms ease;
     }
 
     .cat-tab-pill.no-anim { transition: none; }
@@ -1849,7 +1849,7 @@ ${SHARED_THEME_CSS}
       border-right: 1.5px solid currentColor;
       border-bottom: 1.5px solid currentColor;
       transform: rotate(-45deg);
-      transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 460ms cubic-bezier(0.25, 0.85, 0.3, 1);
     }
 
     .side-group.is-open .side-group-chev {
@@ -1860,7 +1860,7 @@ ${SHARED_THEME_CSS}
       display: grid;
       grid-template-rows: 0fr;
       opacity: 0;
-      transition: grid-template-rows 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
+      transition: grid-template-rows 560ms cubic-bezier(0.25, 0.85, 0.3, 1), opacity 420ms ease;
     }
 
     .side-group.is-open .side-group-body {
@@ -1960,7 +1960,7 @@ ${SHARED_THEME_CSS}
       pointer-events: none;
       z-index: 0;
       will-change: transform;
-      transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 480ms cubic-bezier(0.25, 0.85, 0.3, 1);
     }
 
     .side-seg[data-active-idx="0"] .side-seg-thumb { transform: translateX(0); }
@@ -2545,13 +2545,13 @@ ${SHARED_THEME_CSS}
         visibility: hidden;
         pointer-events: none;
         transform: translateX(-104%);
-        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 220ms;
+        transition: transform 440ms cubic-bezier(0.25, 0.85, 0.3, 1), visibility 0s linear 440ms;
       }
       .dir-sidebar.is-open {
         visibility: visible;
         pointer-events: auto;
         transform: translateX(0);
-        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0s;
+        transition: transform 440ms cubic-bezier(0.25, 0.85, 0.3, 1), visibility 0s linear 0s;
       }
       .dir-sidebar-inner {
         width: 100%;
@@ -2570,13 +2570,13 @@ ${SHARED_THEME_CSS}
         visibility: hidden;
         pointer-events: none;
         transform: translateX(-104%);
-        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 220ms;
+        transition: transform 440ms cubic-bezier(0.25, 0.85, 0.3, 1), visibility 0s linear 440ms;
       }
       .side-mobile-footer.is-open {
         visibility: visible;
         pointer-events: auto;
         transform: translateX(0);
-        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0s;
+        transition: transform 440ms cubic-bezier(0.25, 0.85, 0.3, 1), visibility 0s linear 0s;
       }
       .side-apply-btn {
         width: 100%;
@@ -2772,6 +2772,7 @@ ${SHARED_THEME_CSS}
     }
   </style>
   <style id="cat-pill-dyn" nonce="${safeNonce}"></style>
+  <style id="theme-wave-dyn" nonce="${safeNonce}"></style>
 </head>
 <body>
   ${renderStickyHeaderHtml(tradeBaseUrl)}
@@ -3552,7 +3553,7 @@ ${rowsHtml}
             if (state.done) return;
             const nowVal = typeof nowTs === "number" ? nowTs : (typeof performance !== "undefined" ? performance.now() : Date.now());
             const t = Math.min(1, Math.max(0, (nowVal - startTs) / durationMs));
-            const ease = 1 - Math.pow(1 - t, 2.4);
+            const ease = 1 - Math.pow(1 - t, 1.75);
             let x = endX;
             let y = endY;
             if (t < 1) {
@@ -3609,9 +3610,9 @@ ${rowsHtml}
                   const svg = row.querySelector(".row-spark-svg");
                   if (!token || !svg || !Array.isArray(token.sp) || token.sp.length < 2) continue;
                   const delay = isInitialWindow
-                    ? 560 + Math.min(i, 8) * 55
-                    : Math.min(i, 6) * 45;
-                  animateDotSparkReveal(svg, token.sp, resolveSparkColor(token), 60, 16, 0.52, delay, 780);
+                    ? 560 + Math.min(i, 8) * 75
+                    : Math.min(i, 6) * 65;
+                  animateDotSparkReveal(svg, token.sp, resolveSparkColor(token), 60, 16, 0.52, delay, 1350);
                 }
               },
               { rootMargin: "0px 0px -16px 0px", threshold: 0.12 },
@@ -4479,7 +4480,7 @@ ${rowsHtml}
         };
         const initW = slot.clientWidth || svg.clientWidth || svg.getBoundingClientRect().width;
         if (initW > 0) syncCardDots(initW);
-        animateDotSparkReveal(svg, token.sp, baseColor, liveCols, CARD_ROWS, CARD_SCALE, 460 + cardIdx * 100, 960);
+        animateDotSparkReveal(svg, token.sp, baseColor, liveCols, CARD_ROWS, CARD_SCALE, 460 + cardIdx * 100, 1400);
         if (typeof ResizeObserver !== "undefined") {
           const ro = new ResizeObserver((entries) => {
             const cr = entries[0] && entries[0].contentRect;
