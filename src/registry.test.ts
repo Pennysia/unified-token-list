@@ -3449,7 +3449,7 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect("settlementMode" in (privBuidl ?? {})).toBe(false);
     expect("provenance" in (privBuidl?.market ?? {})).toBe(false);
 
-    // 4. Showcase UI: Source select, Issuer row, Mint/Redeem pill, strict CSP
+    // 4. Showcase UI: Filter sidebar, mobile drawer trigger, Market/Settlement/Source/Issuer filters, Mint/Redeem pill, strict CSP
     const showcaseHtml = renderShowcaseHtml({
       tokens: snap.tokens,
       sourcesActive: snap.sourcesActive,
@@ -3457,9 +3457,17 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
       nonce: "test-nonce-1",
     });
     const showcaseNoScript = showcaseHtml.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(showcaseHtml).toContain('id="filter-sidebar"');
+    expect(showcaseHtml).toContain('id="filter-drawer-btn"');
+    expect(showcaseHtml).toContain('id="filter-reset-btn"');
+    expect(showcaseHtml).toContain('id="active-filter-chips"');
     expect(showcaseHtml).toContain('id="source-filter"');
     expect(showcaseHtml).toContain('id="provider-row"');
+    expect(showcaseHtml).toContain('data-hours="weekdays"');
+    expect(showcaseHtml).toContain('data-settlement="mint-redeem"');
+    expect(showcaseHtml).toContain('data-tab-count="all"');
     expect(showcaseHtml).toContain("Mint/Redeem");
+    expect(showcaseHtml).not.toContain('id="cat-pill-dyn"');
     expect(showcaseNoScript).not.toMatch(/\sstyle\s*=/i);
     expect(showcaseNoScript).not.toMatch(/\son[a-z]+\s*=/i);
 

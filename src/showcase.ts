@@ -751,15 +751,38 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     }),
   ].join("\n        ");
 
-  const tabsHtml = DIRECTORY_TABS.map(
-    (tab, idx) =>
-      `<button type="button" class="${idx === 0 ? "cat-tab is-active" : "cat-tab"}" data-tab="${escapeHtml(tab.id)}" aria-pressed="${idx === 0 ? "true" : "false"}">${escapeHtml(tab.label)}</button>`,
-  ).join("\n          ");
+  const CRYPTO_LIST_SET = new Set(["majors", "defi", "lsts", "memes", "ai", "depin"]);
+  const ssrMatchesTab = (t: RegistryToken, tabId: string): boolean => {
+    if (tabId === "all") return true;
+    if (tabId === "crypto") return t.lists.some((id) => CRYPTO_LIST_SET.has(id));
+    if (tabId === "currencies") return t.lists.includes("stablecoins");
+    if (tabId === "launchpads") {
+      return (
+        (t.launchpad !== null && t.launchpad !== "dex-native") ||
+        t.origin?.category === "launchpad-graduated"
+      );
+    }
+    if (tabId === "ai-depin") return t.lists.includes("ai") || t.lists.includes("depin");
+    if (tabId === "trending") {
+      return typeof t.market.volume24hUsd === "number" || typeof t.market.change24hPct === "number";
+    }
+    return t.lists.includes(tabId as RegistryToken["lists"][number]);
+  };
 
-  const sourceSelectOptionsHtml = SOURCE_FILTER_OPTIONS.map(
-    (opt) =>
-      `<option value="${escapeHtml(opt.id)}">${escapeHtml(opt.label)}</option>`,
-  ).join("");
+  const tabsHtml = DIRECTORY_TABS.map((tab, idx) => {
+    const cnt = tokens.filter((t) => ssrMatchesTab(t, tab.id)).length;
+    return `<button type="button" class="${idx === 0 ? "side-opt is-active" : "side-opt"}" data-tab="${escapeHtml(tab.id)}" aria-pressed="${idx === 0 ? "true" : "false"}"><span class="side-opt-label">${escapeHtml(tab.label)}</span><span class="side-opt-count tnum" data-tab-count="${escapeHtml(tab.id)}">${escapeHtml(cnt.toLocaleString("en-US"))}</span></button>`;
+  }).join("\n            ");
+
+  const sourcesHtml = SOURCE_FILTER_OPTIONS.map((opt, idx) => {
+    const cnt =
+      opt.id === "all"
+        ? tokens.length
+        : tokens.filter((t) => t.sources.includes(opt.id)).length;
+    return `<button type="button" class="${idx === 0 ? "side-opt is-active" : "side-opt"}" data-source="${escapeHtml(opt.id)}" aria-pressed="${idx === 0 ? "true" : "false"}"><span class="side-opt-label">${escapeHtml(opt.label)}</span><span class="side-opt-count tnum" data-source-count="${escapeHtml(opt.id)}">${escapeHtml(cnt.toLocaleString("en-US"))}</span></button>`;
+  }).join("\n            ");
+
+  const FILTER_SLIDERS_SVG = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 
   const dupSymbols = computeDuplicateSymbolSet(tokens);
   const initialTokens = tokens.slice(0, PAGE_SIZE);
@@ -1464,84 +1487,378 @@ ${SHARED_THEME_CSS}
       background: var(--border-medium);
     }
 
-    /* Category Bar — single unified row with scrollable tabs + right-aligned category token count */
-    .filter-bar {
+    /* Directory Two-Column Sidebar Layout (sticky desktop rail + mobile slide-over drawer) */
+    body.drawer-open { overflow: hidden; }
+
+    .directory-layout {
+      display: grid;
+      grid-template-columns: 236px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .directory-main {
+      min-width: 0;
+    }
+
+    .dir-drawer-backdrop {
+      display: none;
+    }
+
+    .dir-sidebar {
+      position: sticky;
+      top: 80px;
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+      scrollbar-width: none;
+      border: 1px solid var(--border-light);
+      border-radius: 16px;
+      background: var(--card);
+      padding: 14px;
       display: flex;
-      flex-wrap: nowrap;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .dir-sidebar::-webkit-scrollbar { display: none; }
+
+    .side-head {
+      display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 14px;
+      gap: 8px;
+      padding: 0 2px 10px;
+      border-bottom: 1px solid var(--border-light);
     }
 
-    .cat-tabs {
-      position: relative;
-      flex: 1 1 auto;
-      min-width: 0;
-      display: flex;
+    .side-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-extra-high);
+    }
+
+    .side-head-actions {
+      display: inline-flex;
       align-items: center;
-      gap: 4px;
-      overflow-x: auto;
-      scrollbar-width: none;
-      padding: 2px 16px 2px 0;
-      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
-      mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+      gap: 6px;
     }
 
-    .cat-tabs::-webkit-scrollbar { display: none; }
-
-    .cat-tab-pill {
-      position: absolute;
-      top: 2px;
-      left: 0;
-      height: 36px;
+    .side-reset-btn {
+      padding: 3px 8px;
       border-radius: 9999px;
-      background: var(--primary);
-      pointer-events: none;
-      z-index: 0;
-      opacity: 0;
-      will-change: transform, width;
-      transition: transform 240ms cubic-bezier(0.2, 0, 0, 1), width 240ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease;
-    }
-
-    .cat-tab-pill.no-anim {
-      transition: none;
-    }
-
-    .cat-tab {
-      position: relative;
-      z-index: 1;
-      flex: 0 0 auto;
-      height: 36px;
-      padding: 0 14px;
-      border: 1px solid transparent;
-      border-radius: 9999px;
+      border: 1px solid var(--border-light);
       background: transparent;
-      color: var(--text-high);
+      color: var(--text-low);
       font-family: inherit;
-      font-size: 14.5px;
+      font-size: 11.5px;
       font-weight: 500;
       cursor: pointer;
-      white-space: nowrap;
-      transition: background-color 120ms ease, color 180ms ease;
+      transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
     }
 
-    .cat-tab:hover {
+    .side-reset-btn:hover {
+      border-color: var(--border-medium);
       background: var(--surface);
       color: var(--text-extra-high);
     }
 
-    .cat-tab.is-active,
-    .cat-tab.is-active:hover {
-      background: var(--primary);
-      color: var(--on-primary);
-      font-weight: 500;
+    .side-close-btn {
+      display: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: transparent;
+      color: var(--text-high);
+      font-family: inherit;
+      font-size: 18px;
+      line-height: 1;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
     }
 
-    .cat-tabs.has-pill .cat-tab.is-active,
-    .cat-tabs.has-pill .cat-tab.is-active:hover {
+    .side-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .side-section + .side-section,
+    .side-group {
+      padding-top: 12px;
+      border-top: 1px solid var(--border-light);
+    }
+
+    .side-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-extra-low);
+      padding: 0 6px;
+    }
+
+    .side-group summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      padding: 0 6px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-extra-low);
+      user-select: none;
+      margin-bottom: 6px;
+    }
+
+    .side-group summary::-webkit-details-marker { display: none; }
+
+    .side-group summary::after {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-right: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      transform: rotate(-45deg);
+      transition: transform 140ms ease;
+    }
+
+    .side-group[open] summary::after {
+      transform: rotate(45deg);
+    }
+
+    .side-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .side-opt {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 31px;
+      padding: 4px 8px;
+      border: 1px solid transparent;
+      border-radius: 9px;
       background: transparent;
+      color: var(--text-high);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .side-opt:hover {
+      background: var(--surface);
+      color: var(--text-extra-high);
+    }
+
+    .side-opt.is-active,
+    .side-opt.is-active:hover {
+      background: var(--primary);
       color: var(--on-primary);
+    }
+
+    .side-opt-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .side-opt-count {
+      flex: 0 0 auto;
+      font-size: 11.5px;
+      font-weight: 500;
+      opacity: 0.68;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .side-opt.is-active .side-opt-count {
+      opacity: 0.85;
+    }
+
+    .side-sub-label {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-low);
+      padding: 2px 6px 0;
+    }
+
+    .side-seg {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 3px;
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border-light);
+      background: var(--surface);
+    }
+
+    .side-seg-btn {
+      min-height: 26px;
+      padding: 0 4px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text-medium);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .side-seg-btn:hover {
+      color: var(--text-extra-high);
+    }
+
+    .side-seg-btn.is-active {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .side-more-btn {
+      margin-top: 4px;
+      padding: 4px 8px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-low);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .side-more-btn:hover {
+      background: var(--surface);
+      color: var(--text-extra-high);
+    }
+
+    .side-mobile-footer {
+      display: none;
+    }
+
+    /* Compact toolbar above table */
+    .dir-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 36px;
+      margin-bottom: 12px;
+    }
+
+    .dir-toolbar-left {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .filter-drawer-btn {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: var(--card);
+      color: var(--text-extra-high);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+
+    .filter-drawer-btn:hover {
+      border-color: var(--border-medium);
+      background: var(--surface);
+    }
+
+    .filter-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 9999px;
+      background: var(--primary);
+      color: var(--on-primary);
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .active-chips {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .active-chips[hidden] { display: none; }
+
+    .active-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: var(--surface);
+      color: var(--text-extra-high);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 120ms ease;
+    }
+
+    .active-chip:hover {
+      border-color: var(--border-medium);
+    }
+
+    .active-chip-x {
+      color: var(--text-low);
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    .active-clear-link {
+      border: none;
+      background: transparent;
+      color: var(--text-low);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      padding: 4px 6px;
+      text-decoration: underline;
+    }
+
+    .active-clear-link:hover {
+      color: var(--text-extra-high);
     }
 
     .count-caption {
@@ -1550,108 +1867,6 @@ ${SHARED_THEME_CSS}
       color: var(--text-low);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
-    }
-
-    .source-filter-wrap {
-      flex: 0 0 auto;
-      display: inline-flex;
-      align-items: center;
-    }
-
-    .source-select {
-      height: 32px;
-      padding: 0 26px 0 11px;
-      border-radius: 9999px;
-      border: 1px solid var(--border-light);
-      background-color: var(--card);
-      background-image: linear-gradient(45deg, transparent 50%, var(--text-low) 50%), linear-gradient(135deg, var(--text-low) 50%, transparent 50%);
-      background-position: calc(100% - 14px) 13px, calc(100% - 9px) 13px;
-      background-size: 5px 5px, 5px 5px;
-      background-repeat: no-repeat;
-      color: var(--text-high);
-      font-family: inherit;
-      font-size: 12.5px;
-      font-weight: 500;
-      cursor: pointer;
-      appearance: none;
-      -webkit-appearance: none;
-      max-width: 148px;
-      transition: border-color 120ms ease, background-color 120ms ease;
-    }
-
-    .source-select:hover,
-    .source-select:focus-visible {
-      border-color: var(--border-medium);
-      background-color: var(--surface);
-      outline: none;
-    }
-
-    .provider-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin: -4px 0 12px;
-      padding: 2px 0;
-      overflow-x: auto;
-      scrollbar-width: none;
-      max-width: 100%;
-    }
-
-    .provider-row[hidden] { display: none; }
-    .provider-row::-webkit-scrollbar { display: none; }
-
-    .provider-label {
-      flex: 0 0 auto;
-      font-size: 11.5px;
-      font-weight: 500;
-      color: var(--text-extra-low);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      padding-right: 2px;
-    }
-
-    .issuer-pills {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex: 0 0 auto;
-    }
-
-    .issuer-pill {
-      flex: 0 0 auto;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      height: 28px;
-      padding: 0 11px;
-      border-radius: 9999px;
-      border: 1px solid var(--border-light);
-      background: transparent;
-      color: var(--text-medium);
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
-    }
-
-    .issuer-pill:hover {
-      border-color: var(--border-medium);
-      background: var(--surface);
-      color: var(--text-extra-high);
-    }
-
-    .issuer-pill.is-active {
-      border-color: var(--primary);
-      background: var(--primary);
-      color: var(--on-primary);
-    }
-
-    .issuer-pill-count {
-      font-size: 11px;
-      opacity: 0.72;
-      font-variant-numeric: tabular-nums;
     }
 
     .liq-mr {
@@ -2008,9 +2223,82 @@ ${SHARED_THEME_CSS}
       border-color: var(--text-extra-high);
     }
 
+    @media (max-width: 1220px) and (min-width: 1081px) {
+      .col-holders { display: none; }
+    }
+
+    @media (max-width: 1120px) and (min-width: 1081px) {
+      .col-liq { display: none; }
+    }
+
     @media (max-width: 1080px) {
       .highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .col-holders { display: none; }
+      .directory-layout { display: block; }
+      .filter-drawer-btn { display: inline-flex; }
+      .side-close-btn { display: inline-flex; }
+      .dir-drawer-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        background: rgba(0, 0, 0, 0.5);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 180ms ease;
+      }
+      .dir-drawer-backdrop.is-open {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .dir-sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        z-index: 70;
+        width: min(320px, 86vw);
+        max-height: 100vh;
+        border-radius: 0 16px 16px 0;
+        border-left: none;
+        border-top: none;
+        border-bottom: none;
+        padding: 16px 14px 80px;
+        transform: translateX(-104%);
+        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+      }
+      .dir-sidebar.is-open {
+        transform: translateX(0);
+      }
+      .side-mobile-footer {
+        display: block;
+        position: fixed;
+        left: 0;
+        bottom: 0;
+        z-index: 75;
+        width: min(320px, 86vw);
+        padding: 12px 14px;
+        background: var(--card);
+        border-top: 1px solid var(--border-light);
+        border-right: 1px solid var(--border-light);
+        transform: translateX(-104%);
+        transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+      }
+      .side-mobile-footer.is-open {
+        transform: translateX(0);
+      }
+      .side-apply-btn {
+        width: 100%;
+        height: 40px;
+        border: none;
+        border-radius: 9999px;
+        background: var(--primary);
+        color: var(--on-primary);
+        font-family: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
     }
 
     @media (max-width: 900px) {
@@ -2021,9 +2309,6 @@ ${SHARED_THEME_CSS}
     @media (max-width: 760px) {
       .col-mcap,
       .col-vol { display: none; }
-      .cat-tabs {
-        padding-right: 18px;
-      }
       .count-caption { display: none; }
       table {
         table-layout: fixed;
@@ -2186,7 +2471,6 @@ ${SHARED_THEME_CSS}
       .row-name-sub { font-size: 12px; }
     }
   </style>
-  <style id="cat-pill-dyn" nonce="${safeNonce}"></style>
 </head>
 <body>
   ${renderStickyHeaderHtml(tradeBaseUrl)}
@@ -2234,65 +2518,113 @@ ${SHARED_THEME_CSS}
       </div>
     </section>
 
-    <section class="filter-bar" aria-label="Token categories">
-      <div class="cat-tabs" id="cat-tabs" role="group" aria-label="Token categories">
-        <span class="cat-tab-pill" id="cat-tab-pill" aria-hidden="true"></span>
-        ${tabsHtml}
-      </div>
-      <div class="source-filter-wrap">
-        <select id="source-filter" class="source-select" aria-label="Filter by data source">
-          ${sourceSelectOptionsHtml}
-        </select>
-      </div>
-      <div class="count-caption" id="count-caption" aria-live="polite"><span id="count-tokens">${escapeHtml(countTokensText)}</span><span class="count-sources">${escapeHtml(countSourcesText)}</span></div>
-    </section>
+    <div class="dir-drawer-backdrop" id="filter-drawer-backdrop" aria-hidden="true"></div>
+    <div class="directory-layout">
+      <aside class="dir-sidebar" id="filter-sidebar" aria-label="Token directory filters">
+        <div class="side-head">
+          <span class="side-title">Filters</span>
+          <div class="side-head-actions">
+            <button type="button" class="side-reset-btn" id="filter-reset-btn" hidden>Reset</button>
+            <button type="button" class="side-close-btn" id="filter-drawer-close" aria-label="Close filters">&times;</button>
+          </div>
+        </div>
 
-    <div class="provider-row" id="provider-row" hidden aria-label="Filter by asset issuer or provider">
-      <span class="provider-label">Issuer</span>
-      <div class="issuer-pills" id="issuer-pills" role="group" aria-label="Asset issuers"></div>
-    </div>
+        <div class="side-section" role="group" aria-label="Token categories">
+          <div class="side-label">Categories</div>
+          <div class="side-list" id="cat-tabs">
+            ${tabsHtml}
+          </div>
+        </div>
 
-    <main class="table-card">
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th class="col-rank">
-                <button type="button" class="sort-btn is-sorted" data-sort="rank" data-sort-dir="asc" title="Reset to default rank order"># ${SORT_TRIANGLES_SVG}</button>
-              </th>
-              <th class="col-name">
-                <button type="button" class="sort-btn" data-sort="name">Token ${SORT_TRIANGLES_SVG}</button>
-              </th>
-              <th class="col-num col-price">
-                <button type="button" class="sort-btn" data-sort="price">Price ${SORT_TRIANGLES_SVG}</button>
-              </th>
-              <th class="col-num col-change">
-                <button type="button" class="sort-btn" data-sort="change24h">24h ${SORT_TRIANGLES_SVG}</button>
-              </th>
-              <th class="col-num col-mcap">
-                <button type="button" class="sort-btn" data-sort="mcap">Market Cap ${SORT_TRIANGLES_SVG}</button>
-              </th>
-              <th class="col-num col-vol">
-                <button type="button" class="sort-btn" data-sort="vol24h">${FLAME_ICON_SVG}<span>Volume</span> ${SORT_TRIANGLES_SVG}</button>
-              </th>
-              <th class="col-num col-liq">
-                <button type="button" class="sort-btn" data-sort="liq">${LIQUIDITY_ICON_SVG}<span>Liquidity</span> ${SORT_TRIANGLES_SVG}</button>
-              </th>
-              <th class="col-num col-holders">
-                <button type="button" class="sort-btn" data-sort="holders">${HOLDERS_ICON_SVG}<span>Holders</span> ${SORT_TRIANGLES_SVG}</button>
-              </th>
-            </tr>
-          </thead>
-          <tbody id="token-tbody">
+        <div class="side-section" aria-label="Market hours and settlement filters">
+          <div class="side-label">Market</div>
+          <div class="side-sub-label">Trading Hours</div>
+          <div class="side-seg" role="group" aria-label="Trading hours">
+            <button type="button" class="side-seg-btn is-active" data-hours="all" aria-pressed="true">All</button>
+            <button type="button" class="side-seg-btn" data-hours="24-7" aria-pressed="false">24/7</button>
+            <button type="button" class="side-seg-btn" data-hours="weekdays" aria-pressed="false">Weekdays</button>
+          </div>
+          <div class="side-sub-label">Settlement</div>
+          <div class="side-seg" role="group" aria-label="Settlement mode">
+            <button type="button" class="side-seg-btn is-active" data-settlement="all" aria-pressed="true">All</button>
+            <button type="button" class="side-seg-btn" data-settlement="amm" aria-pressed="false">AMM</button>
+            <button type="button" class="side-seg-btn" data-settlement="mint-redeem" aria-pressed="false">Mint/Redeem</button>
+          </div>
+        </div>
+
+        <details class="side-group" id="provider-row" open>
+          <summary>Asset Issuer</summary>
+          <div class="side-list" id="issuer-pills" role="group" aria-label="Asset issuers"></div>
+        </details>
+
+        <details class="side-group" open>
+          <summary>Data Source</summary>
+          <div class="side-list" id="source-filter" role="group" aria-label="Filter by data source">
+            ${sourcesHtml}
+          </div>
+        </details>
+      </aside>
+
+      <div class="side-mobile-footer" id="filter-drawer-footer">
+        <button type="button" class="side-apply-btn" id="filter-drawer-apply">View ${escapeHtml(countTokensText)}</button>
+      </div>
+
+      <div class="directory-main">
+        <div class="dir-toolbar">
+          <div class="dir-toolbar-left">
+            <button type="button" class="filter-drawer-btn" id="filter-drawer-btn" aria-controls="filter-sidebar" aria-expanded="false">
+              ${FILTER_SLIDERS_SVG}
+              <span>Filters</span>
+              <span class="filter-badge" id="active-filter-badge" hidden>0</span>
+            </button>
+            <div class="active-chips" id="active-filter-chips" hidden aria-label="Active filters"></div>
+          </div>
+          <div class="count-caption" id="count-caption" aria-live="polite"><span id="count-tokens">${escapeHtml(countTokensText)}</span><span class="count-sources">${escapeHtml(countSourcesText)}</span></div>
+        </div>
+
+        <main class="table-card">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th class="col-rank">
+                    <button type="button" class="sort-btn is-sorted" data-sort="rank" data-sort-dir="asc" title="Reset to default rank order"># ${SORT_TRIANGLES_SVG}</button>
+                  </th>
+                  <th class="col-name">
+                    <button type="button" class="sort-btn" data-sort="name">Token ${SORT_TRIANGLES_SVG}</button>
+                  </th>
+                  <th class="col-num col-price">
+                    <button type="button" class="sort-btn" data-sort="price">Price ${SORT_TRIANGLES_SVG}</button>
+                  </th>
+                  <th class="col-num col-change">
+                    <button type="button" class="sort-btn" data-sort="change24h">24h ${SORT_TRIANGLES_SVG}</button>
+                  </th>
+                  <th class="col-num col-mcap">
+                    <button type="button" class="sort-btn" data-sort="mcap">Market Cap ${SORT_TRIANGLES_SVG}</button>
+                  </th>
+                  <th class="col-num col-vol">
+                    <button type="button" class="sort-btn" data-sort="vol24h">${FLAME_ICON_SVG}<span>Volume</span> ${SORT_TRIANGLES_SVG}</button>
+                  </th>
+                  <th class="col-num col-liq">
+                    <button type="button" class="sort-btn" data-sort="liq">${LIQUIDITY_ICON_SVG}<span>Liquidity</span> ${SORT_TRIANGLES_SVG}</button>
+                  </th>
+                  <th class="col-num col-holders">
+                    <button type="button" class="sort-btn" data-sort="holders">${HOLDERS_ICON_SVG}<span>Holders</span> ${SORT_TRIANGLES_SVG}</button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="token-tbody">
 ${rowsHtml}
-          </tbody>
-        </table>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty-state" id="empty-state" ${tokens.length > 0 ? "hidden" : ""}>No tokens match your filter.</div>
+          <div class="pager" id="pager" ${remainingInitial > 0 ? "" : "hidden"}>
+            <button type="button" class="show-more-btn" id="show-more-btn">Show ${nextBatch} more</button>
+          </div>
+        </main>
       </div>
-      <div class="empty-state" id="empty-state" ${tokens.length > 0 ? "hidden" : ""}>No tokens match your filter.</div>
-      <div class="pager" id="pager" ${remainingInitial > 0 ? "" : "hidden"}>
-        <button type="button" class="show-more-btn" id="show-more-btn">Show ${nextBatch} more</button>
-      </div>
-    </main>
+    </div>
   </div>
 
   ${renderSiteFooterHtml(tradeBaseUrl)}
@@ -2311,25 +2643,50 @@ ${rowsHtml}
       const tbody = document.getElementById("token-tbody");
       const searchInput = document.getElementById("token-search");
       const tabs = Array.from(document.querySelectorAll("[data-tab]"));
+      const sourceBtns = Array.from(document.querySelectorAll("[data-source]"));
+      const hoursBtns = Array.from(document.querySelectorAll("[data-hours]"));
+      const settlementBtns = Array.from(document.querySelectorAll("[data-settlement]"));
       const sortBtns = Array.from(document.querySelectorAll("[data-sort]"));
       const countTokensEl = document.getElementById("count-tokens");
-      const sourceSelect = document.getElementById("source-filter");
-      const providerRow = document.getElementById("provider-row");
       const issuerPillsEl = document.getElementById("issuer-pills");
+      const resetBtn = document.getElementById("filter-reset-btn");
+      const activeChipsEl = document.getElementById("active-filter-chips");
+      const activeBadgeEl = document.getElementById("active-filter-badge");
+      const drawerBtn = document.getElementById("filter-drawer-btn");
+      const drawerCloseBtn = document.getElementById("filter-drawer-close");
+      const drawerApplyBtn = document.getElementById("filter-drawer-apply");
+      const drawerBackdrop = document.getElementById("filter-drawer-backdrop");
+      const sidebarEl = document.getElementById("filter-sidebar");
+      const drawerFooterEl = document.getElementById("filter-drawer-footer");
       const emptyState = document.getElementById("empty-state");
       const pager = document.getElementById("pager");
       const showMoreBtn = document.getElementById("show-more-btn");
 
       const CRYPTO_LISTS = new Set(["majors", "defi", "lsts", "memes", "ai", "depin"]);
-      const ISSUER_FILTER_TABS = new Set(["rwas", "stocks", "currencies", "lsts", "launchpads"]);
-      const VALID_SOURCES = new Set(
-        sourceSelect ? Array.from(sourceSelect.options).map((o) => o.value) : ["all"],
-      );
+      const VALID_SOURCES = new Set(sourceBtns.map((b) => b.getAttribute("data-source") || "all"));
+      const VALID_HOURS = new Set(["all", "24-7", "weekdays"]);
+      const VALID_SETTLEMENTS = new Set(["all", "amm", "mint-redeem"]);
       const SVG_NS = "http://www.w3.org/2000/svg";
+
+      const tabLabels = new Map();
+      for (const b of tabs) {
+        const id = b.getAttribute("data-tab") || "";
+        const lbl = b.querySelector(".side-opt-label");
+        if (id && lbl) tabLabels.set(id, lbl.textContent || id);
+      }
+      const sourceLabels = new Map();
+      for (const b of sourceBtns) {
+        const id = b.getAttribute("data-source") || "";
+        const lbl = b.querySelector(".side-opt-label");
+        if (id && lbl) sourceLabels.set(id, lbl.textContent || id);
+      }
 
       let activeTab = "all";
       let activeIssuer = "all";
       let activeSource = "all";
+      let activeHours = "all";
+      let activeSettlement = "all";
+      let issuersExpanded = false;
       let sortKey = "default";
       let sortDir = "desc";
       let visibleLimit = pageSize;
@@ -2628,59 +2985,213 @@ ${rowsHtml}
         }
       }
 
-      function renderIssuerPills() {
-        if (!providerRow || !issuerPillsEl) return;
-        const shouldShow = ISSUER_FILTER_TABS.has(activeTab) || activeIssuer !== "all";
-        if (!shouldShow) {
-          providerRow.hidden = true;
-          issuerPillsEl.replaceChildren();
+      function matchesHours(t, hrs) {
+        if (hrs === "all") return true;
+        if (hrs === "weekdays") return t.th === "wd";
+        if (hrs === "24-7") return t.th !== "wd";
+        return true;
+      }
+
+      function matchesSettlement(t, st) {
+        if (st === "all") return true;
+        if (st === "mint-redeem") return t.sm === "mr";
+        if (st === "amm") return t.sm !== "mr";
+        return true;
+      }
+
+      function matchesSource(t, src) {
+        if (src === "all") return true;
+        return Array.isArray(t.src) && t.src.includes(src);
+      }
+
+      function matchesSearch(t, q) {
+        if (!q) return true;
+        return (
+          t.s.toLowerCase().includes(q) ||
+          t.n.toLowerCase().includes(q) ||
+          t.m.toLowerCase().includes(q)
+        );
+      }
+
+      function setDrawerOpen(open) {
+        if (sidebarEl) sidebarEl.classList.toggle("is-open", open);
+        if (drawerBackdrop) drawerBackdrop.classList.toggle("is-open", open);
+        if (drawerFooterEl) drawerFooterEl.classList.toggle("is-open", open);
+        if (drawerBtn) drawerBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        document.body.classList.toggle("drawer-open", open);
+      }
+
+      function resetAllFilters() {
+        activeTab = "all";
+        activeIssuer = "all";
+        activeSource = "all";
+        activeHours = "all";
+        activeSettlement = "all";
+        syncFilterButtonStates();
+        syncUrlState();
+        recompute(true);
+      }
+
+      function syncFilterButtonStates() {
+        for (const b of tabs) {
+          const isAct = b.getAttribute("data-tab") === activeTab;
+          b.classList.toggle("is-active", isAct);
+          b.setAttribute("aria-pressed", isAct ? "true" : "false");
+        }
+        for (const b of sourceBtns) {
+          const isAct = b.getAttribute("data-source") === activeSource;
+          b.classList.toggle("is-active", isAct);
+          b.setAttribute("aria-pressed", isAct ? "true" : "false");
+        }
+        for (const b of hoursBtns) {
+          const isAct = b.getAttribute("data-hours") === activeHours;
+          b.classList.toggle("is-active", isAct);
+          b.setAttribute("aria-pressed", isAct ? "true" : "false");
+        }
+        for (const b of settlementBtns) {
+          const isAct = b.getAttribute("data-settlement") === activeSettlement;
+          b.classList.toggle("is-active", isAct);
+          b.setAttribute("aria-pressed", isAct ? "true" : "false");
+        }
+      }
+
+      function renderSidebarCounts(q) {
+        const tabCounts = new Map();
+        const srcCounts = new Map();
+        for (const t of allTokens) {
+          if (!matchesSearch(t, q)) continue;
+          const okH = matchesHours(t, activeHours);
+          const okSt = matchesSettlement(t, activeSettlement);
+          const okIss = activeIssuer === "all" || t.is === activeIssuer;
+          const okSrc = matchesSource(t, activeSource);
+          if (okH && okSt && okIss && okSrc) {
+            for (const b of tabs) {
+              const id = b.getAttribute("data-tab") || "all";
+              if (matchesTab(t, id)) tabCounts.set(id, (tabCounts.get(id) || 0) + 1);
+            }
+          }
+          if (okH && okSt && okIss && matchesTab(t, activeTab)) {
+            srcCounts.set("all", (srcCounts.get("all") || 0) + 1);
+            if (Array.isArray(t.src)) {
+              for (const s of t.src) srcCounts.set(s, (srcCounts.get(s) || 0) + 1);
+            }
+          }
+        }
+        for (const b of tabs) {
+          const id = b.getAttribute("data-tab") || "all";
+          const cEl = b.querySelector("[data-tab-count]");
+          if (cEl) cEl.textContent = (tabCounts.get(id) || 0).toLocaleString("en-US");
+        }
+        for (const b of sourceBtns) {
+          const id = b.getAttribute("data-source") || "all";
+          const cEl = b.querySelector("[data-source-count]");
+          if (cEl) cEl.textContent = (srcCounts.get(id) || 0).toLocaleString("en-US");
+        }
+      }
+
+      function renderActiveChips(issuerNames) {
+        const chips = [];
+        if (activeTab !== "all") {
+          chips.push({ label: tabLabels.get(activeTab) || activeTab, clear: () => { activeTab = "all"; } });
+        }
+        if (activeHours !== "all") {
+          chips.push({ label: activeHours === "weekdays" ? "Weekdays" : "24/7", clear: () => { activeHours = "all"; } });
+        }
+        if (activeSettlement !== "all") {
+          chips.push({ label: activeSettlement === "mint-redeem" ? "Mint/Redeem" : "AMM", clear: () => { activeSettlement = "all"; } });
+        }
+        if (activeIssuer !== "all") {
+          chips.push({ label: issuerNames.get(activeIssuer) || activeIssuer, clear: () => { activeIssuer = "all"; } });
+        }
+        if (activeSource !== "all") {
+          chips.push({ label: sourceLabels.get(activeSource) || activeSource, clear: () => { activeSource = "all"; } });
+        }
+        if (resetBtn) resetBtn.hidden = chips.length === 0;
+        if (activeBadgeEl) {
+          activeBadgeEl.hidden = chips.length === 0;
+          activeBadgeEl.textContent = String(chips.length);
+        }
+        if (!activeChipsEl) return;
+        if (chips.length === 0) {
+          activeChipsEl.hidden = true;
+          activeChipsEl.replaceChildren();
           return;
         }
+        activeChipsEl.hidden = false;
+        const frag = document.createDocumentFragment();
+        for (const ch of chips) {
+          const btn = el("button", "active-chip");
+          btn.type = "button";
+          btn.appendChild(el("span", "", ch.label));
+          btn.appendChild(el("span", "active-chip-x", "\u00d7"));
+          btn.addEventListener("click", () => {
+            ch.clear();
+            syncFilterButtonStates();
+            syncUrlState();
+            recompute(true);
+          });
+          frag.appendChild(btn);
+        }
+        if (chips.length >= 2) {
+          const clr = el("button", "active-clear-link", "Clear all");
+          clr.type = "button";
+          clr.addEventListener("click", resetAllFilters);
+          frag.appendChild(clr);
+        }
+        activeChipsEl.replaceChildren(frag);
+      }
+
+      function renderIssuerPills(q) {
         const counts = new Map();
         const names = new Map();
+        let poolTotal = 0;
         for (const t of allTokens) {
-          if (activeIssuer === "all" && !matchesTab(t, activeTab)) continue;
-          if (!ISSUER_FILTER_TABS.has(activeTab) && activeIssuer !== "all" && t.is !== activeIssuer) continue;
-          if (ISSUER_FILTER_TABS.has(activeTab) && !matchesTab(t, activeTab)) continue;
-          if (activeSource !== "all" && (!Array.isArray(t.src) || !t.src.includes(activeSource))) continue;
+          if (!matchesSearch(t, q)) continue;
+          if (!matchesTab(t, activeTab)) continue;
+          if (!matchesHours(t, activeHours)) continue;
+          if (!matchesSettlement(t, activeSettlement)) continue;
+          if (!matchesSource(t, activeSource)) continue;
+          poolTotal += 1;
           if (t.is && t.isn) {
             counts.set(t.is, (counts.get(t.is) || 0) + 1);
             if (!names.has(t.is)) names.set(t.is, t.isn);
           }
         }
-        const ranked = Array.from(counts.entries())
-          .sort((a, b) => b[1] - a[1] || String(names.get(a[0])).localeCompare(String(names.get(b[0]))))
-          .slice(0, 12);
-        if (activeIssuer !== "all" && !ranked.some(([id]) => id === activeIssuer)) {
+        if (activeIssuer !== "all" && !names.has(activeIssuer)) {
           const fallbackTok = allTokens.find((t) => t.is === activeIssuer);
-          if (fallbackTok && fallbackTok.isn) {
-            names.set(activeIssuer, fallbackTok.isn);
-            ranked.unshift([activeIssuer, allTokens.filter((t) => t.is === activeIssuer).length]);
-          }
+          if (fallbackTok && fallbackTok.isn) names.set(activeIssuer, fallbackTok.isn);
         }
-        if (ranked.length === 0) {
-          providerRow.hidden = true;
-          issuerPillsEl.replaceChildren();
-          return;
+        if (!issuerPillsEl) return names;
+
+        const allRanked = Array.from(counts.entries()).sort(
+          (a, b) => b[1] - a[1] || String(names.get(a[0])).localeCompare(String(names.get(b[0]))),
+        );
+        const LIMIT = 10;
+        const shown = issuersExpanded ? allRanked : allRanked.slice(0, LIMIT);
+        if (activeIssuer !== "all" && !shown.some(([id]) => id === activeIssuer)) {
+          shown.unshift([activeIssuer, counts.get(activeIssuer) || 0]);
         }
-        providerRow.hidden = false;
+
         const frag = document.createDocumentFragment();
-        const allBtn = el("button", activeIssuer === "all" ? "issuer-pill is-active" : "issuer-pill", "All Issuers");
+        const allBtn = el("button", activeIssuer === "all" ? "side-opt is-active" : "side-opt");
         allBtn.type = "button";
         allBtn.setAttribute("aria-pressed", activeIssuer === "all" ? "true" : "false");
+        allBtn.appendChild(el("span", "side-opt-label", "All Issuers"));
+        allBtn.appendChild(el("span", "side-opt-count tnum", poolTotal.toLocaleString("en-US")));
         allBtn.addEventListener("click", () => {
           activeIssuer = "all";
           syncUrlState();
           recompute(true);
         });
         frag.appendChild(allBtn);
-        for (const [id, count] of ranked) {
+
+        for (const [id, count] of shown) {
           const isAct = activeIssuer === id;
-          const btn = el("button", isAct ? "issuer-pill is-active" : "issuer-pill");
+          const btn = el("button", isAct ? "side-opt is-active" : "side-opt");
           btn.type = "button";
           btn.setAttribute("aria-pressed", isAct ? "true" : "false");
-          btn.appendChild(el("span", "", names.get(id) || id));
-          btn.appendChild(el("span", "issuer-pill-count", String(count)));
+          btn.appendChild(el("span", "side-opt-label", names.get(id) || id));
+          btn.appendChild(el("span", "side-opt-count tnum", count.toLocaleString("en-US")));
           btn.addEventListener("click", () => {
             activeIssuer = activeIssuer === id ? "all" : id;
             syncUrlState();
@@ -2688,27 +3199,39 @@ ${rowsHtml}
           });
           frag.appendChild(btn);
         }
+
+        if (allRanked.length > LIMIT) {
+          const moreBtn = el(
+            "button",
+            "side-more-btn",
+            issuersExpanded ? "Show fewer" : "Show all (" + allRanked.length + ")",
+          );
+          moreBtn.type = "button";
+          moreBtn.addEventListener("click", () => {
+            issuersExpanded = !issuersExpanded;
+            renderIssuerPills(q);
+          });
+          frag.appendChild(moreBtn);
+        }
         issuerPillsEl.replaceChildren(frag);
+        return names;
       }
 
       function recompute(resetPage) {
         if (resetPage) visibleLimit = pageSize;
         const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
 
-        renderIssuerPills();
+        renderSidebarCounts(q);
+        const issuerNames = renderIssuerPills(q);
+        renderActiveChips(issuerNames);
 
         filteredTokens = allTokens.filter((t) => {
           if (!matchesTab(t, activeTab)) return false;
+          if (!matchesHours(t, activeHours)) return false;
+          if (!matchesSettlement(t, activeSettlement)) return false;
           if (activeIssuer !== "all" && t.is !== activeIssuer) return false;
-          if (activeSource !== "all" && (!Array.isArray(t.src) || !t.src.includes(activeSource))) return false;
-          if (q.length > 0) {
-            return (
-              t.s.toLowerCase().includes(q) ||
-              t.n.toLowerCase().includes(q) ||
-              t.m.toLowerCase().includes(q)
-            );
-          }
-          return true;
+          if (!matchesSource(t, activeSource)) return false;
+          return matchesSearch(t, q);
         });
 
         if (sortKey === "rank") {
@@ -2747,6 +3270,11 @@ ${rowsHtml}
           });
         }
 
+        if (drawerApplyBtn) {
+          const total = filteredTokens.length;
+          drawerApplyBtn.textContent =
+            "View " + total.toLocaleString("en-US") + (total === 1 ? " token" : " tokens");
+        }
         syncSortIndicators();
         renderRows();
       }
@@ -2759,6 +3287,10 @@ ${rowsHtml}
           const params = new URLSearchParams(window.location.search);
           if (activeTab !== "all") params.set("tab", activeTab);
           else params.delete("tab");
+          if (activeHours !== "all") params.set("hours", activeHours);
+          else params.delete("hours");
+          if (activeSettlement !== "all") params.set("settlement", activeSettlement);
+          else params.delete("settlement");
           if (activeIssuer !== "all") params.set("issuer", activeIssuer);
           else params.delete("issuer");
           if (activeSource !== "all") params.set("source", activeSource);
@@ -2777,50 +3309,60 @@ ${rowsHtml}
         } catch {}
       }
 
-      const catTabsWrap = document.getElementById("cat-tabs");
-      const catTabPill = document.getElementById("cat-tab-pill");
-      const catPillDyn = document.getElementById("cat-pill-dyn");
-
-      function updateCatPill(activeEl, animate) {
-        if (!catTabsWrap || !catTabPill || !catPillDyn || !activeEl) return;
-        const left = activeEl.offsetLeft;
-        const width = activeEl.offsetWidth;
-        if (width <= 0) return;
-        if (!animate) catTabPill.classList.add("no-anim");
-        catPillDyn.textContent =
-          ".cat-tab-pill { transform: translateX(" + left + "px); width: " + width + "px; opacity: 1; }";
-        catTabsWrap.classList.add("has-pill");
-        if (!animate) {
-          void catTabPill.offsetWidth;
-          catTabPill.classList.remove("no-anim");
-        }
-      }
-
       for (const tab of tabs) {
         tab.addEventListener("click", () => {
           activeTab = tab.getAttribute("data-tab") || "all";
-          activeIssuer = "all";
-          for (const t of tabs) {
-            const isAct = t === tab;
-            t.classList.toggle("is-active", isAct);
-            t.setAttribute("aria-pressed", isAct ? "true" : "false");
-          }
-          updateCatPill(tab, true);
-          if (catTabsWrap) {
-            const targetLeft = tab.offsetLeft - (catTabsWrap.clientWidth - tab.offsetWidth) / 2;
-            catTabsWrap.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
-          }
+          syncFilterButtonStates();
           syncUrlState();
           recompute(true);
         });
       }
 
+      for (const btn of sourceBtns) {
+        btn.addEventListener("click", () => {
+          const val = btn.getAttribute("data-source") || "all";
+          activeSource = VALID_SOURCES.has(val) ? val : "all";
+          syncFilterButtonStates();
+          syncUrlState();
+          recompute(true);
+        });
+      }
+
+      for (const btn of hoursBtns) {
+        btn.addEventListener("click", () => {
+          const val = btn.getAttribute("data-hours") || "all";
+          activeHours = VALID_HOURS.has(val) ? val : "all";
+          syncFilterButtonStates();
+          syncUrlState();
+          recompute(true);
+        });
+      }
+
+      for (const btn of settlementBtns) {
+        btn.addEventListener("click", () => {
+          const val = btn.getAttribute("data-settlement") || "all";
+          activeSettlement = VALID_SETTLEMENTS.has(val) ? val : "all";
+          syncFilterButtonStates();
+          syncUrlState();
+          recompute(true);
+        });
+      }
+
+      if (resetBtn) resetBtn.addEventListener("click", resetAllFilters);
+      if (drawerBtn) drawerBtn.addEventListener("click", () => setDrawerOpen(true));
+      if (drawerCloseBtn) drawerCloseBtn.addEventListener("click", () => setDrawerOpen(false));
+      if (drawerApplyBtn) drawerApplyBtn.addEventListener("click", () => setDrawerOpen(false));
+      if (drawerBackdrop) drawerBackdrop.addEventListener("click", () => setDrawerOpen(false));
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && sidebarEl && sidebarEl.classList.contains("is-open")) {
+          setDrawerOpen(false);
+        }
+      });
+
       for (const btn of sortBtns) {
         btn.addEventListener("click", () => {
           const key = btn.getAttribute("data-sort") || "default";
           if (key === "rank") {
-            // Clicking # from any other sort immediately restores default #1 -> #N order;
-            // clicking # while already on default toggles reversed (#N -> #1) and back to default.
             if (sortKey === "default") {
               sortKey = "rank";
               sortDir = "desc";
@@ -2829,7 +3371,6 @@ ${rowsHtml}
               sortDir = "desc";
             }
           } else if (key === "name") {
-            // Token column cycles: A->Z (asc) -> Z->A (desc) -> original default order
             if (sortKey !== "name") {
               sortKey = "name";
               sortDir = "asc";
@@ -2840,7 +3381,6 @@ ${rowsHtml}
               sortDir = "desc";
             }
           } else {
-            // Metric columns cycle: highest->lowest (desc) -> lowest->highest (asc) -> original default order
             if (sortKey !== key) {
               sortKey = key;
               sortDir = "desc";
@@ -2856,58 +3396,28 @@ ${rowsHtml}
         });
       }
 
-      if (sourceSelect) {
-        sourceSelect.addEventListener("change", () => {
-          const val = sourceSelect.value || "all";
-          activeSource = VALID_SOURCES.has(val) ? val : "all";
-          syncUrlState();
-          recompute(true);
-        });
-      }
-
-      // Hydrate shareable URL filter/sort state (?tab=rwas&issuer=ondo&source=jupiter&sort=vol24h&dir=desc)
+      // Hydrate shareable URL filter/sort state (?tab=rwas&hours=weekdays&settlement=mint-redeem&issuer=ondo&source=jupiter&sort=vol24h&dir=desc)
       try {
         const initParams = new URLSearchParams(window.location.search);
         const initTab = initParams.get("tab");
+        const initHours = initParams.get("hours");
+        const initSettlement = initParams.get("settlement");
         const initIssuer = initParams.get("issuer");
         const initSource = initParams.get("source");
         const initSort = initParams.get("sort");
         const initDir = initParams.get("dir");
-        let needsRecompute = false;
-        if (initTab && VALID_TABS.has(initTab) && initTab !== "all") {
-          activeTab = initTab;
-          for (const t of tabs) {
-            const isAct = t.getAttribute("data-tab") === initTab;
-            t.classList.toggle("is-active", isAct);
-            t.setAttribute("aria-pressed", isAct ? "true" : "false");
-          }
-          needsRecompute = true;
-        }
-        if (initIssuer && /^[a-z0-9-]+$/i.test(initIssuer)) {
-          activeIssuer = initIssuer.toLowerCase();
-          needsRecompute = true;
-        }
-        if (initSource && VALID_SOURCES.has(initSource) && initSource !== "all") {
-          activeSource = initSource;
-          if (sourceSelect) sourceSelect.value = initSource;
-          needsRecompute = true;
-        }
+        if (initTab && VALID_TABS.has(initTab)) activeTab = initTab;
+        if (initHours && VALID_HOURS.has(initHours)) activeHours = initHours;
+        if (initSettlement && VALID_SETTLEMENTS.has(initSettlement)) activeSettlement = initSettlement;
+        if (initIssuer && /^[a-z0-9-]+$/i.test(initIssuer)) activeIssuer = initIssuer.toLowerCase();
+        if (initSource && VALID_SOURCES.has(initSource)) activeSource = initSource;
         if (initSort && VALID_SORTS.has(initSort)) {
           sortKey = initSort;
           sortDir = initDir === "asc" ? "asc" : "desc";
-          needsRecompute = true;
         }
-        if (needsRecompute) recompute(true);
       } catch {}
-
-      const initialActiveTab = tabs.find((t) => t.classList.contains("is-active")) || tabs[0];
-      if (initialActiveTab) {
-        updateCatPill(initialActiveTab, false);
-      }
-      window.addEventListener("resize", () => {
-        const cur = tabs.find((t) => t.classList.contains("is-active"));
-        if (cur) updateCatPill(cur, false);
-      });
+      syncFilterButtonStates();
+      recompute(true);
 
       // --- Interactive Dot-Matrix Chart Scrubbing (Hero Cards + Token List Rows) ---
       const tokenByMint = new Map();
