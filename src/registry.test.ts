@@ -3542,18 +3542,47 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
       ...snap,
       sourcesActive: ["pennysia", "tokens.xyz", "jupiter", "backpack", "sunrise", "coingecko"],
     };
+    const methTokens = [
+      makeTok({
+        mint: USDC_MINT,
+        symbol: "USDC",
+        name: "USD Coin",
+        lists: ["stablecoins"],
+        logoUrl: "https://cdn.example.com/usdc.png",
+        issuer: { id: "circle", name: "Circle", category: "regulated-issuer" },
+      }),
+      makeTok({
+        mint: "11111111111111111111111111111113",
+        symbol: "BUIDL",
+        name: "BlackRock USD",
+        lists: ["rwas"],
+        logoUrl: "https://cdn.example.com/buidl.png",
+        issuer: { id: "blackrock", name: "BlackRock", category: "rwa-issuer" },
+      }),
+    ];
     const methHtml = renderMethodologyHtml({
       snapshot: methSnapshot,
-      publicTokens: methSnapshot.tokens,
+      publicTokens: methTokens as unknown as Parameters<typeof renderMethodologyHtml>[0]["publicTokens"],
       nonce: "meth-nonce-1",
     });
     const methNoScript = methHtml.replace(/<script[\s\S]*?<\/script>/g, "");
     expect(methHtml).toContain("6 Solana Sources");
     expect(methHtml).toContain("3-source price consensus");
     expect(methHtml).toContain("Structured asset issuer vs. data source categorization");
+    expect(methHtml).toContain("left filter sidebar");
     expect(methHtml).toContain("Mint/Redeem");
     expect(methHtml).toContain("Jupiter Datapi (On-Chain Charts)");
     expect(methHtml).toContain("onchain_sparklines");
+    expect(methHtml).toContain("brand-ico-wrap");
+    expect(methHtml).toContain("/favicon.svg");
+    expect(methHtml).toContain("doc-issuer-pill");
+    expect(methHtml).toContain('href="/?source=jupiter"');
+    expect(methHtml).toContain('href="/?issuer=blackrock"');
+    expect(methHtml).toContain('href="/?issuer=circle"');
+    expect(methHtml).toContain("https://cdn.example.com/buidl.png");
+    expect(methHtml).toContain("#059669"); // local RugCheck shield SVG
+    expect(methHtml).toContain("#8DC63F"); // local CoinGecko vector SVG
+    expect(methHtml).toContain("data-filter-avatar");
     expect(methNoScript).not.toMatch(/\sstyle\s*=/i);
     expect(methNoScript).not.toMatch(/\son[a-z]+\s*=/i);
 

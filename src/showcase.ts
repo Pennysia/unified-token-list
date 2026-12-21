@@ -6,6 +6,8 @@ import {
   SOL_NATIVE_MINT,
 } from "./types.js";
 import {
+  BRAND_ICON_SVGS,
+  buildBrandLogoIndex,
   buildStrictCsp,
   COMMAND_PALETTE_CLIENT_JS,
   computeDuplicateSymbolSet,
@@ -16,6 +18,7 @@ import {
   formatPriceUsd,
   formatSourceLabel,
   PENNYSIA_BRAND_HEAD_LINKS,
+  renderBrandLogoHtml,
   renderCommandPaletteHtml,
   renderHtmlTagOpen,
   renderMiniSparklineSvg,
@@ -751,117 +754,8 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     }),
   ].join("\n        ");
 
-  const FILTER_BRAND_SVGS: Record<string, string> = {
-    all: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="3" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/></svg>`,
-    "tokens.xyz": `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M4.2 5.2h8.6l1.3 1.8H5.5L4.2 5.2Z" fill="#9945FF"/><path d="M5.5 8.1h8.6l-1.3 1.8H4.2l1.3-1.8Z" fill="#6366F1"/><path d="M4.2 11h8.6l1.3 1.8H5.5L4.2 11Z" fill="#14F195"/></svg>`,
-    backpack: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
-    sunrise: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="10.2" r="3.6" fill="#F59E0B"/><path d="M2.5 11.8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M9 3.2v1.6M4.8 5.2l1.1 1.1M13.2 5.2l-1.1 1.1" stroke="#F59E0B" stroke-width="1.4" stroke-linecap="round"/></svg>`,
-    "backed-xstocks": `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#18181B"/><path d="M5.6 5.6l6.8 6.8M12.4 5.6l-6.8 6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/></svg>`,
-    prestocks: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#2563EB"/><path d="M6.4 12.8V5.2h3.1a2.3 2.3 0 0 1 0 4.6H6.4" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-    shift: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#0F766E"/><path d="M5.8 11.2 9 7.8l3.2 3.4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-    launchpads: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M9 2.6c2.1 1.6 3.3 4.3 3.3 7.2l-1.9 1.6H7.6L5.7 9.8c0-2.9 1.2-5.6 3.3-7.2Z" stroke="#10B981" stroke-width="1.4" stroke-linejoin="round"/><circle cx="9" cy="7.6" r="1.1" fill="#10B981"/><path d="M7.6 13.1 9 15.2l1.4-2.1" stroke="#10B981" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  };
-  FILTER_BRAND_SVGS["backpack-securities"] = FILTER_BRAND_SVGS.backpack!;
-
-  // Resolve canonical HTTPS token logos strictly in memory from the live registry (zero persistence)
-  const logoByUpperSym = new Map<string, string>();
-  const firstLogoByIssuer = new Map<string, string>();
-  for (const t of tokens) {
-    const safeLg = t.logoUrl && isSafeHttpsUrl(t.logoUrl) ? t.logoUrl : null;
-    if (!safeLg) continue;
-    const symKey = t.symbol.toUpperCase();
-    if (!logoByUpperSym.has(symKey)) {
-      logoByUpperSym.set(symKey, safeLg);
-    }
-    if (t.issuer && !firstLogoByIssuer.has(t.issuer.id)) {
-      firstLogoByIssuer.set(t.issuer.id, safeLg);
-    }
-  }
-  const pickLogoBySymbols = (...syms: string[]): string | null => {
-    for (const s of syms) {
-      const hit = logoByUpperSym.get(s.toUpperCase());
-      if (hit) return hit;
-    }
-    return null;
-  };
-
-  const renderFilterLogoHtml = (
-    id: string,
-    label: string,
-    logoUrl: string | null,
-  ): string => {
-    if (id === "pennysia") {
-      return `<span class="filter-ico-wrap"><img class="filter-logo" src="/favicon.svg" alt="" width="18" height="18" decoding="async" aria-hidden="true" /></span>`;
-    }
-    const brandSvg = FILTER_BRAND_SVGS[id];
-    if (brandSvg) {
-      return `<span class="filter-ico-wrap">${brandSvg}</span>`;
-    }
-    const mono = escapeHtml(label.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "?");
-    if (logoUrl && isSafeHttpsUrl(logoUrl)) {
-      return `<span class="filter-ico-wrap" data-filter-avatar><img class="filter-logo" src="${escapeHtml(logoUrl)}" alt="" width="18" height="18" loading="lazy" decoding="async" referrerpolicy="no-referrer" aria-hidden="true" /><span class="filter-mono" hidden>${mono}</span></span>`;
-    }
-    return `<span class="filter-ico-wrap"><span class="filter-mono">${mono}</span></span>`;
-  };
-
-  const sourceLogoUrls: Record<string, string | null> = {
-    jupiter: pickLogoBySymbols("JUP"),
-    sanctum: pickLogoBySymbols("CLOUD", "INF", "JupSOL"),
-    raydium: pickLogoBySymbols("RAY"),
-    orca: pickLogoBySymbols("ORCA"),
-  };
-
-  const ISSUER_SYMBOL_PREFS: Record<string, string[]> = {
-    "pump-fun": ["PUMP"],
-    ondo: ["USDY", "ONDO"],
-    sanctum: ["CLOUD", "INF", "JupSOL"],
-    "letsbonk-fun": ["BONK"],
-    wormhole: ["W"],
-    metadao: ["META"],
-    "met-dbc": ["MET"],
-    "raydium-launchlab": ["RAY"],
-    raydium: ["RAY"],
-    circle: ["USDC"],
-    tether: ["USDT"],
-    blackrock: ["BUIDL"],
-    paxos: ["USDG", "PYUSD"],
-    superstate: ["USTB"],
-    centrifuge: ["JAAA"],
-    hastra: ["PRIME"],
-    onre: ["ONyc"],
-    "re-protocol": ["reUSD"],
-    "sg-forge": ["EURCV"],
-    agora: ["AUSD"],
-    perena: ["USD*"],
-    sky: ["USDS"],
-    ethena: ["sUSDe", "USDe"],
-    wlfi: ["USD1"],
-    vaneck: ["VBILL"],
-    apollo: ["ACRED"],
-    "first-digital": ["FDUSD"],
-    coinbase: ["cbBTC"],
-    threshold: ["tBTC", "TBTC"],
-    zeus: ["ZEUS"],
-    jito: ["JTO", "JitoSOL"],
-    marinade: ["MNDE", "mSOL"],
-    binance: ["BNSOL"],
-    bybit: ["bbSOL"],
-    drift: ["DRIFT", "dSOL"],
-    solana: ["SOL"],
-    believe: ["BELIEVE"],
-  };
-
-  const issuerLogos: Record<string, string> = {};
-  for (const t of tokens) {
-    const issId = t.issuer?.id;
-    if (!issId || issuerLogos[issId] || FILTER_BRAND_SVGS[issId]) continue;
-    const prefs = ISSUER_SYMBOL_PREFS[issId];
-    const resolved =
-      (prefs ? pickLogoBySymbols(...prefs) : null) ??
-      firstLogoByIssuer.get(issId) ??
-      null;
-    if (resolved) issuerLogos[issId] = resolved;
-  }
+  const brandLogos = buildBrandLogoIndex(tokens);
+  const { sourceLogoUrls, issuerLogos } = brandLogos;
 
   const tabsHtml = DIRECTORY_TABS.map(
     (tab, idx) =>
@@ -873,7 +767,12 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
       opt.id === "all"
         ? tokens.length
         : tokens.filter((t) => t.sources.includes(opt.id)).length;
-    const logoHtml = renderFilterLogoHtml(opt.id, opt.label, sourceLogoUrls[opt.id] ?? null);
+    const logoHtml = renderBrandLogoHtml(
+      opt.id,
+      opt.label,
+      sourceLogoUrls[opt.id] ?? null,
+      18,
+    );
     return `<button type="button" class="${idx === 0 ? "side-opt is-active" : "side-opt"}" data-source="${escapeHtml(opt.id)}" aria-pressed="${idx === 0 ? "true" : "false"}">${logoHtml}<span class="side-opt-label">${escapeHtml(opt.label)}</span><span class="side-opt-count tnum" data-source-count="${escapeHtml(opt.id)}">${escapeHtml(cnt.toLocaleString("en-US"))}</span></button>`;
   }).join("\n            ");
 
@@ -896,6 +795,7 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     featuredMint:
       tokens[0]?.mint === SOL_NATIVE_MINT ? SOL_NATIVE_MINT : null,
     issuerLogos,
+    brandSvgs: BRAND_ICON_SVGS,
     tokens: tokens.map((t) => toCompactClientToken(t, dupSymbols)),
   });
 
@@ -1645,46 +1545,7 @@ ${SHARED_THEME_CSS}
       white-space: nowrap;
     }
 
-    .filter-ico-wrap {
-      flex: 0 0 18px;
-      width: 18px;
-      height: 18px;
-      border-radius: 9999px;
-      overflow: hidden;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .filter-logo,
-    .filter-ico {
-      width: 18px;
-      height: 18px;
-      display: block;
-      object-fit: cover;
-      border-radius: 9999px;
-    }
-
-    .filter-logo[hidden],
-    .filter-mono[hidden] {
-      display: none;
-    }
-
-    .filter-mono {
-      width: 18px;
-      height: 18px;
-      border-radius: 9999px;
-      background: var(--surface);
-      border: 1px solid var(--border-light);
-      color: var(--text-medium);
-      font-size: 8.5px;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      line-height: 1;
-    }
-
+    .side-opt.is-active .brand-mono,
     .side-opt.is-active .filter-mono {
       background: rgba(255, 255, 255, 0.16);
       border-color: transparent;
@@ -2905,21 +2766,13 @@ ${rowsHtml}
       const SVG_NS = "http://www.w3.org/2000/svg";
 
       const issuerLogos = (payload && payload.issuerLogos) || {};
+      const ISSUER_BRAND_SVGS = (payload && payload.brandSvgs) || {};
       const catTabsWrap = document.getElementById("cat-tabs");
       const catTabPill = document.getElementById("cat-tab-pill");
       const catPillDyn = document.getElementById("cat-pill-dyn");
 
-      const ISSUER_BRAND_SVGS = {
-        all: '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="3" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/></svg>',
-        "backpack-securities": '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>',
-        sunrise: '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="10.2" r="3.6" fill="#F59E0B"/><path d="M2.5 11.8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M9 3.2v1.6M4.8 5.2l1.1 1.1M13.2 5.2l-1.1 1.1" stroke="#F59E0B" stroke-width="1.4" stroke-linecap="round"/></svg>',
-        "backed-xstocks": '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#18181B"/><path d="M5.6 5.6l6.8 6.8M12.4 5.6l-6.8 6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/></svg>',
-        prestocks: '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#2563EB"/><path d="M6.4 12.8V5.2h3.1a2.3 2.3 0 0 1 0 4.6H6.4" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-        shift: '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#0F766E"/><path d="M5.8 11.2 9 7.8l3.2 3.4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-      };
-
       function createFilterLogoNode(id, label) {
-        const wrap = el("span", "filter-ico-wrap");
+        const wrap = el("span", "brand-ico-wrap filter-ico-wrap");
         const svgMarkup = ISSUER_BRAND_SVGS[id];
         if (svgMarkup) {
           wrap.innerHTML = svgMarkup;

@@ -10,11 +10,13 @@ import {
   type RegistryToken,
 } from "./types.js";
 import {
+  buildBrandLogoIndex,
   COMMAND_PALETTE_CLIENT_JS,
   computeDuplicateSymbolSet,
   escapeHtml,
   formatInteger,
   PENNYSIA_BRAND_HEAD_LINKS,
+  renderBrandLogoHtml,
   renderCommandPaletteHtml,
   renderHtmlTagOpen,
   renderSiteFooterHtml,
@@ -125,8 +127,20 @@ export function renderMethodologyHtml(
       ? `${new Date(snapshot.updatedAt).toISOString().replace("T", " ").slice(0, 16)} UTC`
       : "Live";
 
-  const sourceRows = [
+  const brandLogos = buildBrandLogoIndex(publicTokens);
+
+  const sourceRows: Array<{
+    id: string;
+    filterSourceId?: string;
+    name: string;
+    role: string;
+    trust: string;
+    count: number;
+    live: boolean;
+  }> = [
     {
+      id: "pennysia",
+      filterSourceId: "pennysia",
       name: "Pennysia Curated Seed",
       role: "Governance",
       trust: "Core institutional and canonical Solana mints pinned in git and audited daily on Mainnet RPC.",
@@ -134,6 +148,8 @@ export function renderMethodologyHtml(
       live: true,
     },
     {
+      id: "tokens.xyz",
+      filterSourceId: "tokens.xyz",
       name: "Solana Foundation (tokens.xyz)",
       role: "Admission",
       trust: "Official Solana curated lists, tokenized equities, and operator safety advisories.",
@@ -141,6 +157,8 @@ export function renderMethodologyHtml(
       live: activeSet.has("tokens.xyz"),
     },
     {
+      id: "jupiter",
+      filterSourceId: "jupiter",
       name: "Jupiter Verified v2",
       role: "Admission",
       trust: "Verified mints, on-chain liquidity, holder counts, authority flags, and organic score telemetry.",
@@ -148,6 +166,8 @@ export function renderMethodologyHtml(
       live: activeSet.has("jupiter"),
     },
     {
+      id: "sanctum",
+      filterSourceId: "sanctum",
       name: "Sanctum Verified LSTs",
       role: "Admission",
       trust: "Canonical Solana liquid staking token registry with stake pool metadata.",
@@ -155,6 +175,8 @@ export function renderMethodologyHtml(
       live: activeSet.has("sanctum"),
     },
     {
+      id: "raydium",
+      filterSourceId: "raydium",
       name: "Raydium Official List & Pools",
       role: "Admission & Blocklist",
       trust: "Raydium curated Solana mint list, live top-volume pools, and official scam blacklist.",
@@ -162,6 +184,8 @@ export function renderMethodologyHtml(
       live: activeSet.has("raydium"),
     },
     {
+      id: "orca",
+      filterSourceId: "orca",
       name: "Orca Whitelisted Registry",
       role: "Corroboration",
       trust: "Independent Orca Whirlpool whitelist corroboration (excludes LP receipt tokens).",
@@ -169,6 +193,8 @@ export function renderMethodologyHtml(
       live: activeSet.has("orca"),
     },
     {
+      id: "backpack",
+      filterSourceId: "backpack",
       name: "Backpack Exchange",
       role: "Admission",
       trust: "Public Solana spot crypto assets and Backpack Securities tokenized US equities (.US), gated on live liquidity and pricing.",
@@ -176,6 +202,8 @@ export function renderMethodologyHtml(
       live: activeSet.has("backpack"),
     },
     {
+      id: "sunrise",
+      filterSourceId: "sunrise",
       name: "Sunrise (Wormhole Labs)",
       role: "Admission",
       trust: "Canonical day-one Solana gateway assets bridged via Wormhole NTT, LayerZero, and Hyperlane with exact origin provenance.",
@@ -183,6 +211,8 @@ export function renderMethodologyHtml(
       live: activeSet.has("sunrise"),
     },
     {
+      id: "launchpads",
+      filterSourceId: "launchpads",
       name: "Direct Launchpad & DEX Venues",
       role: "Discovery",
       trust: "Paginated pools across PumpSwap, Pump.fun live graduates, Raydium LaunchLab, Meteora DLMM & DAMM v2, Orca v2, DexScreener, and 40-DEX GeckoTerminal feeds.",
@@ -196,6 +226,7 @@ export function renderMethodologyHtml(
         pipe.launchpadEvaluated > 0,
     },
     {
+      id: "rugcheck",
       name: "RugCheck On-Chain Safety Engine",
       role: "Independent Audit",
       trust: `Cross-checks normalized risk score (<= ${RUGCHECK_MAX_SAFE_RISK_SCORE}/100), LP lock/burn %, sniper holder correlation, and danger flags.`,
@@ -203,6 +234,7 @@ export function renderMethodologyHtml(
       live: (pipe.rugcheckEvaluated ?? 0) > 0 || activeSet.has("dexscreener"),
     },
     {
+      id: "coingecko",
       name: "CoinGecko",
       role: "Enrichment Only",
       trust: "Market caps, circulating supply, and spot price/sparkline feeds in memory only. Never auto-lists tokens and strictly never persisted to disk, KV, or D1. Cron scans Solana reference mint addresses in memory only.",
@@ -210,6 +242,8 @@ export function renderMethodologyHtml(
       live: activeSet.has("coingecko"),
     },
     {
+      id: "jupiter",
+      filterSourceId: "jupiter",
       name: "Jupiter Datapi (On-Chain Charts)",
       role: "On-Chain Charts",
       trust: "Real 7-day hourly DEX price candles cached in D1 (onchain_sparklines, 24h TTL) to eliminate missing charts with zero CoinGecko persistence.",
@@ -219,25 +253,86 @@ export function renderMethodologyHtml(
   ];
 
   const sourceRowsHtml = sourceRows
-    .map(
-      (s) => `<tr>
+    .map((s) => {
+      const logoHtml = renderBrandLogoHtml(
+        s.id,
+        s.name,
+        brandLogos.resolveLogo(s.id),
+        20,
+      );
+      const titleHtml = s.filterSourceId
+        ? `<a class="doc-source-link" href="/?source=${encodeURIComponent(s.filterSourceId)}">${escapeHtml(s.name)}</a>`
+        : escapeHtml(s.name);
+      return `<tr>
         <td>
-          <div class="doc-cell-title">${escapeHtml(s.name)}</div>
-          <div class="doc-cell-sub">${escapeHtml(s.trust)}</div>
+          <div class="doc-source-head">
+            ${logoHtml}
+            <div class="doc-source-body">
+              <div class="doc-cell-title">${titleHtml}</div>
+              <div class="doc-cell-sub">${escapeHtml(s.trust)}</div>
+            </div>
+          </div>
         </td>
         <td><span class="doc-tag">${escapeHtml(s.role)}</span></td>
         <td class="col-num tnum">${s.count > 0 ? escapeHtml(formatInteger(s.count)) : "-"}</td>
         <td class="col-num"><span class="doc-status ${s.live ? "is-live" : "is-idle"}"><span class="doc-status-dot" aria-hidden="true"></span>${s.live ? "Active" : "Standby"}</span></td>
-      </tr>`,
-    )
+      </tr>`;
+    })
     .join("\n");
 
-  const launchpadRowsHtml = TRUSTED_SOLANA_LAUNCHPADS.map(
-    (lp) => `<div class="doc-lp-item">
-      <span class="doc-lp-name">${escapeHtml(lp.label)}</span>
-      <span class="doc-lp-dex">${escapeHtml(lp.migrationDex)}</span>
-    </div>`,
-  ).join("\n");
+  const issuerCountMap = new Map<string, { id: string; name: string; count: number }>();
+  for (const t of publicTokens) {
+    if (!t.issuer) continue;
+    const prev = issuerCountMap.get(t.issuer.id);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      issuerCountMap.set(t.issuer.id, {
+        id: t.issuer.id,
+        name: t.issuer.name,
+        count: 1,
+      });
+    }
+  }
+  const topIssuers = [...issuerCountMap.values()]
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, 16);
+
+  const issuerGridHtml =
+    topIssuers.length > 0
+      ? `<div class="doc-issuer-section">
+          <div class="doc-issuer-kicker">Tracked Asset Issuers &amp; Providers</div>
+          <div class="doc-issuer-grid" aria-label="Tracked asset issuers and providers">
+            ${topIssuers
+              .map((iss) => {
+                const logoHtml = renderBrandLogoHtml(
+                  iss.id,
+                  iss.name,
+                  brandLogos.resolveLogo(iss.id),
+                  18,
+                );
+                return `<a class="doc-issuer-pill" href="/?issuer=${encodeURIComponent(iss.id)}">${logoHtml}<span class="doc-issuer-name">${escapeHtml(iss.name)}</span><span class="doc-issuer-count tnum">${escapeHtml(formatInteger(iss.count))}</span></a>`;
+              })
+              .join("\n            ")}
+          </div>
+        </div>`
+      : "";
+
+  const launchpadRowsHtml = TRUSTED_SOLANA_LAUNCHPADS.map((lp) => {
+    const logoHtml = renderBrandLogoHtml(
+      lp.id,
+      lp.label,
+      brandLogos.resolveLogo(lp.id),
+      20,
+    );
+    return `<div class="doc-lp-item">
+      ${logoHtml}
+      <div class="doc-lp-meta">
+        <span class="doc-lp-name">${escapeHtml(lp.label)}</span>
+        <span class="doc-lp-dex">${escapeHtml(lp.migrationDex)}</span>
+      </div>
+    </div>`;
+  }).join("\n");
 
   const totalPruned =
     pipe.blocked +
@@ -813,6 +908,83 @@ ${renderHtmlTagOpen(options.initialTheme)}
       background: currentColor;
     }
 
+    .doc-source-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .doc-source-head .brand-ico-wrap {
+      margin-top: 1px;
+    }
+
+    .doc-source-body {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .doc-source-link {
+      color: inherit;
+      text-decoration: none;
+      transition: color 120ms ease;
+    }
+
+    .doc-source-link:hover {
+      color: var(--pos);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    /* Tracked Issuers Pill Grid */
+    .doc-issuer-section {
+      margin-top: 16px;
+    }
+
+    .doc-issuer-kicker {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-extra-low);
+      margin-bottom: 10px;
+    }
+
+    .doc-issuer-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .doc-issuer-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 10px 6px 7px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-light);
+      background: var(--card);
+      color: var(--text-high);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+      transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+    }
+
+    .doc-issuer-pill:hover {
+      border-color: var(--border-medium);
+      background: var(--surface);
+      color: var(--text-extra-high);
+    }
+
+    .doc-issuer-name {
+      white-space: nowrap;
+    }
+
+    .doc-issuer-count {
+      font-size: 11.5px;
+      color: var(--text-low);
+    }
+
     /* Launchpad Allowlist Grid */
     .doc-lp-grid {
       display: grid;
@@ -823,23 +995,37 @@ ${renderHtmlTagOpen(options.initialTheme)}
 
     .doc-lp-item {
       display: flex;
-      flex-direction: column;
-      gap: 2px;
+      align-items: center;
+      gap: 10px;
       padding: 10px 12px;
       border-radius: 10px;
       border: 1px solid var(--border-light);
       background: var(--card);
+      min-width: 0;
+    }
+
+    .doc-lp-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
     }
 
     .doc-lp-name {
       font-size: 13px;
       font-weight: 600;
       color: var(--text-extra-high);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .doc-lp-dex {
       font-size: 11.5px;
       color: var(--text-low);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     /* Callout Note */
@@ -1394,11 +1580,12 @@ ${renderHtmlTagOpen(options.initialTheme)}
           separates <em>who issued the asset</em> (such as BlackRock, Circle, Ondo, Backed /
           xStocks, Backpack Securities, Superstate, Centrifuge, Hastra, Sunrise, Jito, or Pump.fun)
           from <em>which data source observed it</em> (such as <code>tokens.xyz</code>, Jupiter,
-          Backpack, Sunrise, Sanctum, Raydium, Orca, or Launchpads). Users can filter by Issuer
-          sub-pills on RWAs, ETFs &amp; Stocks, Currencies, LSTs, and Launchpads, filter by Data
-          Source across the full directory, and click any issuer or venue pill on a token detail
-          page to jump straight to that filtered view.
+          Backpack, Sunrise, Sanctum, Raydium, Orca, or Launchpads). Users can narrow the full
+          directory from the left filter sidebar by Asset Issuer, Data Source, Trading Hours, and
+          Settlement, and click any issuer or venue pill on a token detail page or below to jump
+          straight to that filtered view.
         </div>
+        ${issuerGridHtml}
       </section>
 
       <section class="doc-section" id="sources">
@@ -1607,6 +1794,22 @@ ${renderHtmlTagOpen(options.initialTheme)}
       const paletteTokens = rawPalette ? JSON.parse(rawPalette.textContent || "[]") : [];
       ${COMMAND_PALETTE_CLIENT_JS}
       initCommandPalette(paletteTokens);
+
+      // Bind monogram fallback handlers for SSR brand / issuer / source logos
+      for (const box of document.querySelectorAll("[data-filter-avatar]")) {
+        const img = box.querySelector(".brand-ico-img, .filter-logo");
+        const mono = box.querySelector(".brand-mono, .filter-mono");
+        if (img && mono) {
+          img.addEventListener("error", () => {
+            img.hidden = true;
+            mono.hidden = false;
+          });
+          if (img.complete && img.naturalWidth === 0) {
+            img.hidden = true;
+            mono.hidden = false;
+          }
+        }
+      }
 
       // Mobile "On this page" sticky drawer toggle + active section scroll-spy
       const mobileBar = document.getElementById("doc-mobile-bar");

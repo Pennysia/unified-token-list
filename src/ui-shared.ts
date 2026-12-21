@@ -353,6 +353,170 @@ export function renderStickyHeaderHtml(
   </header>`;
 }
 
+export const BRAND_ICON_SVGS: Record<string, string> = {
+  all: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="3" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/></svg>`,
+  "tokens.xyz": `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M4.2 5.2h8.6l1.3 1.8H5.5L4.2 5.2Z" fill="#9945FF"/><path d="M5.5 8.1h8.6l-1.3 1.8H4.2l1.3-1.8Z" fill="#6366F1"/><path d="M4.2 11h8.6l1.3 1.8H5.5L4.2 11Z" fill="#14F195"/></svg>`,
+  backpack: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
+  "backpack-securities": `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
+  sunrise: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="10.2" r="3.6" fill="#F59E0B"/><path d="M2.5 11.8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M9 3.2v1.6M4.8 5.2l1.1 1.1M13.2 5.2l-1.1 1.1" stroke="#F59E0B" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+  "backed-xstocks": `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#18181B"/><path d="M5.6 5.6l6.8 6.8M12.4 5.6l-6.8 6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+  prestocks: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#2563EB"/><path d="M6.4 12.8V5.2h3.1a2.3 2.3 0 0 1 0 4.6H6.4" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  shift: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#0F766E"/><path d="M5.8 11.2 9 7.8l3.2 3.4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  launchpads: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M9 2.6c2.1 1.6 3.3 4.3 3.3 7.2l-1.9 1.6H7.6L5.7 9.8c0-2.9 1.2-5.6 3.3-7.2Z" stroke="#10B981" stroke-width="1.4" stroke-linejoin="round"/><circle cx="9" cy="7.6" r="1.1" fill="#10B981"/><path d="M7.6 13.1 9 15.2l1.4-2.1" stroke="#10B981" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  rugcheck: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M9 1.8 3.2 4.2v4.3c0 3.7 2.5 6.8 5.8 7.8 3.3-1 5.8-4.1 5.8-7.8V4.2L9 1.8Z" fill="#059669"/><path d="M6.4 9.1 8.1 10.8 11.8 7.1" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  coingecko: `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="7.5" fill="#8DC63F"/><path d="M5.4 10.8c0-2.6 1.8-4.8 4.4-4.8 1.5 0 2.8.8 2.8 2.2 0 1.3-.9 2.1-2.2 2.2-.8.1-1.3.5-1.5 1.1" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/><circle cx="10.4" cy="7.9" r="0.9" fill="#1F2937"/><path d="M5.6 12.2c1.4.8 3.2.9 4.9.2" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round"/></svg>`,
+  "dex-native": `<svg class="brand-ico filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#334155"/><path d="M5.2 7.2h7.6L10.9 5.3M12.8 10.8H5.2l1.9 1.9" stroke="#38BDF8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+};
+
+const BRAND_ISSUER_SYMBOL_PREFS: Record<string, string[]> = {
+  "pump-fun": ["PUMP"],
+  "pump.fun": ["PUMP"],
+  ondo: ["USDY", "ONDO"],
+  sanctum: ["CLOUD", "INF", "JupSOL"],
+  "letsbonk-fun": ["BONK"],
+  "letsbonk.fun": ["BONK"],
+  wormhole: ["W"],
+  metadao: ["META"],
+  "met-dbc": ["MET"],
+  "raydium-launchlab": ["RAY"],
+  raydium: ["RAY"],
+  jupiter: ["JUP"],
+  "jup-studio": ["JUP"],
+  orca: ["ORCA"],
+  circle: ["USDC"],
+  tether: ["USDT"],
+  blackrock: ["BUIDL"],
+  paxos: ["USDG", "PYUSD"],
+  superstate: ["USTB"],
+  centrifuge: ["JAAA"],
+  hastra: ["PRIME"],
+  onre: ["ONyc"],
+  "re-protocol": ["reUSD"],
+  "sg-forge": ["EURCV"],
+  agora: ["AUSD"],
+  perena: ["USD*"],
+  sky: ["USDS"],
+  ethena: ["sUSDe", "USDe"],
+  wlfi: ["USD1"],
+  vaneck: ["VBILL"],
+  apollo: ["ACRED"],
+  "first-digital": ["FDUSD"],
+  coinbase: ["cbBTC"],
+  threshold: ["tBTC", "TBTC"],
+  zeus: ["ZEUS"],
+  jito: ["JTO", "JitoSOL"],
+  marinade: ["MNDE", "mSOL"],
+  binance: ["BNSOL"],
+  bybit: ["bbSOL"],
+  drift: ["DRIFT", "dSOL"],
+  solana: ["SOL"],
+  believe: ["BELIEVE"],
+};
+
+const BRAND_ID_ALIASES: Record<string, string> = {
+  "pump.fun": "pump-fun",
+  "letsbonk.fun": "letsbonk-fun",
+  "bags.fun": "bags-fun",
+  bags: "bags-fun",
+};
+
+export interface BrandLogoIndex {
+  sourceLogoUrls: Record<string, string | null>;
+  issuerLogos: Record<string, string>;
+  resolveLogo(id: string): string | null;
+}
+
+/**
+ * Resolves canonical HTTPS token logos strictly in memory from the live registry
+ * (zero persistence; CoinGecko URLs are never cached or written to storage).
+ */
+export function buildBrandLogoIndex(
+  tokens: readonly RegistryToken[],
+): BrandLogoIndex {
+  const logoByUpperSym = new Map<string, string>();
+  const firstLogoByIssuer = new Map<string, string>();
+  for (const t of tokens) {
+    const safeLg = t.logoUrl && isSafeHttpsUrl(t.logoUrl) ? t.logoUrl : null;
+    if (!safeLg) continue;
+    const symKey = t.symbol.toUpperCase();
+    if (!logoByUpperSym.has(symKey)) {
+      logoByUpperSym.set(symKey, safeLg);
+    }
+    if (t.issuer && !firstLogoByIssuer.has(t.issuer.id)) {
+      firstLogoByIssuer.set(t.issuer.id, safeLg);
+    }
+  }
+  const pickLogoBySymbols = (...syms: string[]): string | null => {
+    for (const s of syms) {
+      const hit = logoByUpperSym.get(s.toUpperCase());
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  const sourceLogoUrls: Record<string, string | null> = {
+    jupiter: pickLogoBySymbols("JUP"),
+    sanctum: pickLogoBySymbols("CLOUD", "INF", "JupSOL"),
+    raydium: pickLogoBySymbols("RAY"),
+    orca: pickLogoBySymbols("ORCA"),
+  };
+
+  const issuerLogos: Record<string, string> = {};
+  for (const t of tokens) {
+    const issId = t.issuer?.id;
+    if (!issId || issuerLogos[issId] || BRAND_ICON_SVGS[issId]) continue;
+    const prefs = BRAND_ISSUER_SYMBOL_PREFS[issId];
+    const resolved =
+      (prefs ? pickLogoBySymbols(...prefs) : null) ??
+      firstLogoByIssuer.get(issId) ??
+      null;
+    if (resolved) issuerLogos[issId] = resolved;
+  }
+
+  const resolveLogo = (id: string): string | null => {
+    if (!id) return null;
+    if (sourceLogoUrls[id]) return sourceLogoUrls[id] ?? null;
+    if (issuerLogos[id]) return issuerLogos[id] ?? null;
+    const aliased = BRAND_ID_ALIASES[id];
+    if (aliased && issuerLogos[aliased]) return issuerLogos[aliased] ?? null;
+    const prefs = BRAND_ISSUER_SYMBOL_PREFS[id];
+    if (prefs) {
+      const byPref = pickLogoBySymbols(...prefs);
+      if (byPref) return byPref;
+    }
+    if (aliased) {
+      const aliasedFirst = firstLogoByIssuer.get(aliased);
+      if (aliasedFirst) return aliasedFirst;
+    }
+    return firstLogoByIssuer.get(id) ?? null;
+  };
+
+  return { sourceLogoUrls, issuerLogos, resolveLogo };
+}
+
+export function renderBrandLogoHtml(
+  id: string,
+  label: string,
+  logoUrl: string | null,
+  size: 18 | 20 = 18,
+): string {
+  const sizeCls = size === 20 ? " is-20" : "";
+  if (id === "pennysia") {
+    return `<span class="brand-ico-wrap filter-ico-wrap${sizeCls}"><img class="brand-ico-img filter-logo" src="/favicon.svg" alt="" width="${size}" height="${size}" decoding="async" aria-hidden="true" /></span>`;
+  }
+  const brandSvg = BRAND_ICON_SVGS[id];
+  if (brandSvg) {
+    return `<span class="brand-ico-wrap filter-ico-wrap${sizeCls}">${brandSvg}</span>`;
+  }
+  const mono = escapeHtml(
+    label.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "?",
+  );
+  if (logoUrl && isSafeHttpsUrl(logoUrl)) {
+    return `<span class="brand-ico-wrap filter-ico-wrap${sizeCls}" data-filter-avatar><img class="brand-ico-img filter-logo" src="${escapeHtml(logoUrl)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" referrerpolicy="no-referrer" aria-hidden="true" /><span class="brand-mono filter-mono" hidden>${mono}</span></span>`;
+  }
+  return `<span class="brand-ico-wrap filter-ico-wrap${sizeCls}"><span class="brand-mono filter-mono">${mono}</span></span>`;
+}
+
 export function renderCommandPaletteHtml(): string {
   return `<div class="palette-backdrop" id="cmd-palette" hidden role="dialog" aria-modal="true" aria-label="Search Solana tokens">
     <div class="palette-dialog">
@@ -1528,6 +1692,74 @@ export const SHARED_THEME_CSS = `
       display: inline-flex;
       align-items: center;
       gap: 4px;
+    }
+
+    /* Shared local brand / issuer / source icons */
+    .brand-ico-wrap,
+    .filter-ico-wrap {
+      flex: 0 0 18px;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .brand-ico-wrap.is-20 {
+      flex: 0 0 20px;
+      width: 20px;
+      height: 20px;
+    }
+
+    .brand-ico-img,
+    .brand-ico,
+    .filter-logo,
+    .filter-ico {
+      width: 18px;
+      height: 18px;
+      display: block;
+      object-fit: cover;
+      border-radius: 9999px;
+    }
+
+    .brand-ico-wrap.is-20 .brand-ico-img,
+    .brand-ico-wrap.is-20 .brand-ico,
+    .brand-ico-wrap.is-20 .filter-logo,
+    .brand-ico-wrap.is-20 .filter-ico {
+      width: 20px;
+      height: 20px;
+    }
+
+    .brand-ico-img[hidden],
+    .brand-mono[hidden],
+    .filter-logo[hidden],
+    .filter-mono[hidden] {
+      display: none;
+    }
+
+    .brand-mono,
+    .filter-mono {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      color: var(--text-medium);
+      font-size: 8.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+
+    .brand-ico-wrap.is-20 .brand-mono,
+    .brand-ico-wrap.is-20 .filter-mono {
+      width: 20px;
+      height: 20px;
+      font-size: 9px;
     }
 
     /* Footer */
