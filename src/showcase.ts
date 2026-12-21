@@ -124,7 +124,8 @@ function buildLogoMarkup(
   if (token.logoUrl && isSafeHttpsUrl(token.logoUrl)) {
     const safeSrc = escapeHtml(token.logoUrl);
     const safeAlt = escapeHtml(`${token.symbol} icon`);
-    return `<span class="${cls}" data-avatar><img class="tok-img" src="${safeSrc}" alt="${safeAlt}" width="${px}" height="${px}" loading="lazy" decoding="async" referrerpolicy="no-referrer" /><span class="tok-mono" hidden>${monogram}</span></span>`;
+    const loadMode = size === "md" ? "eager" : "lazy";
+    return `<span class="${cls}" data-avatar><img class="tok-img" src="${safeSrc}" alt="${safeAlt}" width="${px}" height="${px}" loading="${loadMode}" decoding="async" referrerpolicy="no-referrer" /><span class="tok-mono" hidden>${monogram}</span></span>`;
   }
   return `<span class="${cls}"><span class="tok-mono">${monogram}</span></span>`;
 }
@@ -1001,6 +1002,11 @@ ${SHARED_THEME_CSS}
     @keyframes globeLedTwinkle {
       0%, 100% { opacity: 0.25; }
       50% { opacity: 0.92; }
+    }
+
+    @keyframes globeMobileBreathe {
+      0% { opacity: 0.88; }
+      100% { opacity: 1; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -1883,20 +1889,32 @@ ${SHARED_THEME_CSS}
         scroll-snap-type: x mandatory;
         scroll-padding-left: 16px;
         -webkit-overflow-scrolling: touch;
+        will-change: scroll-position;
         margin: 0 -16px;
         padding: 0 16px 4px;
       }
       .hl-shell {
         flex: 0 0 min(82vw, 310px);
         scroll-snap-align: start;
-        transform: translateZ(0);
-        backface-visibility: hidden;
       }
       .hero-globe-wrap { inset: 0 -16px -16px; }
       .hero-globe-svg {
         width: 640px;
         height: 188px;
         margin-top: 0;
+        animation: globeMobileBreathe 6s ease-in-out infinite alternate;
+      }
+      /* Prevent mobile GPU raster starvation from 8 concurrent SVG <mask>/<filter> animations
+         so horizontal hero carousel cards paint instantaneously with zero 2-3s blank tiles. */
+      .globe-aurora-group,
+      .globe-aura-core,
+      .globe-rim-halo,
+      .globe-rim-sweep,
+      .globe-rim-sweep-2,
+      .globe-dots-layer-a,
+      .globe-dots-layer-b,
+      .globe-led-dots {
+        animation: none;
       }
       .hero-stats {
         width: 100%;
@@ -2789,6 +2807,7 @@ ${rowsHtml}
         }
 
         slot.addEventListener("pointermove", (event) => {
+          if (event.pointerType === "touch") return;
           const rect = svg.getBoundingClientRect();
           if (rect.width <= 0) return;
           const frac = (event.clientX - rect.left) / rect.width;
@@ -2841,6 +2860,7 @@ ${rowsHtml}
 
       if (tbody) {
         tbody.addEventListener("pointermove", (event) => {
+          if (event.pointerType === "touch") return;
           const target = event.target instanceof Element ? event.target : null;
           const row = target ? target.closest("tr.dir-row[data-mint]") : null;
           if (!row) {
