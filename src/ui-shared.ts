@@ -326,7 +326,7 @@ export function renderSeoHeadMeta(opts: SeoHeadMetaOptions): string {
     ? opts.canonicalPath
     : `/${opts.canonicalPath}`;
   const canonicalUrl = `${origin}${path}`;
-  const imageUrl = opts.imageUrl ?? `${origin}/social-banner.jpg`;
+  const imageUrl = opts.imageUrl ?? `${origin}/social-banner.jpg?v=2`;
   const imageAlt = opts.imageAlt ?? opts.title;
   const imageWidth = opts.imageWidth ?? 1200;
   const imageHeight = opts.imageHeight ?? 630;

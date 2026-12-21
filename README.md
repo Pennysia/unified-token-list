@@ -1,5 +1,11 @@
 # Pennysia Unified Token List (`tokens.pennysia.com`)
 
+[![CI](https://github.com/Pennysia/unified-token-list/actions/workflows/ci.yml/badge.svg)](https://github.com/Pennysia/unified-token-list/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0f0f0f.svg)](LICENSE)
+[![Live Directory](https://img.shields.io/badge/Live-tokens.pennysia.com-019e64.svg)](https://tokens.pennysia.com)
+
+![Pennysia Unified Token List](public/social-banner.jpg)
+
 Open-source Cloudflare Worker and multi-source Solana token verification engine powering [tokens.pennysia.com](https://tokens.pennysia.com) and Pennysia's web application, shared with the Solana community under the MIT License.
 
 - **Live directory:** [tokens.pennysia.com](https://tokens.pennysia.com)
@@ -31,6 +37,18 @@ Pennysia Unified Token List aggregates established registries and live Solana DE
   - Zero CoinGecko data persisted to D1, KV, or disk (in-memory cache only).
   - Fail-closed `null` for any missing or unobserved metric (never synthesized `0`).
   - Strict rotating-nonce CSP (`script-src 'nonce-...'`, `style-src 'nonce-...'`; `connect-src 'self'` on `/` and `/token/:mint` strictly for same-origin HMAC-gated `/_live/ticks`, `connect-src 'none'` on `/methodology` and `404`), zero inline `style=""` or `on*=` attributes.
+
+## How It Compares
+
+| Capability | `solana-labs/token-list` (archived) | Closed hosted registries (e.g. `tokens.xyz`) | **Pennysia Unified Token List** |
+|---|---|---|---|
+| License & self-hosting | MIT (static JSON, archived) | Closed backend / API-key gated | **MIT, self-hostable Cloudflare Worker + D1** |
+| Multi-venue discovery | Manual PRs only | Curated registry | **14+ registries, RWAs, stocks, LSTs & launchpads** |
+| Token-2022 RPC extension audits | None | Opaque server-side | **Automated on-chain RPC + CI audits** |
+| RugCheck & sellability probes | None | Varies | **Live RugCheck + two-sided sellability checks** |
+| Official-only social links | Unvalidated | Varies | **Strictly curated + live CoinGecko profiles** |
+| Volume & real-time chart sync | Static list only | Hosted UI | **24H/1W/1M/1Y dot charts + volume bars + 15s ticks** |
+| CoinGecko data compliance | N/A | N/A | **In-memory only (zero D1/KV/disk persistence)** |
 
 ## Access Model & Hosted Resources
 

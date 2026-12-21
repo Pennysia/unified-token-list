@@ -61,6 +61,8 @@ function jsonResponse(
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "private, no-store",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "referrer-policy": "strict-origin-when-cross-origin",
       "x-content-type-options": "nosniff",
       "x-robots-tag": "noindex, nofollow",
       ...extraHeaders,
@@ -219,6 +221,8 @@ export async function handleRequest(
       headers: {
         "content-type": "image/svg+xml; charset=utf-8",
         "cache-control": "public, max-age=86400",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "referrer-policy": "strict-origin-when-cross-origin",
         "x-content-type-options": "nosniff",
       },
     });
@@ -233,6 +237,8 @@ export async function handleRequest(
       headers: {
         "content-type": "image/svg+xml; charset=utf-8",
         "cache-control": "public, max-age=86400",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "referrer-policy": "strict-origin-when-cross-origin",
         "x-content-type-options": "nosniff",
       },
     });
@@ -247,6 +253,8 @@ export async function handleRequest(
       headers: {
         "content-type": "image/svg+xml; charset=utf-8",
         "cache-control": "public, max-age=86400",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "referrer-policy": "strict-origin-when-cross-origin",
         "x-content-type-options": "nosniff",
       },
     });
@@ -266,6 +274,8 @@ export async function handleRequest(
       headers: {
         "content-type": "text/plain; charset=utf-8",
         "cache-control": "public, max-age=3600",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "referrer-policy": "strict-origin-when-cross-origin",
         "x-content-type-options": "nosniff",
       },
     });
@@ -293,6 +303,8 @@ export async function handleRequest(
       headers: {
         "content-type": "application/xml; charset=utf-8",
         "cache-control": "public, max-age=3600",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "referrer-policy": "strict-origin-when-cross-origin",
         "x-content-type-options": "nosniff",
       },
     });

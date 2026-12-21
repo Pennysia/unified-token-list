@@ -5,6 +5,15 @@
   "type": "module",
   "description": "Open-source Solana unified token list and verification engine powering tokens.pennysia.com.",
   "license": "MIT",
+  "keywords": [
+    "solana",
+    "token-list",
+    "defi",
+    "rwa",
+    "tokenized-stocks",
+    "cloudflare-workers",
+    "verification"
+  ],
   "homepage": "https://tokens.pennysia.com",
   "repository": {
     "type": "git",

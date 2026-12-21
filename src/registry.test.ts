@@ -4567,7 +4567,7 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     // HTTPS proxy origin preserved in canonical, og:image, and sitemap.xml
     expect(homeHtml).toContain('rel="canonical" href="https://tokens.example.com/"');
     expect(homeHtml).toContain(
-      'property="og:image" content="https://tokens.example.com/social-banner.jpg"',
+      'property="og:image" content="https://tokens.example.com/social-banner.jpg?v=2"',
     );
     expect(sitemapXml).toContain("<loc>https://tokens.example.com/</loc>");
 

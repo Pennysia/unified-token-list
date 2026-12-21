@@ -9,6 +9,11 @@
 - **Curated Lists:** (`majors`, `stablecoins`, `lsts`, `defi`, `rwas`, `stocks`, `memes`, `ai`, `depin`, `perps`)
 - **Official Website (HTTPS):**
 - **CoinGecko ID (if listed):**
+- **Official Socials (optional — canonical official links only):**
+  - X:
+  - Telegram:
+  - Discord:
+  - GitHub:
 
 ### Verification Checklist
 - [ ] Added/updated using `pnpm curate add ...` (no hand-edited schema errors)

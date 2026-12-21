@@ -91,7 +91,7 @@ function loadBlockedMints(): Set<string> {
 
 function usage(): never {
   console.error(`Usage:
-  pnpm curate add --mint <addr> --symbol <SYM> --name "<Name>" --decimals <0..18> --program <spl-token|token-2022> --lists <a,b> [--status verified|listed] [--logo https://...] [--coingecko id] [--website https://...] [--notes "..."]
+  pnpm curate add --mint <addr> --symbol <SYM> --name "<Name>" --decimals <0..18> --program <spl-token|token-2022> --lists <a,b> [--status verified|listed] [--logo https://...] [--coingecko id] [--website https://...] [--twitter https://x.com/...] [--telegram https://t.me/...] [--discord https://discord.gg/...] [--github https://github.com/...] [--notes "..."]
   pnpm curate remove --mint <addr>`);
   process.exit(1);
 }
@@ -135,6 +135,20 @@ function main(): void {
   const canonicalLists = parseListsFlag(flags.get("lists"));
   const decimals = parseDecimalsFlag(flags.get("decimals"));
 
+  const idx = raw.findIndex((t) => t.mint === mint);
+  const existing = idx >= 0 ? raw[idx] : undefined;
+  const pickSocial = (flag: string, prev: string | null | undefined): string | null | undefined => {
+    if (flags.has(flag)) {
+      const val = flags.get(flag)?.trim() ?? "";
+      return val === "" || val === "null" ? null : val;
+    }
+    return prev;
+  };
+  const twitter = pickSocial("twitter", existing?.twitter);
+  const telegram = pickSocial("telegram", existing?.telegram);
+  const discord = pickSocial("discord", existing?.discord);
+  const github = pickSocial("github", existing?.github);
+
   const candidate = {
     mint,
     symbol: flags.get("symbol")?.trim(),
@@ -146,6 +160,10 @@ function main(): void {
     logoUrl: flags.get("logo") ?? null,
     coingeckoId: flags.get("coingecko") ?? null,
     website: flags.get("website") ?? null,
+    ...(twitter !== undefined ? { twitter } : {}),
+    ...(telegram !== undefined ? { telegram } : {}),
+    ...(discord !== undefined ? { discord } : {}),
+    ...(github !== undefined ? { github } : {}),
     notes: flags.get("notes") ?? null,
     updatedAt: Date.now(),
   };
@@ -156,7 +174,6 @@ function main(): void {
     process.exit(1);
   }
 
-  const idx = raw.findIndex((t) => t.mint === mint);
   if (idx >= 0) {
     raw[idx] = validated.value;
     console.log(`Updated ${validated.value.symbol} (${mint}) in data/curated.json.`);
