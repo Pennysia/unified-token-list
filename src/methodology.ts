@@ -243,7 +243,7 @@ export function renderMethodologyHtml(
 
   const mobileTocLinksHtml = TOC_ITEMS.map(
     (item, idx) =>
-      `<a class="doc-mobile-pill${idx === 0 ? " is-active" : ""}" href="#${item.id}" data-toc-link="${item.id}">${escapeHtml(item.label)}</a>`,
+      `<a class="doc-mobile-item${idx === 0 ? " is-active" : ""}" href="#${item.id}" data-toc-link="${item.id}" data-toc-label="${escapeHtml(item.label)}"><span class="doc-mobile-num tnum">0${idx + 1}</span><span>${escapeHtml(item.label)}</span></a>`,
   ).join("\n");
 
   return `<!DOCTYPE html>
@@ -367,8 +367,12 @@ ${renderHtmlTagOpen(options.initialTheme)}
       padding-top: 4px;
     }
 
-    /* Mobile Jump Bar (hidden on desktop) */
-    .doc-mobile-toc {
+    /* Sticky Mobile Documentation Drawer Bar (hidden on desktop) */
+    .doc-mobile-bar {
+      display: none;
+    }
+
+    .doc-diagram-hint {
       display: none;
     }
 
@@ -875,35 +879,126 @@ ${renderHtmlTagOpen(options.initialTheme)}
       .doc-sidebar {
         display: none;
       }
-      .doc-mobile-toc {
+      .doc-mobile-bar {
+        display: block;
+        position: sticky;
+        top: 58px;
+        z-index: 30;
+        background: var(--header-bg);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid var(--border-light);
+        border-bottom: 1px solid var(--border-light);
+      }
+      .doc-mobile-trigger {
+        width: 100%;
+        height: 44px;
+        padding: 0 16px;
+        border: none;
+        background: transparent;
+        color: var(--text-high);
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 500;
         display: flex;
         align-items: center;
-        gap: 6px;
-        overflow-x: auto;
-        padding: 0 0 18px;
-        margin-bottom: 18px;
-        border-bottom: 1px solid var(--border-light);
-        -webkit-overflow-scrolling: touch;
+        justify-content: space-between;
+        gap: 10px;
+        cursor: pointer;
+        text-align: left;
       }
-      .doc-mobile-pill {
-        flex: 0 0 auto;
+      .doc-mobile-trigger-left {
         display: inline-flex;
         align-items: center;
-        height: 30px;
-        padding: 0 12px;
-        border-radius: 9999px;
-        border: 1px solid var(--border-light);
-        background: var(--card);
-        color: var(--text-medium);
-        font-size: 12.5px;
-        font-weight: 500;
-        text-decoration: none;
-        white-space: nowrap;
+        gap: 8px;
+        min-width: 0;
+        overflow: hidden;
       }
-      .doc-mobile-pill.is-active {
-        background: var(--text-extra-high);
-        border-color: var(--text-extra-high);
-        color: var(--bg);
+      .doc-mobile-kicker {
+        flex: none;
+        color: var(--text-low);
+        font-weight: 500;
+      }
+      .doc-mobile-sep {
+        flex: none;
+        color: var(--text-extra-low);
+      }
+      .doc-mobile-current {
+        color: var(--text-extra-high);
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .doc-mobile-chevron {
+        flex: none;
+        color: var(--text-low);
+        transition: transform 180ms ease;
+      }
+      .doc-mobile-trigger[aria-expanded="true"] .doc-mobile-chevron {
+        transform: rotate(180deg);
+      }
+      .doc-mobile-drawer {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        background: var(--bg);
+        border-bottom: 1px solid var(--border-medium);
+        box-shadow: var(--shadow-3);
+        padding: 10px 12px 14px;
+        max-height: min(68vh, 420px);
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      .doc-mobile-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .doc-mobile-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 10px;
+        border-radius: 9px;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: var(--text-medium);
+        text-decoration: none;
+        transition: background-color 120ms ease, color 120ms ease;
+      }
+      .doc-mobile-item:hover {
+        background: var(--surface);
+        color: var(--text-extra-high);
+      }
+      .doc-mobile-item.is-active {
+        background: var(--surface);
+        color: var(--text-extra-high);
+        font-weight: 600;
+      }
+      .doc-mobile-num {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-extra-low);
+        width: 20px;
+        flex: none;
+      }
+      .doc-mobile-item.is-active .doc-mobile-num {
+        color: var(--pos);
+      }
+      .doc-mobile-meta {
+        margin-top: 10px;
+        padding: 10px 10px 0;
+        border-top: 1px solid var(--border-light);
+        font-size: 11.5px;
+        color: var(--text-extra-low);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 10px;
+      }
+      .doc-section {
+        scroll-margin-top: 118px;
       }
       .doc-article {
         max-width: 100%;
@@ -911,12 +1006,42 @@ ${renderHtmlTagOpen(options.initialTheme)}
     }
 
     @media (max-width: 680px) {
-      .doc-h1 { font-size: 28px; }
-      .doc-lead { font-size: 15px; }
-      .doc-metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .doc-principles { grid-template-columns: 1fr; padding: 18px; }
+      .doc-h1 { font-size: 27px; }
+      .doc-h2 { font-size: 20px; }
+      .doc-lead { font-size: 14.5px; line-height: 1.62; }
+      .doc-header { padding-bottom: 22px; }
+      .doc-section { padding-top: 30px; margin-top: 30px; }
+      .doc-section:first-of-type { padding-top: 24px; }
+      .doc-metrics-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px 16px;
+        margin-top: 18px;
+        padding-top: 16px;
+      }
+      .doc-principles { grid-template-columns: 1fr; padding: 16px; gap: 16px; }
       .doc-lp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .doc-audience-grid { grid-template-columns: 1fr; }
+      .doc-audience-grid { grid-template-columns: 1fr; gap: 12px; }
+      .doc-audience-card { padding: 16px; }
+      .doc-steps { margin-left: 10px; }
+      .doc-step { padding: 0 0 22px 22px; }
+      .doc-step-num { left: -13px; width: 25px; height: 25px; font-size: 10.5px; }
+      .doc-diagram-frame {
+        padding: 14px 12px 10px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .doc-diagram-hint {
+        display: block;
+        margin-top: 8px;
+        font-size: 11px;
+        color: var(--text-extra-low);
+        text-align: right;
+      }
+      .doc-table-wrap {
+        -webkit-overflow-scrolling: touch;
+      }
+      .doc-table {
+        min-width: 520px;
+      }
       .doc-table td,
       .doc-table thead th { padding: 10px 11px; font-size: 12.5px; }
     }
@@ -924,6 +1049,40 @@ ${renderHtmlTagOpen(options.initialTheme)}
 </head>
 <body>
   ${renderStickyHeaderHtml(tradeBaseUrl)}
+
+  <div class="doc-mobile-bar" id="doc-mobile-bar">
+    <button
+      type="button"
+      class="doc-mobile-trigger"
+      id="doc-mobile-trigger"
+      aria-expanded="false"
+      aria-controls="doc-mobile-drawer"
+    >
+      <span class="doc-mobile-trigger-left">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M2.5 4h11M2.5 8h8M2.5 12h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <span class="doc-mobile-kicker">On this page</span>
+        <span class="doc-mobile-sep" aria-hidden="true">&rsaquo;</span>
+        <span class="doc-mobile-current" id="doc-mobile-current">${escapeHtml(TOC_ITEMS[0].label)}</span>
+      </span>
+      <svg class="doc-mobile-chevron" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M4 6.2L8 10.2L12 6.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+    <nav class="doc-mobile-drawer" id="doc-mobile-drawer" aria-label="On this page" hidden>
+      <div class="doc-mobile-list">
+        ${mobileTocLinksHtml}
+      </div>
+      <div class="doc-mobile-meta">
+        <span>${escapeHtml(formatInteger(snapshot.verifiedCount))} verified</span>
+        <span>&middot;</span>
+        <span>${escapeHtml(String(snapshot.sourcesActive.length))} sources</span>
+        <span>&middot;</span>
+        <span>Updated ${escapeHtml(updatedLabel)}</span>
+      </div>
+    </nav>
+  </div>
 
   <div class="doc-shell">
     <aside class="doc-sidebar" aria-label="Document navigation">
@@ -955,10 +1114,6 @@ ${renderHtmlTagOpen(options.initialTheme)}
     </aside>
 
     <main class="doc-article">
-      <nav class="doc-mobile-toc" aria-label="Jump to section">
-        ${mobileTocLinksHtml}
-      </nav>
-
       <header class="doc-header">
         <nav class="doc-breadcrumb" aria-label="Breadcrumb">
           <a href="/">Tokens</a>
@@ -1045,6 +1200,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
         <div class="doc-diagram-frame">
           ${PIPELINE_DIAGRAM_SVG}
         </div>
+        <div class="doc-diagram-hint" aria-hidden="true">Swipe diagram horizontally &rarr;</div>
       </section>
 
       <section class="doc-section" id="pipeline">
@@ -1117,7 +1273,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
               Canonical symbols (such as <code>SOL</code>, <code>USDC</code>, <code>USDT</code>,
               <code>WBTC</code>, <code>JUP</code>, and <code>BONK</code>) cannot be spoofed by
               uncorroborated mints. Non-core tokens must pass real Solana DEX liquidity
-              (at least $2,500), live trading activity, and holder floors (at least 50 holders,
+              (at least $1,000), live trading activity, and holder floors (at least 50 holders,
               except deep institutional LSTs). When multiple tokens share a ticker, dormant clones
               and migrated v1 shells are automatically pruned in favor of the active market.
             </p>
@@ -1400,16 +1556,66 @@ ${renderHtmlTagOpen(options.initialTheme)}
       ${COMMAND_PALETTE_CLIENT_JS}
       initCommandPalette(paletteTokens);
 
-      // Active section scroll-spy for sticky sidebar TOC & mobile jump bar
+      // Mobile "On this page" sticky drawer toggle + active section scroll-spy
+      const mobileBar = document.getElementById("doc-mobile-bar");
+      const mobileTrigger = document.getElementById("doc-mobile-trigger");
+      const mobileDrawer = document.getElementById("doc-mobile-drawer");
+      const mobileCurrent = document.getElementById("doc-mobile-current");
       const tocLinks = Array.from(document.querySelectorAll("[data-toc-link]"));
       const sections = Array.from(document.querySelectorAll(".doc-section[id]"));
-      if (tocLinks.length > 0 && sections.length > 0 && typeof IntersectionObserver !== "undefined") {
-        const setActive = (id) => {
-          for (const link of tocLinks) {
-            const match = link.getAttribute("data-toc-link") === id;
-            link.classList.toggle("is-active", match);
+
+      const closeMobileDrawer = () => {
+        if (!mobileTrigger || !mobileDrawer) return;
+        mobileTrigger.setAttribute("aria-expanded", "false");
+        mobileDrawer.hidden = true;
+      };
+
+      if (mobileTrigger && mobileDrawer) {
+        mobileTrigger.addEventListener("click", () => {
+          const isOpen = mobileTrigger.getAttribute("aria-expanded") === "true";
+          mobileTrigger.setAttribute("aria-expanded", isOpen ? "false" : "true");
+          mobileDrawer.hidden = isOpen;
+        });
+
+        document.addEventListener("click", (event) => {
+          if (mobileDrawer.hidden) return;
+          const target = event.target instanceof Node ? event.target : null;
+          if (mobileBar && target && !mobileBar.contains(target)) {
+            closeMobileDrawer();
           }
-        };
+        });
+
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && !mobileDrawer.hidden) {
+            closeMobileDrawer();
+          }
+        });
+      }
+
+      const labelById = new Map();
+      for (const link of tocLinks) {
+        const id = link.getAttribute("data-toc-link");
+        const label = link.getAttribute("data-toc-label") || link.textContent || "";
+        if (id && label && !labelById.has(id)) {
+          labelById.set(id, label.trim());
+        }
+        link.addEventListener("click", () => {
+          if (id) setActive(id);
+          closeMobileDrawer();
+        });
+      }
+
+      function setActive(id) {
+        for (const link of tocLinks) {
+          const match = link.getAttribute("data-toc-link") === id;
+          link.classList.toggle("is-active", match);
+        }
+        if (mobileCurrent && labelById.has(id)) {
+          mobileCurrent.textContent = labelById.get(id);
+        }
+      }
+
+      if (tocLinks.length > 0 && sections.length > 0 && typeof IntersectionObserver !== "undefined") {
         const observer = new IntersectionObserver(
           (entries) => {
             const visible = entries
@@ -1419,7 +1625,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
               setActive(visible[0].target.id);
             }
           },
-          { rootMargin: "-88px 0px -62% 0px", threshold: 0 },
+          { rootMargin: "-118px 0px -58% 0px", threshold: 0 },
         );
         for (const sec of sections) observer.observe(sec);
       }
