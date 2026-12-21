@@ -261,21 +261,21 @@ function buildHeroHalfGlobeSvg(): string {
         <stop offset="100%" stop-color="var(--globe-glow-mid)" stop-opacity="0" />
       </radialGradient>
       <linearGradient id="globe-rim-glow-grad" x1="0%" y1="50%" x2="100%" y2="50%">
-        <stop offset="0%" stop-color="var(--promo-violet)" stop-opacity="0" />
-        <stop offset="22%" stop-color="var(--promo-violet)" stop-opacity="0.88" />
-        <stop offset="50%" stop-color="var(--promo-blue)" stop-opacity="0.95" />
-        <stop offset="78%" stop-color="var(--chart-up)" stop-opacity="0.88" />
-        <stop offset="100%" stop-color="var(--chart-up)" stop-opacity="0" />
+        <stop offset="0%" stop-color="var(--globe-aurora-violet)" stop-opacity="0" />
+        <stop offset="22%" stop-color="var(--globe-aurora-violet)" stop-opacity="0.92" />
+        <stop offset="50%" stop-color="var(--globe-aurora-blue)" stop-opacity="0.96" />
+        <stop offset="78%" stop-color="var(--globe-aurora-green)" stop-opacity="0.92" />
+        <stop offset="100%" stop-color="var(--globe-aurora-green)" stop-opacity="0" />
       </linearGradient>
       <linearGradient id="globe-sweep-grad" x1="0%" y1="50%" x2="100%" y2="50%">
-        <stop offset="0%" stop-color="var(--promo-violet)" />
+        <stop offset="0%" stop-color="var(--globe-aurora-violet)" />
         <stop offset="50%" stop-color="var(--globe-sweep-bright)" />
-        <stop offset="100%" stop-color="var(--promo-blue)" />
+        <stop offset="100%" stop-color="var(--globe-aurora-blue)" />
       </linearGradient>
       <linearGradient id="globe-sweep-grad-2" x1="0%" y1="50%" x2="100%" y2="50%">
-        <stop offset="0%" stop-color="var(--promo-blue)" />
+        <stop offset="0%" stop-color="var(--globe-aurora-blue)" />
         <stop offset="50%" stop-color="var(--globe-sweep-bright)" />
-        <stop offset="100%" stop-color="var(--chart-up)" />
+        <stop offset="100%" stop-color="var(--globe-aurora-green)" />
       </linearGradient>
       <linearGradient id="globe-vert-fade" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98" />
@@ -753,11 +753,17 @@ ${SHARED_THEME_CSS}
       --globe-wire-strong: rgba(17, 17, 17, 0.18);
       --globe-dot: #1f2937;
       --globe-rim: rgba(17, 17, 17, 0.24);
-      --globe-glow-core: #6366f1;
-      --globe-glow-mid: #3b82f6;
-      --globe-sweep-bright: #60a5fa;
-      --globe-aurora-opacity: 0.11;
-      --globe-rim-halo-opacity: 0.24;
+      --globe-glow-core: #7c3aed;
+      --globe-glow-mid: #2563eb;
+      --globe-sweep-bright: #4f46e5;
+      --globe-aurora-violet: #7c3aed;
+      --globe-aurora-blue: #2563eb;
+      --globe-aurora-green: #059669;
+      --globe-aurora-opacity: 0.3;
+      --globe-rim-halo-opacity: 0.62;
+      --globe-rim-stroke-w: 14;
+      --globe-rim-dots-opacity: 0.92;
+      --globe-glow-blend: multiply;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -769,8 +775,14 @@ ${SHARED_THEME_CSS}
         --globe-glow-core: #8b5cf6;
         --globe-glow-mid: #2563eb;
         --globe-sweep-bright: #e0e7ff;
+        --globe-aurora-violet: var(--promo-violet);
+        --globe-aurora-blue: var(--promo-blue);
+        --globe-aurora-green: var(--chart-up);
         --globe-aurora-opacity: 0.18;
         --globe-rim-halo-opacity: 0.36;
+        --globe-rim-stroke-w: 9;
+        --globe-rim-dots-opacity: 0.68;
+        --globe-glow-blend: normal;
       }
     }
 
@@ -782,8 +794,14 @@ ${SHARED_THEME_CSS}
       --globe-glow-core: #8b5cf6;
       --globe-glow-mid: #2563eb;
       --globe-sweep-bright: #e0e7ff;
+      --globe-aurora-violet: var(--promo-violet);
+      --globe-aurora-blue: var(--promo-blue);
+      --globe-aurora-green: var(--chart-up);
       --globe-aurora-opacity: 0.18;
       --globe-rim-halo-opacity: 0.36;
+      --globe-rim-stroke-w: 9;
+      --globe-rim-dots-opacity: 0.68;
+      --globe-glow-blend: normal;
     }
 
     .hero-stage {
@@ -816,21 +834,24 @@ ${SHARED_THEME_CSS}
 
     .globe-aurora-group {
       opacity: var(--globe-aurora-opacity);
+      mix-blend-mode: var(--globe-glow-blend);
       animation: globeAuroraBreathe 8s ease-in-out infinite alternate;
     }
 
-    .aurora-violet { fill: var(--promo-violet); }
-    .aurora-blue { fill: var(--promo-blue); }
-    .aurora-green { fill: var(--chart-up); }
+    .aurora-violet { fill: var(--globe-aurora-violet); }
+    .aurora-blue { fill: var(--globe-aurora-blue); }
+    .aurora-green { fill: var(--globe-aurora-green); }
 
     .globe-aura-core {
+      mix-blend-mode: var(--globe-glow-blend);
       animation: globeAuraBreathe 6.5s ease-in-out infinite alternate;
     }
 
     .globe-rim-halo {
       fill: none;
-      stroke-width: 9;
+      stroke-width: var(--globe-rim-stroke-w);
       opacity: var(--globe-rim-halo-opacity);
+      mix-blend-mode: var(--globe-glow-blend);
       animation: globeRimGlowBreathe 5.5s ease-in-out infinite alternate;
     }
 
@@ -838,7 +859,7 @@ ${SHARED_THEME_CSS}
       fill: none;
       stroke-width: 2.1;
       stroke-linecap: round;
-      opacity: 0.68;
+      opacity: var(--globe-rim-dots-opacity);
     }
 
     .globe-rim-dots-outer {
@@ -917,17 +938,17 @@ ${SHARED_THEME_CSS}
     }
 
     .led-violet {
-      stroke: var(--promo-violet);
+      stroke: var(--globe-aurora-violet);
       animation-delay: 0s;
     }
 
     .led-blue {
-      stroke: var(--promo-blue);
+      stroke: var(--globe-aurora-blue);
       animation-delay: -1.4s;
     }
 
     .led-green {
-      stroke: var(--chart-up);
+      stroke: var(--globe-aurora-green);
       animation-delay: -2.8s;
     }
 
