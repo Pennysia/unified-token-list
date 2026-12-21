@@ -1153,6 +1153,21 @@ ${SHARED_THEME_CSS}
       z-index: 0;
     }
 
+    @keyframes heroPopIn {
+      0% {
+        opacity: 0;
+        transform: translateY(18px) scale(0.95);
+      }
+      65% {
+        opacity: 1;
+        transform: translateY(-2px) scale(1.008);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
     .hero-stat {
       position: relative;
       z-index: 1;
@@ -1163,7 +1178,12 @@ ${SHARED_THEME_CSS}
       text-align: left;
       gap: 6px;
       min-width: 0;
+      animation: heroPopIn 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
     }
+
+    .hero-stat:nth-child(1) { animation-delay: 40ms; }
+    .hero-stat:nth-child(2) { animation-delay: 140ms; }
+    .hero-stat:nth-child(3) { animation-delay: 240ms; }
 
     .hero-stat:hover,
     .hero-stat:focus-within {
@@ -1278,7 +1298,13 @@ ${SHARED_THEME_CSS}
         var(--hl-mid) 36px,
         transparent 100%
       );
+      animation: heroPopIn 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
     }
+
+    .hl-shell:nth-child(1) { animation-delay: 320ms; }
+    .hl-shell:nth-child(2) { animation-delay: 410ms; }
+    .hl-shell:nth-child(3) { animation-delay: 500ms; }
+    .hl-shell:nth-child(4) { animation-delay: 590ms; }
 
     .hl-tone-blue {
       --promo-tone: var(--promo-blue);
@@ -1460,7 +1486,9 @@ ${SHARED_THEME_CSS}
     }
 
     .spark-scrub-halo,
-    .spark-scrub-core {
+    .spark-scrub-core,
+    .spark-reveal-halo,
+    .spark-reveal-core {
       pointer-events: none;
     }
 
@@ -2735,6 +2763,13 @@ ${SHARED_THEME_CSS}
       .row-sym-primary { font-size: 14px; }
       .row-name-sub { font-size: 12px; }
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      .hero-stat,
+      .hl-shell {
+        animation: none;
+      }
+    }
   </style>
   <style id="cat-pill-dyn" nonce="${safeNonce}"></style>
 </head>
@@ -3352,8 +3387,259 @@ ${rowsHtml}
         return t.l.includes(tab);
       }
 
+      const tokenByMint = new Map();
+      for (const t of allTokens) {
+        tokenByMint.set(t.m, t);
+      }
+
+      function resolveSparkColor(token) {
+        const tone = fmtPct(token.c24).tone;
+        if (tone === "neg") return "var(--chart-down)";
+        if (tone === "pos") return "var(--chart-up)";
+        if (Array.isArray(token.sp) && token.sp.length >= 2 && token.sp[token.sp.length - 1] < token.sp[0]) {
+          return "var(--chart-down)";
+        }
+        return "var(--chart-up)";
+      }
+
+      // --- Left-to-right sliding-dot chart reveal animations ---
+      const prefersReducedMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const pageBootMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+      let revealClipSeq = 0;
+      const activeSparkReveals = new WeakMap();
+      const revealedRowMints = new Set();
+
+      function finishSparkReveal(svg) {
+        if (!svg) return;
+        const state = activeSparkReveals.get(svg);
+        if (state) state.finish();
+      }
+
+      function prepareSparkRevealDom(svg, color, scale) {
+        if (!svg) return null;
+        finishSparkReveal(svg);
+        const paths = Array.from(svg.children).filter((ch) => {
+          if (ch.tagName.toLowerCase() !== "path") return false;
+          return (
+            !ch.classList.contains("spark-scrub-halo") &&
+            !ch.classList.contains("spark-scrub-core") &&
+            !ch.classList.contains("spark-reveal-halo") &&
+            !ch.classList.contains("spark-reveal-core")
+          );
+        });
+        if (paths.length === 0) return null;
+
+        revealClipSeq += 1;
+        const clipId = "spark-reveal-" + revealClipSeq;
+        const defs = document.createElementNS(SVG_NS, "defs");
+        defs.setAttribute("data-reveal-defs", "1");
+        const clipPath = document.createElementNS(SVG_NS, "clipPath");
+        clipPath.setAttribute("id", clipId);
+        const rect = document.createElementNS(SVG_NS, "rect");
+        rect.setAttribute("x", "0");
+        rect.setAttribute("y", "-14");
+        rect.setAttribute("width", "0");
+        rect.setAttribute("height", "128");
+        clipPath.appendChild(rect);
+        defs.appendChild(clipPath);
+
+        const group = document.createElementNS(SVG_NS, "g");
+        group.setAttribute("data-reveal-group", "1");
+        group.setAttribute("clip-path", "url(#" + clipId + ")");
+        for (const p of paths) {
+          group.appendChild(p);
+        }
+
+        const halo = document.createElementNS(SVG_NS, "path");
+        halo.setAttribute("class", "spark-reveal-halo");
+        halo.setAttribute("fill", "none");
+        halo.setAttribute("stroke", color);
+        halo.setAttribute("stroke-width", String(Math.round(15 * scale * 100) / 100));
+        halo.setAttribute("stroke-opacity", "0.32");
+        halo.setAttribute("stroke-linecap", "round");
+        halo.setAttribute("vector-effect", "non-scaling-stroke");
+        halo.setAttribute("hidden", "");
+
+        const core = document.createElementNS(SVG_NS, "path");
+        core.setAttribute("class", "spark-reveal-core");
+        core.setAttribute("fill", "none");
+        core.setAttribute("stroke", color);
+        core.setAttribute("stroke-width", String(Math.round(7.5 * scale * 100) / 100));
+        core.setAttribute("stroke-linecap", "round");
+        core.setAttribute("vector-effect", "non-scaling-stroke");
+        core.setAttribute("hidden", "");
+
+        svg.insertBefore(group, svg.firstChild);
+        svg.insertBefore(defs, group);
+        svg.appendChild(halo);
+        svg.appendChild(core);
+
+        const state = {
+          done: false,
+          started: false,
+          rafId: null,
+          timerId: null,
+          rect,
+          halo,
+          core,
+          finish() {
+            if (state.done) return;
+            state.done = true;
+            if (state.timerId !== null) {
+              clearTimeout(state.timerId);
+              state.timerId = null;
+            }
+            if (state.rafId !== null && typeof cancelAnimationFrame === "function") {
+              cancelAnimationFrame(state.rafId);
+              state.rafId = null;
+            }
+            if (group.parentNode === svg) {
+              while (group.firstChild) {
+                svg.insertBefore(group.firstChild, group);
+              }
+              svg.removeChild(group);
+            }
+            if (defs.parentNode === svg) svg.removeChild(defs);
+            if (halo.parentNode === svg) svg.removeChild(halo);
+            if (core.parentNode === svg) svg.removeChild(core);
+            activeSparkReveals.delete(svg);
+          },
+        };
+        activeSparkReveals.set(svg, state);
+        return state;
+      }
+
+      function animateDotSparkReveal(svg, points, color, cols, rows, scale, delayMs, durationMs) {
+        if (prefersReducedMotion || !svg || !Array.isArray(points) || points.length < 2) {
+          return;
+        }
+        const state = activeSparkReveals.get(svg) || prepareSparkRevealDom(svg, color, scale);
+        if (!state || state.done || state.started) return;
+        state.started = true;
+
+        const smooth = points.map((_, i) => {
+          const s = Math.max(0, i - 1);
+          const e = Math.min(points.length, i + 2);
+          let sum = 0;
+          for (let j = s; j < e; j += 1) sum += points[j];
+          return sum / (e - s);
+        });
+        let lo = smooth[0];
+        let hi = smooth[0];
+        for (const v of smooth) {
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+        const span = hi - lo || 1;
+        const pitchY = 100 / rows;
+        const lastVal = smooth[smooth.length - 1];
+        const endLineY = 10 + (1 - (lastVal - lo) / span) * 62;
+        const endFirst = Math.max(0, Math.min(rows - 1, Math.ceil((endLineY - pitchY / 2) / pitchY - 0.5)));
+        const endX = Math.round((((cols - 0.5) / cols) * 300) * 10) / 10;
+        const endY = Math.round(((endFirst + 0.5) * pitchY) * 10) / 10;
+
+        const startSweep = () => {
+          if (state.done) return;
+          state.timerId = null;
+          if (typeof requestAnimationFrame !== "function") {
+            state.finish();
+            return;
+          }
+          const startTs = typeof performance !== "undefined" ? performance.now() : Date.now();
+          const tick = (nowTs) => {
+            if (state.done) return;
+            const nowVal = typeof nowTs === "number" ? nowTs : (typeof performance !== "undefined" ? performance.now() : Date.now());
+            const t = Math.min(1, Math.max(0, (nowVal - startTs) / durationMs));
+            const ease = 1 - Math.pow(1 - t, 2.4);
+            let x = endX;
+            let y = endY;
+            if (t < 1) {
+              const colF = ease * (cols - 1);
+              x = Math.round((((colF + 0.5) / cols) * 300) * 10) / 10;
+              const pos = ease * (smooth.length - 1);
+              const idx = Math.floor(pos);
+              const a = smooth[idx];
+              const b = smooth[Math.min(idx + 1, smooth.length - 1)];
+              const val = a + (b - a) * (pos - idx);
+              const lineY = 10 + (1 - (val - lo) / span) * 62;
+              y = Math.round(Math.max(pitchY * 0.5, Math.min(100 - pitchY * 0.5, lineY)) * 10) / 10;
+            }
+            const clipW = t >= 1 ? 308 : Math.min(308, Math.max(0, x + 2));
+            state.rect.setAttribute("width", String(clipW));
+            const ptD = "M" + x + " " + y + "h0";
+            state.halo.removeAttribute("hidden");
+            state.core.removeAttribute("hidden");
+            state.halo.setAttribute("d", ptD);
+            state.core.setAttribute("d", ptD);
+            if (t >= 1) {
+              state.finish();
+              return;
+            }
+            state.rafId = requestAnimationFrame(tick);
+          };
+          state.rafId = requestAnimationFrame(tick);
+        };
+
+        if (delayMs > 0) {
+          state.timerId = setTimeout(startSweep, delayMs);
+        } else {
+          startSweep();
+        }
+      }
+
+      const rowChartObserver =
+        !prefersReducedMotion && typeof IntersectionObserver !== "undefined"
+          ? new IntersectionObserver(
+              (entries) => {
+                const visible = entries
+                  .filter((e) => e.isIntersecting)
+                  .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+                if (visible.length === 0) return;
+                const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+                const isInitialWindow = nowMs - pageBootMs < 1100;
+                for (let i = 0; i < visible.length; i += 1) {
+                  const row = visible[i].target;
+                  rowChartObserver.unobserve(row);
+                  const mint = row.getAttribute("data-mint");
+                  if (!mint || revealedRowMints.has(mint)) continue;
+                  revealedRowMints.add(mint);
+                  const token = tokenByMint.get(mint);
+                  const svg = row.querySelector(".row-spark-svg");
+                  if (!token || !svg || !Array.isArray(token.sp) || token.sp.length < 2) continue;
+                  const delay = isInitialWindow
+                    ? 560 + Math.min(i, 8) * 55
+                    : Math.min(i, 6) * 45;
+                  animateDotSparkReveal(svg, token.sp, resolveSparkColor(token), 60, 16, 0.52, delay, 780);
+                }
+              },
+              { rootMargin: "0px 0px -16px 0px", threshold: 0.12 },
+            )
+          : null;
+
+      function observeDirectoryRowCharts() {
+        if (!tbody || prefersReducedMotion || !rowChartObserver) return;
+        const rows = tbody.querySelectorAll("tr.dir-row[data-mint]");
+        for (const row of rows) {
+          const mint = row.getAttribute("data-mint");
+          if (!mint || revealedRowMints.has(mint)) continue;
+          const svg = row.querySelector(".row-spark-svg");
+          const token = tokenByMint.get(mint);
+          if (!svg || !token || !Array.isArray(token.sp) || token.sp.length < 2) continue;
+          if (!activeSparkReveals.has(svg)) {
+            prepareSparkRevealDom(svg, resolveSparkColor(token), 0.52);
+          }
+          rowChartObserver.observe(row);
+        }
+      }
+
       function renderRows() {
         if (!tbody) return;
+        if (rowChartObserver) rowChartObserver.disconnect();
+        for (const oldSvg of tbody.querySelectorAll(".row-spark-svg")) {
+          finishSparkReveal(oldSvg);
+        }
         const slice = filteredTokens.slice(0, visibleLimit);
         const frag = document.createDocumentFragment();
         const totalFiltered = filteredTokens.length;
@@ -3361,6 +3647,7 @@ ${rowsHtml}
           frag.appendChild(buildRowNode(slice[i], i, totalFiltered));
         }
         tbody.replaceChildren(frag);
+        observeDirectoryRowCharts();
 
         if (countTokensEl) {
           const total = filteredTokens.length;
@@ -3664,6 +3951,7 @@ ${rowsHtml}
 
       function recompute(resetPage) {
         if (resetPage) visibleLimit = pageSize;
+        revealedRowMints.clear();
         const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
 
         renderSidebarCounts(q);
@@ -3993,11 +4281,6 @@ ${rowsHtml}
       }
 
       // --- Interactive Dot-Matrix Chart Scrubbing (Hero Cards + Token List Rows) ---
-      const tokenByMint = new Map();
-      for (const t of allTokens) {
-        tokenByMint.set(t.m, t);
-      }
-
       function sampleDotPoint(points, frac, cols, rows) {
         const smooth = points.map((_, i) => {
           const s = Math.max(0, i - 1);
@@ -4091,6 +4374,7 @@ ${rowsHtml}
       const CARD_SCALE = 0.63;
 
       function rebuildCardSparkSvg(svg, points, color, cols, rows, scale) {
+        finishSparkReveal(svg);
         const smooth = points.map((_, i) => {
           const s = Math.max(0, i - 1);
           const e = Math.min(points.length, i + 2);
@@ -4164,18 +4448,9 @@ ${rowsHtml}
         svg.replaceChildren(frag);
       }
 
-      function resolveSparkColor(token) {
-        const tone = fmtPct(token.c24).tone;
-        if (tone === "neg") return "var(--chart-down)";
-        if (tone === "pos") return "var(--chart-up)";
-        if (Array.isArray(token.sp) && token.sp.length >= 2 && token.sp[token.sp.length - 1] < token.sp[0]) {
-          return "var(--chart-down)";
-        }
-        return "var(--chart-up)";
-      }
-
       const heroCards = Array.from(document.querySelectorAll(".tc-card[data-mint]"));
-      for (const card of heroCards) {
+      for (let cardIdx = 0; cardIdx < heroCards.length; cardIdx += 1) {
+        const card = heroCards[cardIdx];
         const mint = card.getAttribute("data-mint");
         const token = mint ? tokenByMint.get(mint) : null;
         const slot = card.querySelector(".tc-spark-slot");
@@ -4200,6 +4475,7 @@ ${rowsHtml}
         };
         const initRect = svg.getBoundingClientRect();
         if (initRect.width > 0) syncCardDots(initRect.width);
+        animateDotSparkReveal(svg, token.sp, baseColor, liveCols, CARD_ROWS, CARD_SCALE, 420 + cardIdx * 95, 920);
         if (typeof ResizeObserver !== "undefined") {
           const ro = new ResizeObserver((entries) => {
             const cr = entries[0] && entries[0].contentRect;
@@ -4210,6 +4486,7 @@ ${rowsHtml}
 
         slot.addEventListener("pointermove", (event) => {
           if (event.pointerType === "touch") return;
+          finishSparkReveal(svg);
           const rect = svg.getBoundingClientRect();
           if (rect.width <= 0) return;
           const frac = (event.clientX - rect.left) / rect.width;
@@ -4302,6 +4579,7 @@ ${rowsHtml}
             activeScrubOrigChangeCls = cEl ? cEl.className : "";
           }
           const frac = (event.clientX - rect.left) / rect.width;
+          finishSparkReveal(svg);
           const pt = sampleDotPoint(token.sp, frac, 60, 16);
           const baseColor = resolveSparkColor(token);
           renderScrubMarker(svg, pt.x, pt.y, baseColor, 0.52);

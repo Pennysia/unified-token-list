@@ -5155,4 +5155,44 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
       clearAllRegistryCaches();
     }
   });
+
+  it("renders staggered hero entrance animations, sliding-dot chart reveals, IntersectionObserver, and keeps strict CSP", async () => {
+    const res = await handleRequest(
+      new Request("https://tokens.pennysia.com/"),
+      makeEnv(),
+    );
+    expect(res.status).toBe(200);
+    const csp = res.headers.get("content-security-policy") ?? "";
+    expect(csp).not.toContain("unsafe-inline");
+    const html = await res.text();
+
+    // Staggered hero stat and highlight card pop-in keyframes using backwards fill mode
+    expect(html).toContain("@keyframes heroPopIn");
+    expect(html).toContain("animation: heroPopIn 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;");
+    expect(html).toContain(".hero-stat:nth-child(1) { animation-delay: 40ms; }");
+    expect(html).toContain(".hero-stat:nth-child(2) { animation-delay: 140ms; }");
+    expect(html).toContain(".hero-stat:nth-child(3) { animation-delay: 240ms; }");
+    expect(html).toContain("animation: heroPopIn 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;");
+    expect(html).toContain(".hl-shell:nth-child(1) { animation-delay: 320ms; }");
+    expect(html).toContain(".hl-shell:nth-child(2) { animation-delay: 410ms; }");
+    expect(html).toContain(".hl-shell:nth-child(3) { animation-delay: 500ms; }");
+    expect(html).toContain(".hl-shell:nth-child(4) { animation-delay: 590ms; }");
+    expect(html).toContain("@media (prefers-reduced-motion: reduce)");
+
+    // Left-to-right sliding-dot chart reveal and scroll-triggered IntersectionObserver wiring
+    expect(html).toContain("function prepareSparkRevealDom(");
+    expect(html).toContain("function finishSparkReveal(");
+    expect(html).toContain("function animateDotSparkReveal(");
+    expect(html).toContain("function observeDirectoryRowCharts(");
+    expect(html).toContain("new IntersectionObserver(");
+    expect(html).toContain("spark-reveal-halo");
+    expect(html).toContain("spark-reveal-core");
+
+    // Strict CSP guarantees: zero inline style/event attributes, zero innerHTML
+    const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(htmlWithoutScripts).not.toMatch(/\sstyle\s*=/i);
+    expect(htmlWithoutScripts).not.toMatch(/\son[a-z]+\s*=/i);
+    expect(html).not.toContain("innerHTML");
+    expect(html).not.toMatch(/\.style\./);
+  });
 });
