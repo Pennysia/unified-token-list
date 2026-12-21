@@ -295,6 +295,7 @@ export interface WorkerEnv {
   UPB_APP_URL?: string;
   TOKENS_XYZ_API_KEY?: string;
   JUPITER_API_KEY?: string;
+  SUNRISE_API_KEY?: string;
   COINGECKO_API_KEY?: string;
   COINGECKO_PLAN?: string;
   SOLANA_RPC_URL?: string;

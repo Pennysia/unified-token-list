@@ -66,6 +66,10 @@ export function formatSourceLabel(source: string): string {
       return "Raydium";
     case "orca":
       return "Orca";
+    case "backpack":
+      return "Backpack";
+    case "sunrise":
+      return "Sunrise";
     case "launchpads":
       return "Launchpads";
     case "pump.fun":

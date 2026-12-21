@@ -167,15 +167,30 @@ export function renderMethodologyHtml(
       live: activeSet.has("orca"),
     },
     {
+      name: "Backpack Exchange",
+      role: "Admission",
+      trust: "Public Solana spot crypto assets and Backpack Securities tokenized US equities (.US), gated on live liquidity and pricing.",
+      count: pipe.sourceCounts.backpack ?? 0,
+      live: activeSet.has("backpack"),
+    },
+    {
+      name: "Sunrise (Wormhole Labs)",
+      role: "Admission",
+      trust: "Canonical day-one Solana gateway assets bridged via Wormhole NTT, LayerZero, and Hyperlane with exact origin provenance.",
+      count: pipe.sourceCounts.sunrise ?? 0,
+      live: activeSet.has("sunrise"),
+    },
+    {
       name: "Direct Launchpad & DEX Venues",
       role: "Discovery",
-      trust: "Live graduated pools on PumpSwap, Raydium LaunchLab, Meteora DAMM v2, DexScreener, and GeckoTerminal.",
+      trust: "Paginated pools across PumpSwap, Pump.fun live graduates, Raydium LaunchLab, Meteora DLMM & DAMM v2, Orca v2, DexScreener, and 40-DEX GeckoTerminal feeds.",
       count: pipe.sourceCounts.launchpads ?? 0,
       live:
         activeSet.has("launchpads") ||
         activeSet.has("pumpswap") ||
         activeSet.has("raydium-launchlab") ||
         activeSet.has("meteora") ||
+        activeSet.has("geckoterminal") ||
         pipe.launchpadEvaluated > 0,
     },
     {

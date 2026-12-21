@@ -1,4 +1,6 @@
 import { classifyTokenOrigin } from "./filtration.js";
+import { fetchBackpackSolanaSource } from "./sources/backpack.js";
+import { fetchCoinGeckoSource } from "./sources/coingecko.js";
 import {
   evaluateLaunchpadCandidate,
   fetchVerifiedLaunchpadSource,
@@ -12,10 +14,14 @@ import {
 } from "./sources/jupiter.js";
 import { fetchOrcaWhitelistedSource } from "./sources/orca.js";
 import { fetchRaydiumMintListSource } from "./sources/raydium.js";
-import { fetchRugCheckSummaries } from "./sources/rugcheck.js";
+import {
+  evaluateRugCheckSafety,
+  fetchRugCheckSummaries,
+} from "./sources/rugcheck.js";
 import { fetchSanctumLstSource } from "./sources/sanctum.js";
 import { checkRoundTripSellabilityBatch } from "./sources/sellability.js";
 import { inspectSolanaMintsOnChain } from "./sources/solana-rpc.js";
+import { fetchSunriseSolanaSource } from "./sources/sunrise.js";
 import {
   type CrawlCursorState,
   DEFAULT_CRAWL_CURSORS,
@@ -35,9 +41,13 @@ export const D1_AUTO_VERIFIED_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 /** Re-verify oldest auto-verified entries every 2 hours during Cron sweeps for auto-revocation. */
 const D1_REVERIFY_INTERVAL_MS = 2 * 60 * 60 * 1000;
 const D1_REVERIFY_BATCH_SIZE = 40;
-/** D1 Jupiter/DEX enrichment cache TTL for Orca/Raydium/Sanctum mints (zero CoinGecko data). */
+/** D1 Jupiter/DEX enrichment cache TTL for Sunrise/Backpack/Orca/Raydium/Sanctum mints (zero CoinGecko data). */
 export const D1_REGISTRY_ENRICHMENT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const D1_ENRICHMENT_BATCH_SIZE = 500;
+const D1_ENRICHMENT_BATCH_SIZE = 600;
+/** Paginated in-memory CoinGecko Solana mint reference scan size (zero CoinGecko data stored). */
+const D1_CG_SCAN_BATCH_SIZE = 300;
+const D1_CG_SCAN_AUDIT_MAX = 24;
+const D1_CG_SCAN_SELL_PROBE_MAX = 6;
 
 interface DiscoveredTokenRow {
   mint: string;
@@ -127,6 +137,7 @@ export interface SweepRunResult {
   sellabilityRejected?: number;
   universalAuditedCount?: number;
   enrichedRegistryCount?: number;
+  cgDiscoveredPromoted?: number;
   durationMs: number;
 }
 
@@ -281,12 +292,59 @@ export async function loadCrawlCursorsFromD1(
         case "pumpfun-live":
           cursors.pumpLiveOffset = Math.max(0, Number.isFinite(row.next_page) ? Math.trunc(row.next_page) : 0);
           break;
+        case "gt-solana-pools":
+          cursors.gtSolanaPage = Math.max(1, Math.min(10, p));
+          break;
       }
     }
   } catch {
     // Non-fatal when migration 0003 is not yet applied
   }
   return cursors;
+}
+
+export async function loadNamedCursorOffsetFromD1(
+  db: D1Database | undefined,
+  sourceId: string,
+): Promise<number> {
+  if (!db) return 0;
+  try {
+    const row = await db
+      .prepare("SELECT next_page FROM crawl_cursors WHERE source_id = ?")
+      .bind(sourceId)
+      .first<{ next_page: number }>();
+    if (row && Number.isFinite(row.next_page) && row.next_page >= 0) {
+      return Math.trunc(row.next_page);
+    }
+  } catch {
+    // Non-fatal
+  }
+  return 0;
+}
+
+export async function saveNamedCursorOffsetInD1(
+  db: D1Database | undefined,
+  sourceId: string,
+  nextOffset: number,
+  discoveredDelta: number,
+  nowMs: number,
+): Promise<void> {
+  if (!db) return;
+  try {
+    await db
+      .prepare(
+        `INSERT INTO crawl_cursors (source_id, next_page, next_cursor, total_discovered, updated_at)
+         VALUES (?, ?, NULL, ?, ?)
+         ON CONFLICT(source_id) DO UPDATE SET
+           next_page = excluded.next_page,
+           total_discovered = crawl_cursors.total_discovered + excluded.total_discovered,
+           updated_at = excluded.updated_at`,
+      )
+      .bind(sourceId, Math.max(0, Math.trunc(nextOffset)), Math.max(0, discoveredDelta), nowMs)
+      .run();
+  } catch {
+    // Non-fatal
+  }
 }
 
 export async function saveCrawlCursorsInD1(
@@ -304,6 +362,7 @@ export async function saveCrawlCursorsInD1(
     ["launchlab-gt", next.launchlabPage, null],
     ["meteora-damm-gt", next.meteoraDammPage, null],
     ["pumpfun-live", next.pumpLiveOffset, null],
+    ["gt-solana-pools", next.gtSolanaPage, null],
   ];
   try {
     await db.batch(
@@ -974,11 +1033,20 @@ export async function runScheduledVerificationSweep(
     );
   }
 
-  // Batch-enrich unenriched Orca-whitelisted, Raydium Official, and Sanctum LST mints
-  // into D1 `registry_enrichment` (up to 500 mints/tick -> 100% coverage in 3 ticks, zero GET / latency).
+  // Batch-enrich unenriched Sunrise, Backpack, Sanctum LST, Raydium Official, and Orca-whitelisted mints
+  // into D1 `registry_enrichment` (up to 600 mints/tick -> full coverage across ticks, zero GET / latency).
   let enrichedRegistryCount = 0;
   try {
-    const [orcaMap, raydiumData, sanctumMap] = await Promise.all([
+    const [sunriseMap, backpackMap, orcaMap, raydiumData, sanctumMap] = await Promise.all([
+      fetchSunriseSolanaSource({
+        apiKey: env.SUNRISE_API_KEY,
+        fetchImpl: options.fetchImpl,
+        nowMs,
+      }),
+      fetchBackpackSolanaSource({
+        fetchImpl: options.fetchImpl,
+        nowMs,
+      }),
       fetchOrcaWhitelistedSource({ fetchImpl: options.fetchImpl }),
       fetchRaydiumMintListSource({ fetchImpl: options.fetchImpl }),
       fetchSanctumLstSource({ fetchImpl: options.fetchImpl }),
@@ -996,8 +1064,16 @@ export async function runScheduledVerificationSweep(
         toEnrich.push(mint);
       }
     };
+    for (const m of sunriseMap.keys()) queue(m);
+    // Backpack spot crypto first, then .US tokenized equities
+    for (const [m, rec] of backpackMap) {
+      if (!rec.isTokenizedEquity) queue(m);
+    }
     for (const m of sanctumMap.keys()) queue(m);
     for (const m of raydiumData.mints.keys()) queue(m);
+    for (const [m, rec] of backpackMap) {
+      if (rec.isTokenizedEquity) queue(m);
+    }
     for (const m of orcaMap.keys()) queue(m);
     if (toEnrich.length > 0) {
       const freshRecords = await fetchJupiterTokensByMints(toEnrich, {
@@ -1016,6 +1092,230 @@ export async function runScheduledVerificationSweep(
     console.error(
       JSON.stringify({
         message: "d1 registry enrichment batch skipped",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+
+  // CoinGecko Solana-Mint Discovery Scanner (100% CoinGecko-compliant):
+  // Reads ONLY Solana reference mint addresses from CoinGecko in memory, looks up live
+  // on-chain DEX telemetry via Jupiter /tokens/v2/search, verifies via Solana Mainnet RPC +
+  // RugCheck + round-trip sellability, and persists ONLY non-CoinGecko on-chain facts in D1.
+  let cgDiscoveredPromoted = 0;
+  try {
+    const cgData = await fetchCoinGeckoSource({
+      apiKey: env.COINGECKO_API_KEY,
+      plan: env.COINGECKO_PLAN,
+      fetchImpl: options.fetchImpl,
+      nowMs,
+    });
+    const cgRefMints = Array.from(cgData.mintToId?.keys() ?? [])
+      .filter((m) => !jupVerified.has(m) && !sellableAdmitted.has(m))
+      .sort();
+
+    if (cgRefMints.length > 0) {
+      const currentOffset = await loadNamedCursorOffsetFromD1(db, "coingecko-sol-scan");
+      const safeOffset = currentOffset >= cgRefMints.length ? 0 : currentOffset;
+      const slice = cgRefMints.slice(safeOffset, safeOffset + D1_CG_SCAN_BATCH_SIZE);
+      const nextOffset =
+        safeOffset + slice.length >= cgRefMints.length ? 0 : safeOffset + slice.length;
+
+      const jupLookup = await fetchJupiterTokensByMints(slice, {
+        apiKey: env.JUPITER_API_KEY,
+        fetchImpl: options.fetchImpl,
+      });
+
+      const candidates = Array.from(jupLookup.values())
+        .filter((r) => {
+          if (r.priceUsd === null || r.logoUrl === null) return false;
+          if (r.mintAuthorityRevoked !== true || r.freezeAuthorityRevoked !== true) {
+            return false;
+          }
+          const liq = r.liquidityUsd ?? 0;
+          const vol = r.volume24hUsd ?? 0;
+          const holders = r.holders ?? 0;
+          return (
+            (liq >= 5_000 && vol >= 500 && holders >= 200) ||
+            (liq >= 10_000 && vol >= 200 && holders >= 100)
+          );
+        })
+        .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))
+        .slice(0, D1_CG_SCAN_AUDIT_MAX);
+
+      if (candidates.length > 0) {
+        const candMints = candidates.map((c) => c.mint);
+        const [rpcMap, rcMap] = await Promise.all([
+          inspectSolanaMintsOnChain(candMints, {
+            rpcUrl: env.SOLANA_RPC_URL,
+            fetchImpl: options.fetchImpl,
+            nowMs,
+          }),
+          fetchRugCheckSummaries(candMints, {
+            fetchImpl: options.fetchImpl,
+            nowMs,
+            maxMints: D1_CG_SCAN_AUDIT_MAX,
+            bypassCache: true,
+          }),
+        ]);
+
+        const verifiedCg = candidates.filter((c) => {
+          const rpc = rpcMap.get(c.mint);
+          if (
+            !rpc ||
+            !rpc.exists ||
+            !rpc.isInitialized ||
+            rpc.mintAuthority !== null ||
+            rpc.freezeAuthority !== null ||
+            rpc.criticalFlags.length > 0
+          ) {
+            return false;
+          }
+          const rc = rcMap.get(c.mint);
+          if (rc && !evaluateRugCheckSafety(rc).safe) {
+            return false;
+          }
+          return true;
+        });
+
+        const needSellProbe = verifiedCg
+          .map((c) => c.mint)
+          .filter((m) => {
+            const prev = existingAudits.get(m);
+            return !prev || prev.roundtripSellable === null;
+          });
+        const cgSellMap =
+          needSellProbe.length > 0
+            ? await checkRoundTripSellabilityBatch(needSellProbe, {
+                apiKey: env.JUPITER_API_KEY,
+                fetchImpl: options.fetchImpl,
+                nowMs,
+                maxMints: D1_CG_SCAN_SELL_PROBE_MAX,
+                concurrency: 1,
+                bypassCache: true,
+              })
+            : new Map();
+
+        const promoteStmts: D1PreparedStatement[] = [];
+        for (const c of verifiedCg) {
+          const probe = cgSellMap.get(c.mint);
+          if (probe && probe.sellable === false) {
+            sellabilityRejected += 1;
+            continue;
+          }
+          const rpc = rpcMap.get(c.mint)!;
+          const rc = rcMap.get(c.mint) ?? null;
+          promoteStmts.push(
+            db
+              .prepare(
+                `INSERT INTO discovered_tokens (
+                   mint, symbol, name, decimals, program, logo_url, website, twitter, telegram,
+                   launchpad, graduated_pool, listed_venues, tier, verification_path,
+                   rpc_verified, mint_authority_revoked, freeze_authority_revoked, metadata_mutable,
+                   rugcheck_score, lp_locked_pct, liquidity_usd, volume_24h_usd, organic_volume_24h_usd,
+                   sell_volume_24h_usd, num_buys_24h, num_sells_24h, traders_24h, holders,
+                   organic_score, top_holders_pct, dev_balance_pct, price_usd, change_24h_pct,
+                   market_cap_usd, fdv_usd, passed_gates, failed_gates,
+                   created_at_ms, first_seen_at, last_verified_at, revoked_at
+                 ) VALUES (
+                   ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                   ?, ?, '["jupiter"]', 'auto-verified', 'coingecko-ref+rpc+rugcheck',
+                   1, 1, 1, ?,
+                   ?, ?, ?, ?, ?,
+                   ?, NULL, ?, ?, ?,
+                   ?, ?, ?, ?, ?,
+                   ?, ?, '["coingecko-ref","rpc","rugcheck"]', '[]',
+                   NULL, ?, ?, NULL
+                 )
+                 ON CONFLICT(mint) DO UPDATE SET
+                   symbol = excluded.symbol,
+                   name = excluded.name,
+                   decimals = COALESCE(excluded.decimals, discovered_tokens.decimals),
+                   program = excluded.program,
+                   logo_url = COALESCE(excluded.logo_url, discovered_tokens.logo_url),
+                   website = COALESCE(excluded.website, discovered_tokens.website),
+                   twitter = COALESCE(excluded.twitter, discovered_tokens.twitter),
+                   telegram = COALESCE(excluded.telegram, discovered_tokens.telegram),
+                   launchpad = COALESCE(excluded.launchpad, discovered_tokens.launchpad),
+                   graduated_pool = COALESCE(excluded.graduated_pool, discovered_tokens.graduated_pool),
+                   tier = 'auto-verified',
+                   verification_path = excluded.verification_path,
+                   rpc_verified = 1,
+                   mint_authority_revoked = 1,
+                   freeze_authority_revoked = 1,
+                   metadata_mutable = excluded.metadata_mutable,
+                   rugcheck_score = COALESCE(excluded.rugcheck_score, discovered_tokens.rugcheck_score),
+                   lp_locked_pct = COALESCE(excluded.lp_locked_pct, discovered_tokens.lp_locked_pct),
+                   liquidity_usd = excluded.liquidity_usd,
+                   volume_24h_usd = excluded.volume_24h_usd,
+                   organic_volume_24h_usd = excluded.organic_volume_24h_usd,
+                   sell_volume_24h_usd = excluded.sell_volume_24h_usd,
+                   num_sells_24h = excluded.num_sells_24h,
+                   traders_24h = excluded.traders_24h,
+                   holders = excluded.holders,
+                   organic_score = excluded.organic_score,
+                   top_holders_pct = excluded.top_holders_pct,
+                   dev_balance_pct = excluded.dev_balance_pct,
+                   price_usd = excluded.price_usd,
+                   change_24h_pct = excluded.change_24h_pct,
+                   market_cap_usd = excluded.market_cap_usd,
+                   fdv_usd = excluded.fdv_usd,
+                   passed_gates = excluded.passed_gates,
+                   failed_gates = '[]',
+                   last_verified_at = excluded.last_verified_at,
+                   revoked_at = NULL`,
+              )
+              .bind(
+                c.mint,
+                c.symbol,
+                c.name,
+                rpc.decimals ?? c.decimals,
+                rpc.program,
+                c.logoUrl,
+                c.website,
+                c.twitter ?? null,
+                c.telegram ?? null,
+                c.launchpad ?? "dex-native",
+                c.graduatedPool ?? null,
+                intFromBool(rpc.extensions.metadataMutable),
+                rc?.riskScoreNormalized ?? null,
+                rc?.lpLockedPct ?? null,
+                c.liquidityUsd,
+                c.volume24hUsd,
+                c.organicVolume24hUsd ?? null,
+                c.sellVolume24hUsd ?? null,
+                c.numSells24h ?? null,
+                c.traders24h ?? null,
+                c.holders,
+                c.organicScore,
+                c.topHoldersPct ?? null,
+                c.devBalancePct ?? null,
+                c.priceUsd,
+                c.change24hPct,
+                c.marketCapUsd,
+                c.fdvUsd,
+                nowMs,
+                nowMs,
+              ),
+          );
+          cgDiscoveredPromoted += 1;
+        }
+        if (promoteStmts.length > 0) {
+          await db.batch(promoteStmts);
+        }
+      }
+
+      await saveNamedCursorOffsetInD1(
+        db,
+        "coingecko-sol-scan",
+        nextOffset,
+        cgDiscoveredPromoted,
+        nowMs,
+      );
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 coingecko mint scan skipped",
         error: err instanceof Error ? err.message : String(err),
       }),
     );
@@ -1154,6 +1454,7 @@ export async function runScheduledVerificationSweep(
       sellabilityRejected,
       universalAuditedCount,
       enrichedRegistryCount,
+      cgDiscoveredPromoted,
       durationMs,
     };
   } catch (err) {
@@ -1173,6 +1474,7 @@ export async function runScheduledVerificationSweep(
       sellabilityRejected,
       universalAuditedCount,
       enrichedRegistryCount,
+      cgDiscoveredPromoted,
       durationMs: Math.max(0, Date.now() - startMs),
     };
   }

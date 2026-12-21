@@ -2939,4 +2939,193 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     );
     expect(await homeWithLpRes.text()).toContain('data-tab="launchpads"');
   });
+
+  it("ingests Backpack Exchange (.US equities + crypto), Sunrise Wormhole/LayerZero gateway assets, and network-wide GeckoTerminal pools", async () => {
+    const { fetchBackpackSolanaSource } = await import("./sources/backpack.js");
+    const { parseSunriseListedAssetsMarkdown } = await import("./sources/sunrise.js");
+    const { fetchMultiVenueDiscovery } = await import("./sources/venues.js");
+
+    const nowMs = Date.UTC(2026, 11, 21, 6, 0, 0);
+    const nvdaBpMint = "NVDAVuiB7hwd3m5Wa1JuHNovPaPG6BH1QNztbKFxNjv";
+    const monSunriseMint = "CrAr4RRJMBVwRsZtT62pEhfA9H5utymC2mVx8e7FreP2";
+    const taoSunriseMint = "taoC6xyv2v8tDLcev4uaGUgV4vdQsWJrGft2kcBRrBY";
+    const spcxSunriseMint = "SPCXxcqXj6e5dJDVNovHN8744zkbhM2bYudU45BimGb";
+
+    // 1. Backpack parser keeps only valid Solana mints (ignores Bitcoin/Ethereum)
+    const bpFetch: typeof fetch = async () =>
+      Response.json([
+        {
+          symbol: "BTC",
+          displayName: "Bitcoin",
+          coingeckoId: "bitcoin",
+          tokens: [
+            { blockchain: "Bitcoin", contractAddress: "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh", nativeDecimals: 8, depositEnabled: true, withdrawEnabled: true },
+          ],
+        },
+        {
+          symbol: "NVDA.US",
+          displayName: "NVIDIA Corporation",
+          coingeckoId: null,
+          tokens: [
+            { blockchain: "Solana", contractAddress: nvdaBpMint, nativeDecimals: 6, depositEnabled: true, withdrawEnabled: true },
+          ],
+        },
+      ]);
+    const bpMap = await fetchBackpackSolanaSource({ fetchImpl: bpFetch, nowMs, bypassCache: true });
+    expect(bpMap.size).toBe(1);
+    expect(bpMap.get(nvdaBpMint)?.isTokenizedEquity).toBe(true);
+    expect(bpMap.get(nvdaBpMint)?.symbol).toBe("NVDA.US");
+
+    // 2. Sunrise listed-assets markdown parser extracts originChain & bridgeRoute
+    const md = [
+      "| Token | Origin chain | Bridge route | CA | Mint authority | Update authority | Listing date (UTC) |",
+      "| - | - | - | - | - | - | - |",
+      `| MON | Monad | Wormhole NTT | \`${monSunriseMint}\` | GJF9 | 4iUt | 2025-11-24 |`,
+      `| TAO | Bittensor EVM | LayerZero | \`${taoSunriseMint}\` | 8vJK | 3VaY | 2026-05-05 |`,
+      `| SPCX | Solana | — | \`${spcxSunriseMint}\` | HK6j | 2cVY | 2026-06-12 |`,
+    ].join("\n");
+    const sunMap = parseSunriseListedAssetsMarkdown(md);
+    expect(sunMap.size).toBe(3);
+    expect(sunMap.get(monSunriseMint)?.originChain).toBe("Monad");
+    expect(sunMap.get(monSunriseMint)?.bridgeRoute).toBe("Wormhole NTT");
+    expect(sunMap.get(taoSunriseMint)?.bridgeRoute).toBe("LayerZero");
+    expect(sunMap.get(spcxSunriseMint)?.isTokenizedEquity).toBe(true);
+
+    // 3. Snapshot classifies Backpack .US equity as Regulated Issuer + ["stocks", "rwas"]
+    //    and Sunrise MON as Bridged Asset / Bridge Custodian, stripping UI-only fields in private API
+    const snap = buildRegistrySnapshot({
+      backpack: bpMap,
+      sunrise: sunMap,
+      jupiter: new Map([
+        [
+          nvdaBpMint,
+          {
+            mint: nvdaBpMint,
+            symbol: "NVDA",
+            name: "NVIDIA Corporation",
+            decimals: 6,
+            program: "token-2022",
+            logoUrl: "https://cdn.example.com/nvda.png",
+            website: null,
+            priceUsd: 143.5,
+            marketCapUsd: 50_000_000,
+            fdvUsd: 50_000_000,
+            liquidityUsd: 1_270_000,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 21_439,
+            organicScore: 80,
+            change24hPct: 1.2,
+            volume24hUsd: 813_000,
+            mintAuthorityRevoked: false,
+            freezeAuthorityRevoked: false,
+            tags: [],
+            enrichmentOnly: true,
+          },
+        ],
+        [
+          monSunriseMint,
+          {
+            mint: monSunriseMint,
+            symbol: "MON",
+            name: "Monad",
+            decimals: 9,
+            program: "spl-token",
+            logoUrl: "https://cdn.example.com/mon.png",
+            website: null,
+            priceUsd: 0.45,
+            marketCapUsd: 400_000_000,
+            fdvUsd: 400_000_000,
+            liquidityUsd: 2_500_000,
+            circulatingSupply: null,
+            totalSupply: null,
+            holders: 35_000,
+            organicScore: 90,
+            change24hPct: 4.5,
+            volume24hUsd: 9_000_000,
+            mintAuthorityRevoked: false,
+            freezeAuthorityRevoked: true,
+            tags: ["verified"],
+          },
+        ],
+      ]),
+      nowMs,
+    });
+
+    const nvdaTok = snap.tokens.find((t) => t.mint === nvdaBpMint);
+    expect(nvdaTok?.status).toBe("verified");
+    expect(nvdaTok?.lists).toContain("stocks");
+    expect(nvdaTok?.lists).toContain("rwas");
+    expect(nvdaTok?.sources).toContain("backpack");
+    expect(nvdaTok?.sources).not.toContain("jupiter");
+    expect(nvdaTok?.origin?.label).toBe("Backpack Securities");
+    expect(nvdaTok?.risk.authorityContext).toBe("Regulated Issuer");
+    expect(nvdaTok?.risk.flags?.some((f) => f.label === "Issuer Freeze Authority" && f.severity === "warn")).toBe(true);
+
+    const monTok = snap.tokens.find((t) => t.mint === monSunriseMint);
+    expect(monTok?.sources).toContain("sunrise");
+    expect(monTok?.origin?.category).toBe("bridged-asset");
+    expect(monTok?.origin?.label).toBe("Sunrise / Wormhole NTT (Monad)");
+    expect(monTok?.risk.authorityContext).toBe("Bridge Custodian");
+
+    // Private API strips UI-only origin & authorityContext fields
+    const privNvda = toPrivateApiSnapshot(snap).tokens.find((t) => t.mint === nvdaBpMint);
+    expect(privNvda).toBeDefined();
+    expect("origin" in (privNvda ?? {})).toBe(false);
+    expect("authorityContext" in (privNvda?.risk ?? {})).toBe(false);
+
+    // 4. Jupiter verified source counter excludes enrichmentOnly records
+    expect(snap.pipeline?.sourceCounts.jupiter).toBe(1);
+    expect(snap.pipeline?.sourceCounts.backpack).toBe(1);
+    expect(snap.pipeline?.sourceCounts.sunrise).toBe(3);
+
+    // 5. Network-wide GeckoTerminal deep crawl rotates gtSolanaPage cursor
+    const gtMint = "GTDX111111111111111111111111111111111111111";
+    const gtUrls: string[] = [];
+    const gtFetch: typeof fetch = async (input) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      gtUrls.push(u);
+      if (u.includes("networks/solana/pools?include=base_token")) {
+        return Response.json({
+          data: [
+            {
+              attributes: {
+                address: "PoolGt1111111111111111111111111111111111111",
+                base_token_price_usd: "1.05",
+                reserve_in_usd: "90000",
+                volume_usd: { h24: "200000" },
+              },
+              relationships: {
+                base_token: { data: { id: `solana_${gtMint}` } },
+                dex: { data: { id: "phoenix" } },
+              },
+            },
+          ],
+          included: [
+            {
+              id: `solana_${gtMint}`,
+              attributes: {
+                address: gtMint,
+                symbol: "GTDX",
+                name: "GeckoTerminal 40-DEX Token",
+                decimals: 6,
+              },
+            },
+          ],
+        });
+      }
+      return Response.json({ data: [] });
+    };
+    const gtDisc = await fetchMultiVenueDiscovery({
+      fetchImpl: gtFetch,
+      nowMs,
+      bypassCache: true,
+      deep: true,
+      cursors: { gtSolanaPage: 3 },
+    });
+    expect(gtUrls.some((u) => u.includes("networks/solana/pools?include=base_token&sort=h24_volume_usd_desc&page=3"))).toBe(true);
+    expect(gtUrls.some((u) => u.includes("networks/solana/trending_pools?include=base_token&page=1"))).toBe(true);
+    expect(gtDisc.byMint.get(gtMint)?.venues).toContain("phoenix");
+    expect(gtDisc.nextCursors?.gtSolanaPage).toBe(4);
+  });
 });

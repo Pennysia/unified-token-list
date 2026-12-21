@@ -205,6 +205,9 @@ export function classifyTokenOrigin(input: {
   lists: readonly CuratedListId[];
   sources: readonly string[];
   launchpad: string | null;
+  isBackpackEquity?: boolean;
+  sunriseOriginChain?: string | null;
+  sunriseBridgeRoute?: string | null;
 }): { origin: TokenOrigin; expectedIssuerAuthority: boolean; authorityContext: string | null } {
   if (input.mint === SOL_NATIVE_MINT) {
     return {
@@ -216,6 +219,48 @@ export function classifyTokenOrigin(input: {
       expectedIssuerAuthority: false,
       authorityContext: "Protocol Native",
     };
+  }
+
+  if (
+    input.isBackpackEquity ||
+    (input.sources.includes("backpack") && input.symbol.toUpperCase().endsWith(".US"))
+  ) {
+    return {
+      origin: {
+        category: "regulated-issuer",
+        label: "Backpack Securities",
+        detail: "Tokenized US equity or ETF issued on Solana via Backpack Securities",
+      },
+      expectedIssuerAuthority: true,
+      authorityContext: "Regulated Issuer",
+    };
+  }
+
+  if (input.sunriseOriginChain || input.sunriseBridgeRoute) {
+    const chain = input.sunriseOriginChain?.trim() || null;
+    const bridge = input.sunriseBridgeRoute?.trim() || "Wormhole NTT";
+    if (chain && chain.toLowerCase() !== "solana") {
+      return {
+        origin: {
+          category: "bridged-asset",
+          label: `Sunrise / ${bridge} (${chain})`,
+          detail: `Canonical Solana gateway mint bridged from ${chain} via Sunrise`,
+        },
+        expectedIssuerAuthority: true,
+        authorityContext: "Bridge Custodian",
+      };
+    }
+    if (chain?.toLowerCase() === "solana" && input.symbol.toUpperCase() === "SPCX") {
+      return {
+        origin: {
+          category: "regulated-issuer",
+          label: "Backpack Securities / Sunrise",
+          detail: "Tokenized equity issued on Solana via Backpack Securities and Sunrise",
+        },
+        expectedIssuerAuthority: true,
+        authorityContext: "Regulated Issuer",
+      };
+    }
   }
 
   const combined = `${input.symbol} ${input.name}`;

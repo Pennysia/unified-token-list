@@ -67,6 +67,7 @@ export interface CrawlCursorState {
   launchlabPage: number;
   meteoraDammPage: number;
   pumpLiveOffset: number;
+  gtSolanaPage: number;
 }
 
 export const DEFAULT_CRAWL_CURSORS: CrawlCursorState = {
@@ -78,6 +79,7 @@ export const DEFAULT_CRAWL_CURSORS: CrawlCursorState = {
   launchlabPage: 2,
   meteoraDammPage: 2,
   pumpLiveOffset: 0,
+  gtSolanaPage: 1,
 };
 
 const QUOTE_MINTS = new Set<string>([
@@ -261,7 +263,19 @@ function parseGeckoTerminalVenuePayload(
     if (!isValidSolanaMint(mint) || QUOTE_MINTS.has(mint)) continue;
 
     const rec = ensureVenueRecord(byMint, venuesByMint, mint);
-    addVenueTag(rec, venuesByMint, venueId);
+    if (venueId === "geckoterminal") {
+      const dexData =
+        rel && isRecord(rel.dex) && isRecord(rel.dex.data) ? rel.dex.data : null;
+      const rawDexId = typeof dexData?.id === "string" ? dexData.id : "";
+      const normalizedDex = rawDexId ? normalizeDexVenueId(rawDexId) : null;
+      if (normalizedDex) {
+        addVenueTag(rec, venuesByMint, normalizedDex);
+      } else {
+        addVenueTag(rec, venuesByMint, "geckoterminal");
+      }
+    } else {
+      addVenueTag(rec, venuesByMint, venueId);
+    }
     if (!rec.launchpad && inferredLaunchpad) rec.launchpad = inferredLaunchpad;
 
     if (baseAttr) {
@@ -750,6 +764,7 @@ export async function fetchMultiVenueDiscovery(options: {
     launchlabPage: Math.max(2, options.cursors?.launchlabPage ?? DEFAULT_CRAWL_CURSORS.launchlabPage),
     meteoraDammPage: Math.max(2, options.cursors?.meteoraDammPage ?? DEFAULT_CRAWL_CURSORS.meteoraDammPage),
     pumpLiveOffset: Math.max(0, options.cursors?.pumpLiveOffset ?? DEFAULT_CRAWL_CURSORS.pumpLiveOffset),
+    gtSolanaPage: Math.max(1, options.cursors?.gtSolanaPage ?? DEFAULT_CRAWL_CURSORS.gtSolanaPage),
   };
 
   const gtDeepFeeds = options.deep
@@ -768,6 +783,16 @@ export async function fetchMultiVenueDiscovery(options: {
           venueId: "meteora",
           inferredLaunchpad: "met-dbc",
           url: `https://api.geckoterminal.com/api/v2/networks/solana/dexes/meteora-damm-v2/pools?include=base_token&sort=h24_volume_usd_desc&page=${cur.meteoraDammPage}`,
+        },
+        {
+          venueId: "geckoterminal",
+          inferredLaunchpad: null,
+          url: `https://api.geckoterminal.com/api/v2/networks/solana/pools?include=base_token&sort=h24_volume_usd_desc&page=${cur.gtSolanaPage}`,
+        },
+        {
+          venueId: "geckoterminal",
+          inferredLaunchpad: null,
+          url: "https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&page=1",
         },
       ]
     : [];
@@ -945,6 +970,7 @@ export async function fetchMultiVenueDiscovery(options: {
     launchlabPage: cur.launchlabPage >= 10 ? 2 : cur.launchlabPage + 1,
     meteoraDammPage: cur.meteoraDammPage >= 10 ? 2 : cur.meteoraDammPage + 1,
     pumpLiveOffset: cur.pumpLiveOffset >= 200 || pumpLiveCount === 0 ? 0 : cur.pumpLiveOffset + 50,
+    gtSolanaPage: cur.gtSolanaPage >= 10 ? 1 : cur.gtSolanaPage + 1,
   };
 
   // If GeckoTerminal transiently 429'd while we still have a recent (<15m) cached discovery,

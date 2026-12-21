@@ -15,6 +15,11 @@ import {
   isSymbolImpersonation,
 } from "./filtration.js";
 import {
+  clearBackpackCache,
+  fetchBackpackSolanaSource,
+  type BackpackTokenRecord,
+} from "./sources/backpack.js";
+import {
   clearCoinGeckoCache,
   type CoinGeckoMarketRecord,
   type CoinGeckoSourceData,
@@ -50,6 +55,11 @@ import {
 import {
   clearSolanaRpcCache,
 } from "./sources/solana-rpc.js";
+import {
+  clearSunriseCache,
+  fetchSunriseSolanaSource,
+  type SunriseTokenRecord,
+} from "./sources/sunrise.js";
 import { clearRugCheckCache } from "./sources/rugcheck.js";
 import { clearSellabilityCache } from "./sources/sellability.js";
 import {
@@ -336,6 +346,8 @@ export interface BuildRegistryOptions {
   sanctum?: ReadonlyMap<string, SanctumLstRecord>;
   raydium?: RaydiumSourceData;
   orca?: ReadonlyMap<string, OrcaTokenRecord>;
+  backpack?: ReadonlyMap<string, BackpackTokenRecord>;
+  sunrise?: ReadonlyMap<string, SunriseTokenRecord>;
   launchpads?: LaunchpadSourceResult;
   d1AutoVerified?: ReadonlyMap<string, LaunchpadTokenRecord>;
   d1TokenAudits?: ReadonlyMap<string, PersistedTokenAudit>;
@@ -429,6 +441,8 @@ export function buildRegistrySnapshot(
   const sanctum = options.sanctum;
   const raydium = options.raydium;
   const orca = options.orca;
+  const backpack = options.backpack;
+  const sunrise = options.sunrise;
   const launchpads = options.launchpads;
   const d1AutoVerified = options.d1AutoVerified;
   const d1TokenAudits = options.d1TokenAudits;
@@ -449,14 +463,23 @@ export function buildRegistrySnapshot(
     }
   }
 
+  let jupiterVerifiedCount = 0;
+  if (jupiter) {
+    for (const r of jupiter.values()) {
+      if (!r.enrichmentOnly) jupiterVerifiedCount += 1;
+    }
+  }
+
   const pipeline = createEmptyPipelineStats();
   pipeline.sourceCounts = {
     pennysia: seed.length,
     "tokens.xyz": tokensXyz?.size ?? 0,
-    jupiter: jupiter?.size ?? 0,
+    jupiter: jupiterVerifiedCount,
     sanctum: sanctum?.size ?? 0,
     raydium: raydium?.mints.size ?? 0,
     orca: orca?.size ?? 0,
+    backpack: backpack?.size ?? 0,
+    sunrise: sunrise?.size ?? 0,
     launchpads: mergedLaunchpads.size,
     coingecko: coingecko ? Math.max(coingecko.byMint.size, coingecko.byId.size) : 0,
   };
@@ -521,6 +544,12 @@ export function buildRegistrySnapshot(
   if (orca) {
     for (const mint of orca.keys()) allMints.add(mint);
   }
+  if (backpack) {
+    for (const mint of backpack.keys()) allMints.add(mint);
+  }
+  if (sunrise) {
+    for (const mint of sunrise.keys()) allMints.add(mint);
+  }
   for (const mint of mergedLaunchpads.keys()) {
     allMints.add(mint);
   }
@@ -561,6 +590,8 @@ export function buildRegistrySnapshot(
     const sanc = sanctum?.get(mint);
     const ray = raydium?.mints.get(mint);
     const orc = orca?.get(mint);
+    const bp = backpack?.get(mint);
+    const sun = sunrise?.get(mint);
     const lp = mergedLaunchpads.get(mint);
     const d1Audit = d1TokenAudits?.get(mint);
     const liveVenues = venueDiscovery?.venuesByMint.get(mint);
@@ -569,6 +600,7 @@ export function buildRegistrySnapshot(
       override?.coingeckoId ??
         seedItem?.coingeckoId ??
         txyz?.coingeckoId ??
+        bp?.coingeckoId ??
         orc?.coingeckoId,
       coingecko,
     );
@@ -581,6 +613,8 @@ export function buildRegistrySnapshot(
       sanc?.symbol ??
       jup?.symbol ??
       ray?.symbol ??
+      sun?.symbol ??
+      bp?.symbol ??
       orc?.symbol ??
       lp?.symbol ??
       cg?.symbol ??
@@ -592,6 +626,8 @@ export function buildRegistrySnapshot(
       sanc?.name ??
       jup?.name ??
       ray?.name ??
+      bp?.name ??
+      sun?.name ??
       orc?.name ??
       lp?.name ??
       cg?.name ??
@@ -609,6 +645,8 @@ export function buildRegistrySnapshot(
       sanc?.decimals ??
       ray?.decimals ??
       txyz?.decimals ??
+      bp?.decimals ??
+      sun?.decimals ??
       orc?.decimals ??
       lp?.decimals ??
       null;
@@ -629,12 +667,12 @@ export function buildRegistrySnapshot(
 
     const isJupVerified = Boolean(jup && !jup.enrichmentOnly);
     const isLaunchpadOnly = Boolean(
-      lp && !isCoreCurated && !txyz && !isJupVerified && !sanc && !ray,
+      lp && !isCoreCurated && !txyz && !isJupVerified && !sanc && !ray && !bp && !sun,
     );
 
     // Status precedence:
     //   KV Override > Pennysia seed > (advisory flagged -> listed) >
-    //   tokens.xyz / Jupiter / Sanctum / Raydium / 12-point RPC-verified Launchpads (verified) >
+    //   tokens.xyz / Jupiter / Sanctum / Raydium / Backpack / Sunrise / 12-point RPC-verified Launchpads (verified) >
     //   Orca Whitelisted (verified only if passes strict safety + liquidity gates below, else listed)
     let status: TokenStatus;
     if (override) {
@@ -643,7 +681,7 @@ export function buildRegistrySnapshot(
       status = seedItem.status;
     } else if (advisory === "flagged") {
       status = "listed";
-    } else if (txyz || isJupVerified || sanc || ray || lp) {
+    } else if (txyz || isJupVerified || sanc || ray || bp || sun || lp) {
       status = "verified";
     } else {
       status = "listed";
@@ -668,11 +706,13 @@ export function buildRegistrySnapshot(
     if (sanc) sources.push("sanctum");
     if (ray) sources.push("raydium");
     if (orc) sources.push("orca");
+    if (bp) sources.push("backpack");
+    if (sun) sources.push("sunrise");
     if (lp) sources.push("launchpads");
     if (cg) sources.push("coingecko");
 
     // Stage 3: Protected Blue-Chip Symbol Impersonation Guard
-    const admissionSourceCount = [txyz, isJupVerified, sanc, ray, orc].filter(Boolean).length;
+    const admissionSourceCount = [txyz, isJupVerified, sanc, ray, orc, bp, sun].filter(Boolean).length;
     if (
       isSymbolImpersonation({
         mint,
@@ -694,6 +734,9 @@ export function buildRegistrySnapshot(
           seedItem?.lists,
           txyz?.lists,
           sanc ? (["lsts"] as const) : undefined,
+          bp?.isTokenizedEquity || sun?.isTokenizedEquity
+            ? (["stocks", "rwas"] as const)
+            : undefined,
           jupClass.lists.length > 0 ? jupClass.lists : undefined,
         );
 
@@ -929,11 +972,11 @@ export function buildRegistrySnapshot(
         lists.includes("stocks");
 
       // RFQ / mint-redeem / custom-pool institutional assets (e.g., AUSD, PAXG, EURCV, AUDD,
-      // Ondo *on stocks, Perena USD*) settle outside standard AMM LP pools: admit when verified
-      // by tokens.xyz or Jupiter with >= $25K real 24h volume (or >= 500 holders + >= $50K vol).
+      // Ondo *on stocks, Backpack Securities .US stocks, Sunrise gateway assets, Perena USD*) settle outside
+      // standard AMM LP pools: admit when verified with >= $25K real 24h volume (or >= 500 holders + >= $50K vol).
       const passesRfqInstitutionalTrack =
         (isInstitutionalOrRfqAsset &&
-          (Boolean(txyz) || Boolean(jup)) &&
+          (Boolean(txyz) || Boolean(jup) || Boolean(bp) || Boolean(sun)) &&
           volUsd >= 25_000) ||
         (holdersCount >= 500 && volUsd >= 50_000 && Boolean(jup));
 
@@ -990,6 +1033,9 @@ export function buildRegistrySnapshot(
       lists,
       sources,
       launchpad: lp?.launchpad ?? jup?.launchpad ?? null,
+      isBackpackEquity: Boolean(bp?.isTokenizedEquity),
+      sunriseOriginChain: sun?.originChain ?? null,
+      sunriseBridgeRoute: sun?.bridgeRoute ?? null,
     });
 
     const riskFlags = computeTokenRiskFlags({
@@ -1232,6 +1278,8 @@ export function buildRegistrySnapshot(
   if (sanctum && sanctum.size > 0) sourcesActive.push("sanctum");
   if (raydium && raydium.mints.size > 0) sourcesActive.push("raydium");
   if (orca && orca.size > 0) sourcesActive.push("orca");
+  if (backpack && backpack.size > 0) sourcesActive.push("backpack");
+  if (sunrise && sunrise.size > 0) sourcesActive.push("sunrise");
   if (mergedLaunchpads.size > 0) sourcesActive.push("launchpads");
   if (venueDiscovery && venueDiscovery.activeVenues.length > 0) {
     for (const v of venueDiscovery.activeVenues) {
@@ -1248,6 +1296,8 @@ export function buildRegistrySnapshot(
     (sanctum?.size ?? 0) > 0 ||
     (raydium?.mints.size ?? 0) > 0 ||
     (orca?.size ?? 0) > 0 ||
+    (backpack?.size ?? 0) > 0 ||
+    (sunrise?.size ?? 0) > 0 ||
     mergedLaunchpads.size > 0 ||
     (coingecko?.byMint.size ?? 0) > 0 ||
     (coingecko?.byId.size ?? 0) > 0;
@@ -1396,6 +1446,8 @@ export function clearAllRegistryCaches(): void {
   clearRugCheckCache();
   clearSellabilityCache();
   clearMultiVenueDiscoveryCache();
+  clearBackpackCache();
+  clearSunriseCache();
 }
 
 export interface GetPrivateRegistryOptions {
@@ -1447,6 +1499,8 @@ async function buildLiveRegistrySnapshot(
     sanctum,
     raydium,
     orca,
+    backpack,
+    sunrise,
     venueDiscovery,
     coingecko,
   ] = await Promise.all([
@@ -1472,6 +1526,15 @@ async function buildLiveRegistrySnapshot(
     }),
     fetchOrcaWhitelistedSource({
       fetchImpl: options.fetchImpl,
+    }),
+    fetchBackpackSolanaSource({
+      fetchImpl: options.fetchImpl,
+      nowMs,
+    }),
+    fetchSunriseSolanaSource({
+      apiKey: env.SUNRISE_API_KEY,
+      fetchImpl: options.fetchImpl,
+      nowMs,
     }),
     venueDiscoveryPromise,
     fetchCoinGeckoSource({
@@ -1517,13 +1580,22 @@ async function buildLiveRegistrySnapshot(
     for (const ov of overrides) {
       if (ov.status !== "blocked") pushJupEnrich(ov.mint);
     }
-    // Also enrich unindexed Sanctum LSTs, Raydium Official, and CoinGecko-backed Orca mints
+    // Also enrich unindexed Sunrise gateway mints, Backpack spot crypto, Sanctum LSTs,
+    // Raydium Official, and CoinGecko-backed Orca mints
+    for (const m of sunrise.keys()) {
+      if (missingCuratedForJup.length >= 200) break;
+      pushJupEnrich(m);
+    }
+    for (const [m, bpRec] of backpack) {
+      if (missingCuratedForJup.length >= 230) break;
+      if (!bpRec.isTokenizedEquity) pushJupEnrich(m);
+    }
     for (const m of sanctum.keys()) {
-      if (missingCuratedForJup.length >= 250) break;
+      if (missingCuratedForJup.length >= 260) break;
       pushJupEnrich(m);
     }
     for (const m of raydium.mints.keys()) {
-      if (missingCuratedForJup.length >= 300) break;
+      if (missingCuratedForJup.length >= 310) break;
       pushJupEnrich(m);
     }
     for (const [m, orcRec] of orca) {
@@ -1606,6 +1678,8 @@ async function buildLiveRegistrySnapshot(
     sanctum,
     raydium,
     orca,
+    backpack,
+    sunrise,
     launchpads,
     d1AutoVerified,
     d1TokenAudits,
@@ -1662,6 +1736,8 @@ async function buildLiveRegistrySnapshot(
     sanctum,
     raydium,
     orca,
+    backpack,
+    sunrise,
     launchpads,
     d1AutoVerified,
     d1TokenAudits,
