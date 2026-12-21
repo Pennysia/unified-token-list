@@ -1559,18 +1559,75 @@ ${SHARED_THEME_CSS}
       margin-bottom: 12px;
     }
 
+    .cat-tabs-shell {
+      position: relative;
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+    }
+
     .cat-tabs {
       position: relative;
       flex: 1 1 auto;
+      width: 100%;
       min-width: 0;
       display: flex;
       align-items: center;
       gap: 4px;
       overflow-x: auto;
       scrollbar-width: none;
-      padding: 2px 16px 2px 0;
-      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
-      mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+      padding: 2px 4px;
+    }
+
+    .cat-tabs-shell.can-scroll-right .cat-tabs {
+      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 42px), transparent 100%);
+      mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 42px), transparent 100%);
+    }
+
+    .cat-tabs-shell.can-scroll-left .cat-tabs {
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 42px, #000 100%);
+      mask-image: linear-gradient(90deg, transparent 0%, #000 42px, #000 100%);
+    }
+
+    .cat-tabs-shell.can-scroll-left.can-scroll-right .cat-tabs {
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 42px, #000 calc(100% - 42px), transparent 100%);
+      mask-image: linear-gradient(90deg, transparent 0%, #000 42px, #000 calc(100% - 42px), transparent 100%);
+    }
+
+    .cat-scroll-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 3;
+      width: 30px;
+      height: 30px;
+      border-radius: 9999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border-medium);
+      background: var(--card);
+      color: var(--text-high);
+      box-shadow: var(--shadow-1);
+      cursor: pointer;
+      padding: 0;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .cat-scroll-btn[hidden] { display: none; }
+    .cat-scroll-prev { left: 0; }
+    .cat-scroll-next { right: 0; }
+
+    .cat-scroll-btn:hover {
+      background: var(--surface);
+      color: var(--text-extra-high);
+      border-color: var(--border-strong);
+    }
+
+    .cat-scroll-btn:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
     }
 
     .cat-tabs::-webkit-scrollbar { display: none; }
@@ -2408,7 +2465,6 @@ ${SHARED_THEME_CSS}
     @media (max-width: 760px) {
       .col-mcap,
       .col-vol { display: none; }
-      .cat-tabs { padding-right: 18px; }
       table {
         table-layout: fixed;
         width: 100%;
@@ -2672,9 +2728,17 @@ ${SHARED_THEME_CSS}
             <span>Filters</span>
             <span class="filter-badge" id="active-filter-badge" hidden>0</span>
           </button>
-          <div class="cat-tabs" id="cat-tabs" role="group" aria-label="Token categories">
-            <span class="cat-tab-pill" id="cat-tab-pill" aria-hidden="true"></span>
-            ${tabsHtml}
+          <div class="cat-tabs-shell" id="cat-tabs-shell">
+            <button type="button" class="cat-scroll-btn cat-scroll-prev" id="cat-scroll-prev" aria-label="Scroll categories left" hidden>
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="cat-tabs" id="cat-tabs" role="group" aria-label="Token categories">
+              <span class="cat-tab-pill" id="cat-tab-pill" aria-hidden="true"></span>
+              ${tabsHtml}
+            </div>
+            <button type="button" class="cat-scroll-btn cat-scroll-next" id="cat-scroll-next" aria-label="Scroll categories right" hidden>
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
           </div>
         </div>
         <div class="active-chips" id="active-filter-chips" hidden aria-label="Active filters"></div>
@@ -2767,7 +2831,10 @@ ${rowsHtml}
 
       const issuerLogos = (payload && payload.issuerLogos) || {};
       const ISSUER_BRAND_SVGS = (payload && payload.brandSvgs) || {};
+      const catTabsShell = document.getElementById("cat-tabs-shell");
       const catTabsWrap = document.getElementById("cat-tabs");
+      const catScrollPrev = document.getElementById("cat-scroll-prev");
+      const catScrollNext = document.getElementById("cat-scroll-next");
       const catTabPill = document.getElementById("cat-tab-pill");
       const catPillDyn = document.getElementById("cat-pill-dyn");
 
@@ -3590,12 +3657,57 @@ ${rowsHtml}
       } catch {}
       syncFilterButtonStates();
       recompute(true);
+      function syncCatScrollControls() {
+        if (!catTabsShell || !catTabsWrap || !catScrollPrev || !catScrollNext) return;
+        const canLeft = catTabsWrap.scrollLeft > 2;
+        const canRight = catTabsWrap.scrollLeft + catTabsWrap.clientWidth < catTabsWrap.scrollWidth - 2;
+        catTabsShell.classList.toggle("can-scroll-left", canLeft);
+        catTabsShell.classList.toggle("can-scroll-right", canRight);
+        catScrollPrev.hidden = !canLeft;
+        catScrollNext.hidden = !canRight;
+      }
+
+      if (catTabsWrap) {
+        catTabsWrap.addEventListener("scroll", syncCatScrollControls, { passive: true });
+      }
+      if (catScrollPrev && catTabsWrap) {
+        catScrollPrev.addEventListener("click", () => {
+          const step = Math.max(180, Math.round(catTabsWrap.clientWidth * 0.6));
+          catTabsWrap.scrollBy({ left: -step, behavior: "smooth" });
+        });
+      }
+      if (catScrollNext && catTabsWrap) {
+        catScrollNext.addEventListener("click", () => {
+          const step = Math.max(180, Math.round(catTabsWrap.clientWidth * 0.6));
+          catTabsWrap.scrollBy({ left: step, behavior: "smooth" });
+        });
+      }
+
       const initialActiveTab = tabs.find((t) => t.classList.contains("is-active")) || tabs[0];
-      if (initialActiveTab) updateCatPill(initialActiveTab, false);
+      if (initialActiveTab) {
+        updateCatPill(initialActiveTab, false);
+        if (catTabsWrap && initialActiveTab !== tabs[0]) {
+          const tabLeft = initialActiveTab.offsetLeft;
+          const tabRight = tabLeft + initialActiveTab.offsetWidth;
+          if (tabLeft < catTabsWrap.scrollLeft || tabRight > catTabsWrap.scrollLeft + catTabsWrap.clientWidth) {
+            const targetLeft = tabLeft - (catTabsWrap.clientWidth - initialActiveTab.offsetWidth) / 2;
+            catTabsWrap.scrollLeft = Math.max(0, targetLeft);
+          }
+        }
+      }
+      syncCatScrollControls();
       window.addEventListener("resize", () => {
         const cur = tabs.find((t) => t.classList.contains("is-active"));
         if (cur) updateCatPill(cur, false);
+        syncCatScrollControls();
       });
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          const cur = tabs.find((t) => t.classList.contains("is-active"));
+          if (cur) updateCatPill(cur, false);
+          syncCatScrollControls();
+        });
+      }
 
       // --- Interactive Dot-Matrix Chart Scrubbing (Hero Cards + Token List Rows) ---
       const tokenByMint = new Map();

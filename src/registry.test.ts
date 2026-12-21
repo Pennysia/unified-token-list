@@ -3467,6 +3467,11 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(showcaseHtml).toContain('data-settlement="mint-redeem"');
     expect(showcaseHtml).toContain('id="cat-pill-dyn"');
     expect(showcaseHtml).toContain('id="cat-tab-pill"');
+    expect(showcaseHtml).toContain('id="cat-tabs-shell"');
+    expect(showcaseHtml).toContain('id="cat-scroll-prev"');
+    expect(showcaseHtml).toContain('id="cat-scroll-next"');
+    expect(showcaseHtml).toContain('aria-label="Scroll categories left"');
+    expect(showcaseHtml).toContain('aria-label="Scroll categories right"');
     expect(showcaseHtml).toContain("filter-ico-wrap");
     expect(showcaseHtml).toContain("issuerLogos");
     expect(showcaseHtml).toContain("background: transparent;");
