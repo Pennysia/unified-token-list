@@ -1628,9 +1628,12 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain('property="og:title"');
     expect(html).toContain('data-sort="name">Token');
     expect(html).toContain('data-sort="mcap">Market Cap');
-    expect(html).toContain('data-sort="vol24h">Volume');
-    expect(html).toContain('data-sort="liq">Liquidity');
-    expect(html).toContain('data-sort="holders">Holders');
+    expect(html).toContain('data-sort="vol24h"');
+    expect(html).toContain("<span>Volume</span>");
+    expect(html).toContain('data-sort="liq"');
+    expect(html).toContain("<span>Liquidity</span>");
+    expect(html).toContain('data-sort="holders"');
+    expect(html).toContain("<span>Holders</span>");
     expect(html).toContain(`href="/token/${SOL_MINT}"`);
     expect(html).toContain("row-spark-svg");
     expect(html).toContain("Show 50 more");

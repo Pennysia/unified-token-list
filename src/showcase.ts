@@ -124,6 +124,7 @@ function buildLogoMarkup(
 }
 
 const FLAME_ICON_SVG = `<svg class="tc-ico" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 2.2c.7 3.4 3.4 5.5 5 7.7 1.2 1.7 2 3.6 2 5.5a7.5 7.5 0 0 1-15 0c0-2.6 1.2-4.8 2.8-6.4.1 1.9.8 3.2 2.1 3.8-.5-3.9.9-7.5 3.1-10.6Z"/></svg>`;
+const LIQUIDITY_ICON_SVG = `<svg class="tc-ico" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.4c-3.9 5.1-7 8.7-7 12.1a7 7 0 0 0 14 0c0-3.4-3.1-7-7-12.1Zm-1.4 15.1a3.6 3.6 0 0 1-2.6-3.3c0-.5.4-.8.8-.8s.8.3.8.8a2 2 0 0 0 1.5 1.8c.4.1.7.5.6 1-.1.4-.5.6-1.1.5Z"/></svg>`;
 const HOLDERS_ICON_SVG = `<svg class="tc-ico" width="14" height="13" viewBox="0 0 26 24" aria-hidden="true"><circle cx="17.5" cy="8" r="3.4" fill="currentColor" opacity="0.6"/><path d="M11.6 20.5a6 6 0 0 1 12 0z" fill="currentColor" opacity="0.6"/><circle cx="9.5" cy="7.5" r="4" fill="currentColor"/><path d="M2 21a7.5 7.5 0 0 1 15 0z" fill="currentColor"/></svg>`;
 
 function hasSparkline(token: RegistryToken): boolean {
@@ -1041,6 +1042,16 @@ ${SHARED_THEME_CSS}
     .sort-btn:hover { color: var(--text-extra-high); }
     .sort-btn.is-sorted { color: var(--text-extra-high); }
 
+    .sort-btn .tc-ico {
+      color: var(--text-extra-low);
+      transition: color 120ms ease;
+    }
+
+    .sort-btn:hover .tc-ico,
+    .sort-btn.is-sorted .tc-ico {
+      color: var(--text-high);
+    }
+
     .sort-caret {
       font-size: 10px;
       opacity: 0.45;
@@ -1393,13 +1404,13 @@ ${SHARED_THEME_CSS}
                 <button type="button" class="sort-btn" data-sort="mcap">Market Cap <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
               <th class="col-num col-vol">
-                <button type="button" class="sort-btn" data-sort="vol24h">Volume <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="vol24h">${FLAME_ICON_SVG}<span>Volume</span> <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
               <th class="col-num col-liq">
-                <button type="button" class="sort-btn" data-sort="liq">Liquidity <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="liq">${LIQUIDITY_ICON_SVG}<span>Liquidity</span> <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
               <th class="col-num col-holders">
-                <button type="button" class="sort-btn" data-sort="holders">Holders <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="holders">${HOLDERS_ICON_SVG}<span>Holders</span> <span class="sort-caret" aria-hidden="true"></span></button>
               </th>
             </tr>
           </thead>
