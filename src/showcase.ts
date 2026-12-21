@@ -1149,7 +1149,6 @@ ${SHARED_THEME_CSS}
     }
 
     .hl-shell {
-      --hl-title-color: var(--promo-tone);
       display: flex;
       flex-direction: column;
       min-width: 0;
@@ -1162,21 +1161,25 @@ ${SHARED_THEME_CSS}
     .hl-tone-blue {
       --promo-tone: var(--promo-blue);
       --promo-tone-end: var(--promo-blue-end);
+      --hl-title-color: #2563eb;
     }
 
     .hl-tone-violet {
       --promo-tone: var(--promo-violet);
       --promo-tone-end: var(--promo-violet-end);
+      --hl-title-color: #6d28d9;
     }
 
     .hl-tone-green {
       --promo-tone: var(--promo-green);
       --promo-tone-end: var(--promo-green-end);
+      --hl-title-color: #059669;
     }
 
     .hl-tone-red {
       --promo-tone: var(--promo-red);
       --promo-tone-end: var(--promo-red-end);
+      --hl-title-color: #dc2626;
     }
 
     .hl-strip {
@@ -1208,19 +1211,14 @@ ${SHARED_THEME_CSS}
     .hl-strip-title::before {
       content: "";
       position: absolute;
-      inset: -8px -18px;
+      inset: -6px -14px;
       z-index: -1;
       pointer-events: none;
-      background: radial-gradient(
-        ellipse 70% 72% at 50% 50%,
-        color-mix(in srgb, var(--bg) 52%, transparent) 0%,
-        color-mix(in srgb, var(--bg) 18%, transparent) 60%,
-        transparent 100%
-      );
+      background: transparent;
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
-      -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.55) 60%, transparent 100%);
-      mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.55) 60%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.6) 62%, transparent 100%);
+      mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.6) 62%, transparent 100%);
     }
 
     /* Inner TokenCard surface matching HeroPromoShell.module.css (.inner) */
@@ -1245,18 +1243,20 @@ ${SHARED_THEME_CSS}
     }
 
     @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) .hl-shell {
-        --hl-title-color: color-mix(in srgb, var(--promo-tone) 68%, #ffffff);
-      }
+      :root:not([data-theme="light"]) .hl-tone-violet { --hl-title-color: #8b5cf6; }
+      :root:not([data-theme="light"]) .hl-tone-blue { --hl-title-color: #3b82f6; }
+      :root:not([data-theme="light"]) .hl-tone-green { --hl-title-color: #10b981; }
+      :root:not([data-theme="light"]) .hl-tone-red { --hl-title-color: #ef4444; }
 
       :root:not([data-theme="light"]) .tc-card {
         background: var(--bg);
       }
     }
 
-    :root[data-theme="dark"] .hl-shell {
-      --hl-title-color: color-mix(in srgb, var(--promo-tone) 68%, #ffffff);
-    }
+    :root[data-theme="dark"] .hl-tone-violet { --hl-title-color: #8b5cf6; }
+    :root[data-theme="dark"] .hl-tone-blue { --hl-title-color: #3b82f6; }
+    :root[data-theme="dark"] .hl-tone-green { --hl-title-color: #10b981; }
+    :root[data-theme="dark"] .hl-tone-red { --hl-title-color: #ef4444; }
 
     :root[data-theme="dark"] .tc-card {
       background: var(--bg);
