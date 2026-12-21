@@ -367,7 +367,7 @@ function buildHighlightCardHtml(options: {
     <div class="hl-strip">
       <span class="hl-strip-title">${escapeHtml(label)}</span>
     </div>
-    <a class="tc-card" href="${href}">
+    <a class="tc-card" href="${href}" data-mint="${escapeHtml(token.mint)}">
       <span class="tc-head">
         ${buildLogoMarkup(token, "md")}
         <span class="tc-id">
@@ -434,7 +434,7 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
       })
     : "";
 
-  return `<tr class="dir-row" data-href="${detailHref}">
+  return `<tr class="dir-row" data-href="${detailHref}" data-mint="${escapeHtml(token.mint)}">
   <td class="col-rank tnum">${rowIdx + 1}</td>
   <td class="col-name">
     <a class="row-token-link" href="${detailHref}">
@@ -856,6 +856,24 @@ ${SHARED_THEME_CSS}
       width: 100%;
       margin-top: auto;
       padding-top: 26px;
+      cursor: crosshair;
+    }
+
+    .spark-scrub-line {
+      stroke: var(--chart-cursor);
+      stroke-width: 1;
+      stroke-dasharray: 2 2;
+      pointer-events: none;
+    }
+
+    .spark-scrub-halo,
+    .spark-scrub-core {
+      pointer-events: none;
+    }
+
+    .tc-price.is-scrubbing,
+    td.col-price.is-scrubbing {
+      color: var(--text-extra-high);
     }
 
     .tc-spark {
@@ -934,6 +952,7 @@ ${SHARED_THEME_CSS}
     }
 
     .cat-tabs {
+      position: relative;
       flex: 1 1 auto;
       min-width: 0;
       display: flex;
@@ -948,7 +967,27 @@ ${SHARED_THEME_CSS}
 
     .cat-tabs::-webkit-scrollbar { display: none; }
 
+    .cat-tab-pill {
+      position: absolute;
+      top: 2px;
+      left: 0;
+      height: 36px;
+      border-radius: 9999px;
+      background: var(--primary);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0;
+      will-change: transform, width;
+      transition: transform 240ms cubic-bezier(0.2, 0, 0, 1), width 240ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease;
+    }
+
+    .cat-tab-pill.no-anim {
+      transition: none;
+    }
+
     .cat-tab {
+      position: relative;
+      z-index: 1;
       flex: 0 0 auto;
       height: 36px;
       padding: 0 14px;
@@ -961,7 +1000,7 @@ ${SHARED_THEME_CSS}
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
-      transition: background-color 120ms ease, color 140ms ease;
+      transition: background-color 120ms ease, color 180ms ease;
     }
 
     .cat-tab:hover {
@@ -974,6 +1013,12 @@ ${SHARED_THEME_CSS}
       background: var(--primary);
       color: var(--on-primary);
       font-weight: 500;
+    }
+
+    .cat-tabs.has-pill .cat-tab.is-active,
+    .cat-tabs.has-pill .cat-tab.is-active:hover {
+      background: transparent;
+      color: var(--on-primary);
     }
 
     .count-caption {
@@ -1393,6 +1438,7 @@ ${SHARED_THEME_CSS}
       .row-name-sub { font-size: 12px; }
     }
   </style>
+  <style id="cat-pill-dyn" nonce="${safeNonce}"></style>
 </head>
 <body>
   ${renderStickyHeaderHtml(tradeBaseUrl)}
@@ -1424,7 +1470,8 @@ ${SHARED_THEME_CSS}
     </section>
 
     <section class="filter-bar" aria-label="Token categories">
-      <div class="cat-tabs" role="group" aria-label="Token categories">
+      <div class="cat-tabs" id="cat-tabs" role="group" aria-label="Token categories">
+        <span class="cat-tab-pill" id="cat-tab-pill" aria-hidden="true"></span>
         ${tabsHtml}
       </div>
       <div class="count-caption" id="count-caption" aria-live="polite"><span id="count-tokens">${escapeHtml(countTokensText)}</span><span class="count-sources">${escapeHtml(countSourcesText)}</span></div>
@@ -1665,6 +1712,7 @@ ${rowsHtml}
         const detailHref = "/token/" + encodeURIComponent(t.m);
         const tr = el("tr", "dir-row");
         tr.setAttribute("data-href", detailHref);
+        tr.setAttribute("data-mint", t.m);
 
         const rankNum = sortKey === "rank" && sortDir === "desc" ? totalCount - rowIdx : rowIdx + 1;
         tr.appendChild(el("td", "col-rank tnum", String(rankNum)));
@@ -1860,6 +1908,25 @@ ${rowsHtml}
         } catch {}
       }
 
+      const catTabsWrap = document.getElementById("cat-tabs");
+      const catTabPill = document.getElementById("cat-tab-pill");
+      const catPillDyn = document.getElementById("cat-pill-dyn");
+
+      function updateCatPill(activeEl, animate) {
+        if (!catTabsWrap || !catTabPill || !catPillDyn || !activeEl) return;
+        const left = activeEl.offsetLeft;
+        const width = activeEl.offsetWidth;
+        if (width <= 0) return;
+        if (!animate) catTabPill.classList.add("no-anim");
+        catPillDyn.textContent =
+          ".cat-tab-pill { transform: translateX(" + left + "px); width: " + width + "px; opacity: 1; }";
+        catTabsWrap.classList.add("has-pill");
+        if (!animate) {
+          void catTabPill.offsetWidth;
+          catTabPill.classList.remove("no-anim");
+        }
+      }
+
       for (const tab of tabs) {
         tab.addEventListener("click", () => {
           activeTab = tab.getAttribute("data-tab") || "all";
@@ -1867,6 +1934,10 @@ ${rowsHtml}
             const isAct = t === tab;
             t.classList.toggle("is-active", isAct);
             t.setAttribute("aria-pressed", isAct ? "true" : "false");
+          }
+          updateCatPill(tab, true);
+          if (typeof tab.scrollIntoView === "function") {
+            tab.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
           }
           syncUrlState();
           recompute(true);
@@ -1937,6 +2008,237 @@ ${rowsHtml}
         }
         if (needsRecompute) recompute(true);
       } catch {}
+
+      const initialActiveTab = tabs.find((t) => t.classList.contains("is-active")) || tabs[0];
+      if (initialActiveTab) {
+        updateCatPill(initialActiveTab, false);
+      }
+      window.addEventListener("resize", () => {
+        const cur = tabs.find((t) => t.classList.contains("is-active"));
+        if (cur) updateCatPill(cur, false);
+      });
+
+      // --- Interactive Dot-Matrix Chart Scrubbing (Hero Cards + Token List Rows) ---
+      const tokenByMint = new Map();
+      for (const t of allTokens) {
+        tokenByMint.set(t.m, t);
+      }
+
+      function sampleDotPoint(points, frac, cols, rows) {
+        const smooth = points.map((_, i) => {
+          const s = Math.max(0, i - 1);
+          const e = Math.min(points.length, i + 2);
+          let sum = 0;
+          for (let j = s; j < e; j += 1) sum += points[j];
+          return sum / (e - s);
+        });
+        let lo = smooth[0];
+        let hi = smooth[0];
+        for (const v of smooth) {
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+        const span = hi - lo || 1;
+        const f = Math.max(0, Math.min(1, frac));
+        const col = Math.max(0, Math.min(cols - 1, Math.round(f * (cols - 1))));
+        const cFrac = col / (cols - 1);
+        const pos = cFrac * (smooth.length - 1);
+        const idx = Math.floor(pos);
+        const a = smooth[idx];
+        const b = smooth[Math.min(idx + 1, smooth.length - 1)];
+        const val = a + (b - a) * (pos - idx);
+        const rawPos = cFrac * (points.length - 1);
+        const rIdx = Math.floor(rawPos);
+        const ra = points[rIdx];
+        const rb = points[Math.min(rIdx + 1, points.length - 1)];
+        const rawVal = ra + (rb - ra) * (rawPos - rIdx);
+        const pitchY = 100 / rows;
+        const lineY = 10 + (1 - (val - lo) / span) * 62;
+        const firstRow = Math.max(0, Math.min(rows - 1, Math.ceil((lineY - pitchY / 2) / pitchY - 0.5)));
+        const x = Math.round((((col + 0.5) / cols) * 300) * 10) / 10;
+        const y = Math.round(((firstRow + 0.5) * pitchY) * 10) / 10;
+        return { val: rawVal, firstVal: points[0], x, y };
+      }
+
+      function renderScrubMarker(svg, x, y, color, scale) {
+        let line = svg.querySelector(".spark-scrub-line");
+        let halo = svg.querySelector(".spark-scrub-halo");
+        let core = svg.querySelector(".spark-scrub-core");
+        if (!line) {
+          line = document.createElementNS(SVG_NS, "line");
+          line.setAttribute("class", "spark-scrub-line");
+          line.setAttribute("y1", "0");
+          line.setAttribute("y2", "100");
+          line.setAttribute("vector-effect", "non-scaling-stroke");
+          svg.appendChild(line);
+        }
+        if (!halo) {
+          halo = document.createElementNS(SVG_NS, "path");
+          halo.setAttribute("class", "spark-scrub-halo");
+          halo.setAttribute("fill", "none");
+          halo.setAttribute("stroke-opacity", "0.28");
+          halo.setAttribute("stroke-linecap", "round");
+          halo.setAttribute("vector-effect", "non-scaling-stroke");
+          svg.appendChild(halo);
+        }
+        if (!core) {
+          core = document.createElementNS(SVG_NS, "path");
+          core.setAttribute("class", "spark-scrub-core");
+          core.setAttribute("fill", "none");
+          core.setAttribute("stroke-linecap", "round");
+          core.setAttribute("vector-effect", "non-scaling-stroke");
+          svg.appendChild(core);
+        }
+        line.removeAttribute("hidden");
+        halo.removeAttribute("hidden");
+        core.removeAttribute("hidden");
+        line.setAttribute("x1", String(x));
+        line.setAttribute("x2", String(x));
+        const ptD = "M" + x + " " + y + "h0";
+        halo.setAttribute("d", ptD);
+        halo.setAttribute("stroke", color);
+        halo.setAttribute("stroke-width", String(Math.round(14 * scale * 100) / 100));
+        core.setAttribute("d", ptD);
+        core.setAttribute("stroke", color);
+        core.setAttribute("stroke-width", String(Math.round(7 * scale * 100) / 100));
+      }
+
+      function hideScrubMarker(svg) {
+        if (!svg) return;
+        for (const cls of [".spark-scrub-line", ".spark-scrub-halo", ".spark-scrub-core"]) {
+          const elNode = svg.querySelector(cls);
+          if (elNode) elNode.setAttribute("hidden", "");
+        }
+      }
+
+      // 1) Hero Token Cards chart scrubbing
+      const heroCards = Array.from(document.querySelectorAll(".tc-card[data-mint]"));
+      for (const card of heroCards) {
+        const mint = card.getAttribute("data-mint");
+        const token = mint ? tokenByMint.get(mint) : null;
+        const slot = card.querySelector(".tc-spark-slot");
+        const svg = slot ? slot.querySelector(".tc-spark") : null;
+        const priceEl = card.querySelector(".tc-price");
+        const changeEl = card.querySelector(".tc-change");
+        if (!token || !Array.isArray(token.sp) || token.sp.length < 2 || !slot || !svg || !priceEl) {
+          continue;
+        }
+        const origPrice = priceEl.textContent || "";
+        const origChange = changeEl ? changeEl.textContent || "" : "";
+        const origChangeCls = changeEl ? changeEl.className : "";
+        const baseColor = fmtPct(token.c24).tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
+
+        slot.addEventListener("pointermove", (event) => {
+          const rect = svg.getBoundingClientRect();
+          if (rect.width <= 0) return;
+          const frac = (event.clientX - rect.left) / rect.width;
+          const pt = sampleDotPoint(token.sp, frac, 54, 20);
+          renderScrubMarker(svg, pt.x, pt.y, baseColor, 0.7);
+          priceEl.textContent = fmtPrice(pt.val);
+          priceEl.classList.add("is-scrubbing");
+          if (changeEl && pt.firstVal > 0) {
+            const pct = ((pt.val - pt.firstVal) / pt.firstVal) * 100;
+            const d = fmtPct(pct);
+            changeEl.textContent = d.text;
+            changeEl.className = "tc-change tnum tone-" + d.tone;
+          }
+        });
+
+        slot.addEventListener("pointerleave", () => {
+          hideScrubMarker(svg);
+          priceEl.textContent = origPrice;
+          priceEl.classList.remove("is-scrubbing");
+          if (changeEl) {
+            changeEl.textContent = origChange;
+            changeEl.className = origChangeCls;
+          }
+        });
+      }
+
+      // 2) Token List rows chart scrubbing (delegated across SSR & dynamically rendered rows)
+      let activeScrubRow = null;
+      let activeScrubSvg = null;
+      let activeScrubOrigPrice = "";
+      let activeScrubOrigChange = "";
+      let activeScrubOrigChangeCls = "";
+
+      function clearRowScrub() {
+        if (!activeScrubRow) return;
+        hideScrubMarker(activeScrubSvg);
+        const pEl = activeScrubRow.querySelector("td.col-price");
+        const cEl = activeScrubRow.querySelector("td.col-change");
+        if (pEl) {
+          pEl.textContent = activeScrubOrigPrice;
+          pEl.classList.remove("is-scrubbing");
+        }
+        if (cEl) {
+          cEl.textContent = activeScrubOrigChange;
+          cEl.className = activeScrubOrigChangeCls;
+        }
+        activeScrubRow = null;
+        activeScrubSvg = null;
+      }
+
+      if (tbody) {
+        tbody.addEventListener("pointermove", (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          const row = target ? target.closest("tr.dir-row[data-mint]") : null;
+          if (!row) {
+            clearRowScrub();
+            return;
+          }
+          const svg = row.querySelector(".row-spark-svg");
+          if (!svg) {
+            clearRowScrub();
+            return;
+          }
+          const rect = svg.getBoundingClientRect();
+          if (
+            rect.width <= 0 ||
+            event.clientX < rect.left ||
+            event.clientX > rect.right ||
+            event.clientY < rect.top - 6 ||
+            event.clientY > rect.bottom + 6
+          ) {
+            clearRowScrub();
+            return;
+          }
+          const mint = row.getAttribute("data-mint");
+          const token = mint ? tokenByMint.get(mint) : null;
+          if (!token || !Array.isArray(token.sp) || token.sp.length < 2) {
+            clearRowScrub();
+            return;
+          }
+          if (activeScrubRow !== row) {
+            clearRowScrub();
+            const pEl = row.querySelector("td.col-price");
+            const cEl = row.querySelector("td.col-change");
+            activeScrubRow = row;
+            activeScrubSvg = svg;
+            activeScrubOrigPrice = pEl ? pEl.textContent || "" : "";
+            activeScrubOrigChange = cEl ? cEl.textContent || "" : "";
+            activeScrubOrigChangeCls = cEl ? cEl.className : "";
+          }
+          const frac = (event.clientX - rect.left) / rect.width;
+          const pt = sampleDotPoint(token.sp, frac, 60, 16);
+          const baseColor = fmtPct(token.c24).tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
+          renderScrubMarker(svg, pt.x, pt.y, baseColor, 0.52);
+          const pEl = row.querySelector("td.col-price");
+          const cEl = row.querySelector("td.col-change");
+          if (pEl) {
+            pEl.textContent = fmtPrice(pt.val);
+            pEl.classList.add("is-scrubbing");
+          }
+          if (cEl && pt.firstVal > 0) {
+            const pct = ((pt.val - pt.firstVal) / pt.firstVal) * 100;
+            const d = fmtPct(pct);
+            cEl.textContent = d.text;
+            cEl.className = "col-num col-change tnum tone-" + d.tone;
+          }
+        });
+
+        tbody.addEventListener("pointerleave", clearRowScrub);
+      }
 
       if (searchInput) {
         searchInput.addEventListener("input", () => recompute(true));
