@@ -176,12 +176,12 @@ function buildHeroHalfGlobeSvg(): string {
   let ledBlue = "";
   let ledGreen = "";
 
-  // Even angular spacing along parallels for crisp, orderly Pennysia dot-matrix rows
-  const latStep = 3.8;
+  // Even angular spacing along parallels for a high-density, silky Pennysia LED dot-matrix
+  const latStep = 2.4;
   let dotCounter = 0;
   for (let latDeg = 14; latDeg <= 86; latDeg += latStep) {
     const cosLat = Math.max(0.12, Math.cos((latDeg * Math.PI) / 180));
-    const lonStep = Math.max(3.6, 3.6 / cosLat);
+    const lonStep = Math.max(2.3, 2.3 / cosLat);
     const phase = (Math.round(latDeg / latStep) % 2) * (lonStep * 0.5);
     for (let lonDeg = -89 + phase; lonDeg <= 89; lonDeg += lonStep) {
       const p = project(latDeg, lonDeg);
@@ -209,7 +209,7 @@ function buildHeroHalfGlobeSvg(): string {
       }
 
       // Highlight select high-density constellation LEDs in the 3 jewel tones
-      if (tier <= 1 && dotCounter % 11 === 0) {
+      if (tier <= 1 && dotCounter % 23 === 0) {
         if (lonDeg < -18) ledViolet += cmd;
         else if (lonDeg > 18) ledGreen += cmd;
         else ledBlue += cmd;
@@ -218,10 +218,10 @@ function buildHeroHalfGlobeSvg(): string {
     }
   }
 
-  // 2. Dotted outer horizon silhouette arc (pure round LED dots tracing the upper dome)
+  // 2. Dotted outer horizon silhouette arc (fine round LED dots tracing the upper dome)
   let rimDotsBright = "";
   let rimDotsOuter = "";
-  for (let a = -72; a <= 72; a += 1.9) {
+  for (let a = -72; a <= 72; a += 1.2) {
     const rad = (a * Math.PI) / 180;
     const x = cx + R * Math.sin(rad);
     const y = cy - R * Math.cos(rad);
@@ -229,10 +229,10 @@ function buildHeroHalfGlobeSvg(): string {
       rimDotsBright += `M${r1(x)} ${r1(y)}h0`;
     }
   }
-  for (let a = -72; a <= 72; a += 3.2) {
+  for (let a = -72; a <= 72; a += 2.1) {
     const rad = (a * Math.PI) / 180;
-    const x = cx + (R + 12) * Math.sin(rad);
-    const y = cy - (R + 12) * Math.cos(rad);
+    const x = cx + (R + 11) * Math.sin(rad);
+    const y = cy - (R + 11) * Math.cos(rad);
     if (y <= 278) {
       rimDotsOuter += `M${r1(x)} ${r1(y)}h0`;
     }
@@ -266,18 +266,18 @@ function buildHeroHalfGlobeSvg(): string {
         <feGaussianBlur stdDeviation="34" />
       </filter>
       <filter id="globe-rim-blur" x="-15%" y="-30%" width="130%" height="160%">
-        <feGaussianBlur stdDeviation="11" />
+        <feGaussianBlur stdDeviation="8" />
       </filter>
       <filter id="globe-soft-glow" x="-25%" y="-25%" width="150%" height="150%">
-        <feGaussianBlur stdDeviation="2.8" result="blur" />
+        <feGaussianBlur stdDeviation="2.2" result="blur" />
         <feMerge>
           <feMergeNode in="blur" />
           <feMergeNode in="SourceGraphic" />
         </feMerge>
       </filter>
       <radialGradient id="globe-aura-grad" cx="50%" cy="100%" r="62%" fx="50%" fy="92%">
-        <stop offset="0%" stop-color="var(--globe-glow-core)" stop-opacity="0.28" />
-        <stop offset="46%" stop-color="var(--globe-glow-mid)" stop-opacity="0.11" />
+        <stop offset="0%" stop-color="var(--globe-glow-core)" stop-opacity="0.16" />
+        <stop offset="46%" stop-color="var(--globe-glow-mid)" stop-opacity="0.06" />
         <stop offset="100%" stop-color="var(--globe-glow-mid)" stop-opacity="0" />
       </radialGradient>
       <linearGradient id="globe-rim-glow-grad" x1="0%" y1="50%" x2="100%" y2="50%">
@@ -303,7 +303,7 @@ function buildHeroHalfGlobeSvg(): string {
         <stop offset="93%" stop-color="#ffffff" stop-opacity="0.22" />
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
       </linearGradient>
-      <radialGradient id="globe-center-veil" cx="50%" cy="48%" r="36%">
+      <radialGradient id="globe-center-veil" cx="50%" cy="70%" r="36%">
         <stop offset="0%" stop-color="#000000" stop-opacity="0.88" />
         <stop offset="52%" stop-color="#000000" stop-opacity="0.56" />
         <stop offset="100%" stop-color="#000000" stop-opacity="0" />
@@ -711,8 +711,8 @@ ${SHARED_THEME_CSS}
       --globe-glow-core: #6366f1;
       --globe-glow-mid: #3b82f6;
       --globe-sweep-bright: #60a5fa;
-      --globe-aurora-opacity: 0.2;
-      --globe-rim-halo-opacity: 0.42;
+      --globe-aurora-opacity: 0.11;
+      --globe-rim-halo-opacity: 0.24;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -724,8 +724,8 @@ ${SHARED_THEME_CSS}
         --globe-glow-core: #8b5cf6;
         --globe-glow-mid: #2563eb;
         --globe-sweep-bright: #e0e7ff;
-        --globe-aurora-opacity: 0.32;
-        --globe-rim-halo-opacity: 0.62;
+        --globe-aurora-opacity: 0.18;
+        --globe-rim-halo-opacity: 0.36;
       }
     }
 
@@ -737,8 +737,8 @@ ${SHARED_THEME_CSS}
       --globe-glow-core: #8b5cf6;
       --globe-glow-mid: #2563eb;
       --globe-sweep-bright: #e0e7ff;
-      --globe-aurora-opacity: 0.32;
-      --globe-rim-halo-opacity: 0.62;
+      --globe-aurora-opacity: 0.18;
+      --globe-rim-halo-opacity: 0.36;
     }
 
     .hero-stage {
@@ -757,30 +757,6 @@ ${SHARED_THEME_CSS}
       overflow: hidden;
       pointer-events: none;
       z-index: 0;
-    }
-
-    .hero-stage-glow {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background:
-        radial-gradient(42% 58% at 18% 66%, color-mix(in srgb, var(--promo-violet) 22%, transparent) 0%, transparent 72%),
-        radial-gradient(46% 62% at 50% 42%, color-mix(in srgb, var(--promo-blue) 20%, transparent) 0%, transparent 74%),
-        radial-gradient(42% 58% at 82% 66%, color-mix(in srgb, var(--chart-up) 19%, transparent) 0%, transparent 72%);
-      opacity: 0.72;
-      animation: heroStageGlowBreathe 8.5s ease-in-out infinite alternate;
-      -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0.35) 86%, transparent 100%);
-      mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0.35) 86%, transparent 100%);
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) .hero-stage-glow {
-        opacity: 0.95;
-      }
-    }
-
-    :root[data-theme="dark"] .hero-stage-glow {
-      opacity: 0.95;
     }
 
     .hero-globe-svg {
@@ -806,36 +782,36 @@ ${SHARED_THEME_CSS}
 
     .globe-rim-halo {
       fill: none;
-      stroke-width: 12;
+      stroke-width: 9;
       opacity: var(--globe-rim-halo-opacity);
       animation: globeRimGlowBreathe 5.5s ease-in-out infinite alternate;
     }
 
     .globe-rim-dots {
       fill: none;
-      stroke-width: 2.7;
+      stroke-width: 2.1;
       stroke-linecap: round;
-      opacity: 0.78;
+      opacity: 0.68;
     }
 
     .globe-rim-dots-outer {
       fill: none;
       stroke: var(--globe-dot);
-      stroke-width: 1.5;
-      stroke-opacity: 0.22;
+      stroke-width: 1.25;
+      stroke-opacity: 0.2;
       stroke-linecap: round;
     }
 
     .globe-rim-sweep {
       fill: none;
-      stroke-width: 3.1;
+      stroke-width: 2.3;
       stroke-linecap: round;
       stroke-dasharray: 0.1 2.1 0.1 2.1 0.1 2.1 0.1 2.1 0.1 2.1 0.1 89;
       animation: globeRimSweep 8.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
 
     .globe-rim-sweep-2 {
-      stroke-width: 2.4;
+      stroke-width: 1.85;
       stroke-dasharray: 0.1 2.2 0.1 2.2 0.1 2.2 0.1 93;
       animation: globeRimSweepRev 10.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
       animation-delay: -4.2s;
@@ -853,42 +829,42 @@ ${SHARED_THEME_CSS}
 
     .globe-dot-l0 {
       stroke: var(--globe-dot);
-      stroke-width: 3.2;
-      stroke-opacity: 0.56;
+      stroke-width: 2.45;
+      stroke-opacity: 0.52;
       stroke-linecap: round;
     }
 
     .globe-dot-l1 {
       stroke: var(--globe-dot);
-      stroke-width: 2.7;
-      stroke-opacity: 0.42;
+      stroke-width: 2.05;
+      stroke-opacity: 0.39;
       stroke-linecap: round;
     }
 
     .globe-dot-l2 {
       stroke: var(--globe-dot);
-      stroke-width: 2.2;
-      stroke-opacity: 0.3;
+      stroke-width: 1.7;
+      stroke-opacity: 0.28;
       stroke-linecap: round;
     }
 
     .globe-dot-l3 {
       stroke: var(--globe-dot);
-      stroke-width: 1.8;
-      stroke-opacity: 0.2;
+      stroke-width: 1.35;
+      stroke-opacity: 0.19;
       stroke-linecap: round;
     }
 
     .globe-dot-l4 {
       stroke: var(--globe-dot);
-      stroke-width: 1.35;
-      stroke-opacity: 0.12;
+      stroke-width: 1.05;
+      stroke-opacity: 0.11;
       stroke-linecap: round;
     }
 
     .globe-led-dots {
       fill: none;
-      stroke-width: 3.3;
+      stroke-width: 2.55;
       stroke-linecap: round;
       animation: globeLedTwinkle 4.2s ease-in-out infinite;
     }
@@ -929,11 +905,6 @@ ${SHARED_THEME_CSS}
     .b-d2 .globe-beacon-halo { animation-delay: -0.9s; }
     .b-d3 .globe-beacon-halo { animation-delay: -1.8s; }
     .b-d4 .globe-beacon-halo { animation-delay: -2.6s; }
-
-    @keyframes heroStageGlowBreathe {
-      0% { opacity: 0.58; transform: scale(0.985); }
-      100% { opacity: 0.92; transform: scale(1.02); }
-    }
 
     @keyframes globeAuroraBreathe {
       0% { opacity: calc(var(--globe-aurora-opacity) * 0.72); transform: translateY(3px); }
@@ -985,7 +956,6 @@ ${SHARED_THEME_CSS}
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .hero-stage-glow,
       .globe-aurora-group,
       .globe-aura-core,
       .globe-rim-halo,
@@ -999,12 +969,12 @@ ${SHARED_THEME_CSS}
       }
     }
 
-    /* Registry Stats Hero Strip — centered 3-stat band inside the half-globe center */
+    /* Registry Stats Hero Strip — centered along the globe's horizontal diameter */
     .hero-stats {
       position: relative;
       z-index: 1;
       margin: 0 auto;
-      padding: 96px 0 58px;
+      padding: 156px 0 40px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1015,7 +985,7 @@ ${SHARED_THEME_CSS}
       content: "";
       position: absolute;
       left: 50%;
-      top: 56%;
+      top: 74%;
       width: min(700px, 94vw);
       height: 150px;
       transform: translate(-50%, -50%);
@@ -1891,7 +1861,7 @@ ${SHARED_THEME_CSS}
       .highlights { grid-template-columns: 1fr; }
       .hero-globe-wrap { inset: 0 -14px -16px; }
       .hero-globe-svg { height: 220px; }
-      .hero-stats { padding: 58px 0 36px; }
+      .hero-stats { padding: 92px 0 30px; }
       .hero-stat { padding: 6px 16px; }
       .hero-stat-val { font-size: 26px; }
     }
@@ -1937,7 +1907,6 @@ ${SHARED_THEME_CSS}
   <div class="page-shell">
     <section class="hero-stage" aria-label="Registry overview and market highlights">
       <div class="hero-globe-wrap" aria-hidden="true">
-        <div class="hero-stage-glow"></div>
         ${HERO_HALF_GLOBE_SVG}
       </div>
       <div class="hero-stats">
