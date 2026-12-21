@@ -43,6 +43,7 @@ import {
 } from "./sources/launchpads.js";
 import { fetchOrcaWhitelistedSource } from "./sources/orca.js";
 import { fetchRaydiumMintListSource } from "./sources/raydium.js";
+import { renderShowcaseHtml } from "./showcase.js";
 import { fetchSanctumLstSource } from "./sources/sanctum.js";
 import {
   type OnChainMintInspection,
@@ -500,9 +501,9 @@ afterEach(() => {
 });
 
 describe("data/curated.json & data/blocked.json integrity", () => {
-  it("contains 161 unique, strictly valid canonical Solana mainnet mints and 7 permanent safety-blocked mints", () => {
+  it("contains 168 unique, strictly valid canonical Solana mainnet mints and 7 permanent safety-blocked mints", () => {
     expect(Array.isArray(rawCuratedData)).toBe(true);
-    expect(rawCuratedData.length).toBe(161);
+    expect(rawCuratedData.length).toBe(168);
 
     const seenMints = new Set<string>();
     for (let i = 0; i < rawCuratedData.length; i += 1) {
@@ -520,7 +521,7 @@ describe("data/curated.json & data/blocked.json integrity", () => {
       }
     }
 
-    expect(getCuratedSeed().length).toBe(161);
+    expect(getCuratedSeed().length).toBe(168);
     const staticBlocked = getStaticBlockedMints();
     expect(staticBlocked.length).toBe(7);
     // Insolvent Sollet bridge mints must never appear in curated.json
@@ -914,9 +915,9 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       "jupiter",
       "coingecko",
     ]);
-    // 161 curated + NVDAx + FLAG + JUP22 + wOBSCURE = 165 (CG_ONLY_MINT excluded!)
-    expect(body.totalCount).toBe(165);
-    expect(body.tokens).toHaveLength(165);
+    // 168 curated + NVDAx + FLAG + JUP22 + wOBSCURE = 172 (CG_ONLY_MINT excluded!)
+    expect(body.totalCount).toBe(172);
+    expect(body.tokens).toHaveLength(172);
     expect(body.blockedMints).toEqual(
       getStaticBlockedMints()
         .map((b) => b.mint)
@@ -934,7 +935,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const obscureIdx = body.tokens.findIndex(
       (t) => t.mint === WRAPPED_RANK1_MINT,
     );
-    expect(obscureIdx).toBeGreaterThanOrEqual(161);
+    expect(obscureIdx).toBeGreaterThanOrEqual(168);
 
     // Exact token shape check on SOL (merged across all 4 sources)
     const sol = body.tokens.find((t) => t.mint === SOL_MINT);
@@ -1029,8 +1030,8 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const worker = new PennysiaTokensWorker(createFakeExecutionContext(), env);
 
     const rpcPayload = await worker.getPrivateRegistry();
-    expect(rpcPayload.totalCount).toBe(161);
-    expect(rpcPayload.verifiedCount).toBe(161);
+    expect(rpcPayload.totalCount).toBe(168);
+    expect(rpcPayload.verifiedCount).toBe(168);
     expect(rpcPayload.verifiedMints).toContain(SOL_MINT);
     expect(rpcPayload.blockedMints).toEqual(
       getStaticBlockedMints()
@@ -1062,7 +1063,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       getPrivateRegistry(env, { nowMs: 1_800_000_000_000 }),
     ]);
 
-    expect(a.totalCount).toBe(165);
+    expect(a.totalCount).toBe(172);
     expect(b).toBe(a);
     expect(c).toBe(a);
     const callsAfterFirst = fetchCount;
@@ -1097,10 +1098,10 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual({
       ok: true,
-      count: 161,
-      totalCount: 161,
+      count: 168,
+      totalCount: 168,
       pricedCount: 0,
-      categorizedCount: 161,
+      categorizedCount: 168,
       cacheState: "fresh",
       sourcesActive: ["pennysia"],
     });
@@ -1643,7 +1644,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Perps");
     expect(html).toContain("AI &amp; DePIN");
     expect(html).not.toContain("Verified only");
-    expect(html).toContain("164 tokens");
+    expect(html).toContain("171 tokens");
     expect(html).toContain("4 sources");
     expect(html).toContain('data-sort="rank"');
     expect(html).toContain('property="og:title"');
@@ -5249,5 +5250,67 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(browseMainRule![0]).toContain("background: var(--bg);");
     expect(resultsRule).not.toBeNull();
     expect(resultsRule![0]).toContain("background: var(--bg);");
+  });
+
+  it("includes the 7 DefiLlama institutional Solana stablecoins with issuer classification and keeps Tracked Liquidity label with clarified tooltip", async () => {
+    const seedBySym = new Map(getCuratedSeed().map((t) => [t.symbol, t]));
+    const expected: Array<{
+      symbol: string;
+      mint: string;
+      issuerId: string;
+    }> = [
+      { symbol: "SOFID", mint: "APhcqtzE73es3KAGiVksZFMLGwJDiAey5qZKUrQHEHfS", issuerId: "sofi" },
+      { symbol: "M", mint: "mzerojk9tg56ebsrEAhfkyc9VgKjTW2zDqp6C5mhjzH", issuerId: "m0" },
+      { symbol: "SQUSD", mint: "8D9XrAWLNHYY3skSrpgkcwrr3zTp7Jr5pkiQyjfsiv7t", issuerId: "bridge-xyz" },
+      { symbol: "cfUSD", mint: "9Qh5igeYVb9ZC6s6BfNaffycTiNTqv9KhL432LdqyT4Y", issuerId: "brale" },
+      { symbol: "USDB", mint: "ENL66PGy8d8j5KNqLtCcg4uidDUac5ibt45wbjH9REzB", issuerId: "bridge-xyz" },
+      { symbol: "USDK", mint: "usdkbee86pkLyRmxfFCdkyySpxRb5ndCxVsK2BkRXwX", issuerId: "m0" },
+      { symbol: "TAKO", mint: "He1ZD1o5WTUCHz5QoVMSdfhZjyqecVgYK75TUg95rnhL", issuerId: "bridge-xyz" },
+    ];
+
+    for (const item of expected) {
+      const tok = seedBySym.get(item.symbol);
+      expect(tok, item.symbol).toBeDefined();
+      expect(tok!.mint, item.symbol).toBe(item.mint);
+      expect(tok!.lists, item.symbol).toContain("stablecoins");
+      const origin = classifyTokenOrigin({
+        mint: tok!.mint,
+        symbol: tok!.symbol,
+        name: tok!.name,
+        lists: tok!.lists,
+        sources: ["pennysia"],
+        launchpad: null,
+      });
+      expect(origin.issuer?.id, item.symbol).toBe(item.issuerId);
+    }
+
+    const res = await handleRequest(
+      new Request("https://tokens.pennysia.com/"),
+      makeEnv(),
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("<span>Tracked Liquidity</span>");
+    expect(html).not.toContain("Tracked DEX Liquidity");
+    expect(html).toContain("Live on-chain pool &amp; venue liquidity");
+
+    // Ensure issuer logos map cleanly for all 4 issuers when tokens are present
+    const seededTokens = buildRegistrySnapshot({
+      seed: getCuratedSeed(),
+      nowMs: 1797852480000,
+    }).tokens;
+    const brandLogos = buildBrandLogoIndex(seededTokens);
+    for (const id of ["sofi", "m0", "bridge-xyz", "brale"]) {
+      expect(brandLogos.issuerLogos[id], id).toBeDefined();
+    }
+    const withLiq = renderShowcaseHtml({
+      tokens: seededTokens.map((t, i) =>
+        i === 0 ? { ...t, market: { ...t.market, liquidityUsd: 1000 } } : t,
+      ),
+      nonce: "testnonce",
+      updatedAt: 1797852480000,
+    });
+    expect(withLiq).toContain("excludes idle wallet &amp; exchange supply");
+    expect(withLiq).not.toContain("Tracked DEX Liquidity");
   });
 });

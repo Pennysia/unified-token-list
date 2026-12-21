@@ -522,7 +522,10 @@ const BRAND_ISSUER_SYMBOL_PREFS: Record<string, string[]> = {
   republic: ["PREOPAI"],
   securitize: ["SECZ", "BUIDL"],
   "neuberger-berman": ["HINC"],
-  m0: ["WM"],
+  m0: ["M", "WM", "USDK"],
+  sofi: ["SOFID"],
+  "bridge-xyz": ["USDB", "SQUSD", "TAKO", "OUSD"],
+  brale: ["CFUSD"],
   nest: ["nOPAL"],
   obligate: ["OTFY"],
 };

@@ -731,8 +731,8 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     liquidCount > 0 ? formatCompactUsd(totalLiquidityUsd) : "—";
   const liquiditySub =
     liquidCount > 0
-      ? `Across ${liquidCount.toLocaleString("en-US")} liquid Solana assets`
-      : "Live on-chain DEX pool depth";
+      ? `On-chain pool & venue liquidity across ${liquidCount.toLocaleString("en-US")} Solana assets (excludes idle wallet & exchange supply)`
+      : "Live on-chain pool & venue liquidity";
 
   const { featured, highestVolume, biggestGainer, biggestLoser } =
     pickHighlightCards(tokens);
