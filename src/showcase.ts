@@ -966,11 +966,12 @@ ${SHARED_THEME_CSS}
       white-space: nowrap;
     }
 
-    /* Borderless, Transparent-Canvas TokenList matching apps/web TokenList.module.css */
+    /* Rounded bordered table frame with distinct header band (overflow: clip preserves sticky thead) */
     .table-card {
-      border: 0;
-      border-radius: 0;
-      background: transparent;
+      border: 1px solid var(--border-light);
+      border-radius: 16px;
+      background: var(--card);
+      overflow: clip;
     }
 
     .table-scroll {
@@ -993,12 +994,20 @@ ${SHARED_THEME_CSS}
       font-weight: 500;
       letter-spacing: 0.01em;
       color: var(--muted-head);
-      padding: 10px 12px;
+      padding: 11px 12px;
       border-bottom: 1px solid var(--border-light);
-      background: var(--thead-bg);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      background: var(--surface);
       white-space: nowrap;
+    }
+
+    thead th:first-child,
+    td:first-child {
+      padding-left: 16px;
+    }
+
+    thead th:last-child,
+    td:last-child {
+      padding-right: 16px;
     }
 
     thead th.col-num,
@@ -1009,14 +1018,16 @@ ${SHARED_THEME_CSS}
 
     thead th.col-rank,
     td.col-rank {
-      width: 42px;
-      padding-left: 8px;
-      padding-right: 4px;
-      color: var(--text-low);
-      font-size: 13px;
-      font-weight: 400;
+      width: 48px;
+      padding-right: 6px;
       text-align: left;
       white-space: nowrap;
+    }
+
+    td.col-rank {
+      color: var(--text-low);
+      font-size: 13.5px;
+      font-weight: 400;
     }
 
     thead th.col-name,
@@ -1200,21 +1211,21 @@ ${SHARED_THEME_CSS}
       flex: none;
     }
 
-    .col-price {
+    td.col-price {
       font-size: 15px;
       font-weight: 500;
       color: var(--price-ink);
     }
 
-    .col-change {
+    td.col-change {
       font-size: 15px;
       font-weight: 400;
     }
 
-    .col-mcap,
-    .col-vol,
-    .col-liq,
-    .col-holders {
+    td.col-mcap,
+    td.col-vol,
+    td.col-liq,
+    td.col-holders {
       font-size: 15px;
       font-weight: 400;
       color: var(--text-extra-high);
@@ -1231,7 +1242,7 @@ ${SHARED_THEME_CSS}
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 22px 12px 6px;
+      padding: 18px 12px 20px;
       border-top: 1px solid var(--border-light);
       background: transparent;
     }
@@ -1287,21 +1298,21 @@ ${SHARED_THEME_CSS}
       thead th.col-name,
       td.col-name {
         width: auto;
-        padding-left: 0;
+        padding-left: 12px;
       }
       thead th.col-price,
       td.col-price {
         width: 88px;
         padding-right: 4px;
-        font-size: 14px;
       }
+      td.col-price { font-size: 14px; }
       thead th.col-change,
       td.col-change {
-        width: 74px;
+        width: 80px;
         padding-left: 8px;
-        padding-right: 0;
-        font-size: 13.5px;
+        padding-right: 12px;
       }
+      td.col-change { font-size: 13.5px; }
       .row-token-link { gap: 10px; }
       .row-token-id { max-width: min(calc(100% - 42px), 130px); }
       .row-spark-svg {
@@ -1336,14 +1347,15 @@ ${SHARED_THEME_CSS}
       td.col-price {
         width: 84px;
         padding-right: 4px;
-        font-size: 13.5px;
       }
+      td.col-price { font-size: 13.5px; }
       thead th.col-change,
       td.col-change {
-        width: 70px;
+        width: 78px;
         padding-left: 8px;
-        font-size: 13px;
+        padding-right: 12px;
       }
+      td.col-change { font-size: 13px; }
       .row-sym-primary { font-size: 14px; }
       .row-name-sub { font-size: 12px; }
     }
