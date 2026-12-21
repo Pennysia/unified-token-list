@@ -135,10 +135,10 @@ const INFO_ICON_SVG = `<svg class="hero-info-ico" width="13" height="13" viewBox
  * Computed once at module load; pure SVG attributes + CSS keyframes (100% CSP safe).
  */
 function buildHeroHalfGlobeSvg(): string {
-  const cx = 600;
-  const cy = 418;
-  const R = 362;
-  const tilt = (16 * Math.PI) / 180;
+  const cx = 480;
+  const cy = 468;
+  const R = 440;
+  const tilt = (15 * Math.PI) / 180;
   const cosT = Math.cos(tilt);
   const sinT = Math.sin(tilt);
   const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -161,12 +161,12 @@ function buildHeroHalfGlobeSvg(): string {
 
   // 1. Latitude rings (front visible hemisphere, cropped to upper viewBox)
   const latPaths: string[] = [];
-  for (const latDeg of [10, 22, 34, 46, 58, 70]) {
+  for (const latDeg of [16, 28, 40, 52, 64, 76]) {
     let seg = "";
     let penDown = false;
     for (let lon = -90; lon <= 90; lon += 4) {
       const p = project(latDeg, lon);
-      if (p.z > 0.02 && p.y <= 326) {
+      if (p.z > 0.02 && p.y <= 286) {
         seg += `${penDown ? "L" : "M"}${r1(p.x)} ${r1(p.y)}`;
         penDown = true;
       } else {
@@ -181,9 +181,9 @@ function buildHeroHalfGlobeSvg(): string {
   for (const lonDeg of [-76, -57, -38, -19, 0, 19, 38, 57, 76]) {
     let seg = "";
     let penDown = false;
-    for (let lat = 6; lat <= 88; lat += 3) {
+    for (let lat = 12; lat <= 88; lat += 3) {
       const p = project(lat, lonDeg);
-      if (p.z > 0.02 && p.y <= 326) {
+      if (p.z > 0.02 && p.y <= 286) {
         seg += `${penDown ? "L" : "M"}${r1(p.x)} ${r1(p.y)}`;
         penDown = true;
       } else {
@@ -201,21 +201,20 @@ function buildHeroHalfGlobeSvg(): string {
   let dotsMid = "";
   let dotsFar = "";
   const dotBands = [
-    { lat: 14, step: 7.5 },
-    { lat: 21, step: 8 },
-    { lat: 28, step: 8.5 },
-    { lat: 35, step: 9 },
-    { lat: 42, step: 10 },
-    { lat: 49, step: 11.5 },
-    { lat: 56, step: 13.5 },
-    { lat: 63, step: 16 },
-    { lat: 70, step: 20 },
-    { lat: 77, step: 28 },
+    { lat: 20, step: 7 },
+    { lat: 27, step: 7.5 },
+    { lat: 34, step: 8 },
+    { lat: 41, step: 8.5 },
+    { lat: 48, step: 9.5 },
+    { lat: 55, step: 11 },
+    { lat: 62, step: 13 },
+    { lat: 69, step: 16 },
+    { lat: 76, step: 22 },
   ];
   for (const band of dotBands) {
     for (let lon = -86; lon <= 86; lon += band.step) {
       const p = project(band.lat, lon);
-      if (p.z <= 0.08 || p.y > 316 || p.y < 18) continue;
+      if (p.z <= 0.08 || p.y > 276 || p.y < 24) continue;
       const cmd = `M${r1(p.x)} ${r1(p.y)}h0`;
       if (p.z > 0.72) dotsNear += cmd;
       else if (p.z > 0.4) dotsMid += cmd;
@@ -235,20 +234,20 @@ function buildHeroHalfGlobeSvg(): string {
     const my = Math.min(a.y, b.y) - lift;
     return `M${r1(a.x)} ${r1(a.y)} Q${r1(mx)} ${r1(my)} ${r1(b.x)} ${r1(b.y)}`;
   };
-  const orbitViolet = buildOrbitArc([24, -68], [52, 42], 74);
-  const orbitBlue = buildOrbitArc([46, -54], [22, 66], 62);
-  const orbitGreen = buildOrbitArc([18, -32], [40, 74], 54);
+  const orbitViolet = buildOrbitArc([28, -64], [54, 38], 66);
+  const orbitBlue = buildOrbitArc([48, -50], [26, 62], 56);
+  const orbitGreen = buildOrbitArc([24, -28], [44, 68], 48);
 
   // 5. Network beacon nodes along the hemisphere
   const beacons: Array<{ lat: number; lon: number; tone: string; delayCls: string }> = [
-    { lat: 54, lon: -42, tone: "violet", delayCls: "b-d1" },
-    { lat: 36, lon: -66, tone: "blue", delayCls: "b-d2" },
-    { lat: 64, lon: 14, tone: "violet", delayCls: "b-d3" },
-    { lat: 48, lon: 48, tone: "green", delayCls: "b-d1" },
-    { lat: 28, lon: 68, tone: "blue", delayCls: "b-d4" },
-    { lat: 68, lon: -18, tone: "green", delayCls: "b-d2" },
-    { lat: 24, lon: -56, tone: "violet", delayCls: "b-d4" },
-    { lat: 34, lon: 54, tone: "green", delayCls: "b-d3" },
+    { lat: 56, lon: -40, tone: "violet", delayCls: "b-d1" },
+    { lat: 38, lon: -62, tone: "blue", delayCls: "b-d2" },
+    { lat: 66, lon: 14, tone: "violet", delayCls: "b-d3" },
+    { lat: 50, lon: 46, tone: "green", delayCls: "b-d1" },
+    { lat: 32, lon: 64, tone: "blue", delayCls: "b-d4" },
+    { lat: 70, lon: -18, tone: "green", delayCls: "b-d2" },
+    { lat: 28, lon: -52, tone: "violet", delayCls: "b-d4" },
+    { lat: 36, lon: 50, tone: "green", delayCls: "b-d3" },
   ];
   const beaconMarkup = beacons
     .map((b) => {
@@ -261,7 +260,7 @@ function buildHeroHalfGlobeSvg(): string {
 
   const rimArc = `M${cx - R} ${cy} A${R} ${R} 0 0 1 ${cx + R} ${cy}`;
 
-  return `<svg class="hero-globe-svg" viewBox="0 0 1200 340" width="1200" height="340" preserveAspectRatio="xMidYMax meet" fill="none" aria-hidden="true">
+  return `<svg class="hero-globe-svg" viewBox="0 0 960 280" width="960" height="280" preserveAspectRatio="xMidYMax meet" fill="none" aria-hidden="true">
     <defs>
       <filter id="globe-aurora-blur" x="-30%" y="-40%" width="160%" height="180%">
         <feGaussianBlur stdDeviation="34" />
@@ -311,21 +310,21 @@ function buildHeroHalfGlobeSvg(): string {
         <stop offset="93%" stop-color="#ffffff" stop-opacity="0.22" />
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
       </linearGradient>
-      <radialGradient id="globe-center-veil" cx="50%" cy="66%" r="30%">
+      <radialGradient id="globe-center-veil" cx="50%" cy="62%" r="32%">
         <stop offset="0%" stop-color="#000000" stop-opacity="0.54" />
         <stop offset="55%" stop-color="#000000" stop-opacity="0.18" />
         <stop offset="100%" stop-color="#000000" stop-opacity="0" />
       </radialGradient>
       <mask id="globe-fade-mask">
-        <rect x="0" y="0" width="1200" height="340" fill="url(#globe-vert-fade)" />
-        <rect x="0" y="0" width="1200" height="340" fill="url(#globe-center-veil)" />
+        <rect x="0" y="0" width="960" height="280" fill="url(#globe-vert-fade)" />
+        <rect x="0" y="0" width="960" height="280" fill="url(#globe-center-veil)" />
       </mask>
     </defs>
     <g mask="url(#globe-fade-mask)">
       <g class="globe-aurora-group" filter="url(#globe-aurora-blur)">
-        <ellipse class="globe-aurora-blob aurora-violet" cx="430" cy="145" rx="185" ry="62" />
-        <ellipse class="globe-aurora-blob aurora-blue" cx="600" cy="96" rx="220" ry="58" />
-        <ellipse class="globe-aurora-blob aurora-green" cx="770" cy="145" rx="185" ry="62" />
+        <ellipse class="globe-aurora-blob aurora-violet" cx="310" cy="118" rx="185" ry="58" />
+        <ellipse class="globe-aurora-blob aurora-blue" cx="480" cy="70" rx="220" ry="54" />
+        <ellipse class="globe-aurora-blob aurora-green" cx="650" cy="118" rx="185" ry="58" />
       </g>
       <circle class="globe-aura-core" cx="${cx}" cy="${cy}" r="${R + 28}" fill="url(#globe-aura-grad)" />
       <path class="globe-rim-halo" d="${rimArc}" stroke="url(#globe-rim-glow-grad)" filter="url(#globe-rim-blur)" />
@@ -751,12 +750,12 @@ ${SHARED_THEME_CSS}
       position: relative;
       isolation: isolate;
       margin: 0 auto;
-      padding-top: 20px;
+      padding-top: 6px;
     }
 
     .hero-globe-wrap {
       position: absolute;
-      inset: 14px -28px -12px;
+      inset: 2px -28px -20px;
       display: flex;
       align-items: flex-end;
       justify-content: center;
@@ -840,7 +839,7 @@ ${SHARED_THEME_CSS}
     }
 
     .globe-dots-drift {
-      transform-origin: 600px 418px;
+      transform-origin: 480px 468px;
       animation: globeRock 18s ease-in-out infinite alternate;
     }
 
@@ -1007,7 +1006,7 @@ ${SHARED_THEME_CSS}
       position: relative;
       z-index: 1;
       margin: 0 auto;
-      padding: 132px 0 72px;
+      padding: 96px 0 58px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1870,9 +1869,9 @@ ${SHARED_THEME_CSS}
 
     @media (max-width: 680px) {
       .highlights { grid-template-columns: 1fr; margin: 0 0 34px; }
-      .hero-stage { padding-top: 10px; }
-      .hero-globe-wrap { inset: 8px -14px -8px; }
-      .hero-stats { padding: 78px 0 42px; }
+      .hero-stage { padding-top: 4px; }
+      .hero-globe-wrap { inset: 2px -14px -10px; }
+      .hero-stats { padding: 58px 0 36px; }
       .hero-stat { padding: 6px 16px; }
       .hero-stat-val { font-size: 26px; }
     }
