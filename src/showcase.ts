@@ -1221,15 +1221,17 @@ ${SHARED_THEME_CSS}
       mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.6) 62%, transparent 100%);
     }
 
-    /* Inner TokenCard surface matching HeroPromoShell.module.css (.inner) */
+    /* Inner TokenCard surface with 1px gradient border matching title color -> transparent */
     .tc-card {
       flex: 1 1 auto;
       display: flex;
       flex-direction: column;
       min-width: 0;
-      border: 1px solid var(--hl-title-color);
+      border: 1px solid transparent;
       border-radius: 14px;
-      background: var(--bg);
+      background:
+        linear-gradient(var(--bg), var(--bg)) padding-box,
+        linear-gradient(180deg, var(--hl-title-color) 0%, transparent 100%) border-box;
       color: var(--text-extra-high);
       text-decoration: none;
       overflow: hidden;
@@ -1247,20 +1249,12 @@ ${SHARED_THEME_CSS}
       :root:not([data-theme="light"]) .hl-tone-blue { --hl-title-color: #3b82f6; }
       :root:not([data-theme="light"]) .hl-tone-green { --hl-title-color: #10b981; }
       :root:not([data-theme="light"]) .hl-tone-red { --hl-title-color: #ef4444; }
-
-      :root:not([data-theme="light"]) .tc-card {
-        background: var(--bg);
-      }
     }
 
     :root[data-theme="dark"] .hl-tone-violet { --hl-title-color: #8b5cf6; }
     :root[data-theme="dark"] .hl-tone-blue { --hl-title-color: #3b82f6; }
     :root[data-theme="dark"] .hl-tone-green { --hl-title-color: #10b981; }
     :root[data-theme="dark"] .hl-tone-red { --hl-title-color: #ef4444; }
-
-    :root[data-theme="dark"] .tc-card {
-      background: var(--bg);
-    }
 
     .tc-card-empty {
       align-items: center;
