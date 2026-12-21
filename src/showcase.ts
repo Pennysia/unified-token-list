@@ -1149,22 +1149,14 @@ ${SHARED_THEME_CSS}
     }
 
     .hl-shell {
-      --hl-top: var(--promo-tone);
-      --hl-mid: var(--promo-tone-end);
+      --hl-title-color: var(--promo-tone);
       display: flex;
       flex-direction: column;
       min-width: 0;
-      padding: 0 2px 2px;
-      border-radius: 16px;
-      overflow: hidden;
-      background: radial-gradient(
-        ellipse 68% 96% at 50% 0%,
-        var(--hl-top) 0%,
-        color-mix(in srgb, var(--hl-top) 90%, transparent) 38%,
-        color-mix(in srgb, var(--hl-mid) 40%, transparent) 68%,
-        color-mix(in srgb, var(--hl-mid) 12%, transparent) 86%,
-        transparent 100%
-      );
+      padding: 0;
+      border-radius: 0;
+      overflow: visible;
+      background: transparent;
     }
 
     .hl-tone-blue {
@@ -1190,25 +1182,45 @@ ${SHARED_THEME_CSS}
     .hl-strip {
       display: flex;
       align-items: center;
-      justify-content: center;
-      text-align: center;
+      justify-content: flex-start;
+      text-align: left;
       gap: 8px;
       flex: none;
-      min-height: 36px;
-      padding: 0 14px;
-      color: #ffffff;
+      min-height: 24px;
+      padding: 0 15px 6px;
       background: transparent;
     }
 
     .hl-strip-title {
-      color: #ffffff;
+      position: relative;
+      isolation: isolate;
+      display: inline-flex;
+      align-items: center;
+      color: var(--hl-title-color);
       font-size: 13.5px;
       font-weight: 600;
       letter-spacing: -0.015em;
-      line-height: 1;
+      line-height: 1.2;
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      overflow: visible;
+    }
+
+    .hl-strip-title::before {
+      content: "";
+      position: absolute;
+      inset: -8px -18px;
+      z-index: -1;
+      pointer-events: none;
+      background: radial-gradient(
+        ellipse 70% 72% at 50% 50%,
+        color-mix(in srgb, var(--bg) 52%, transparent) 0%,
+        color-mix(in srgb, var(--bg) 18%, transparent) 60%,
+        transparent 100%
+      );
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.55) 60%, transparent 100%);
+      mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.55) 60%, transparent 100%);
     }
 
     /* Inner TokenCard surface matching HeroPromoShell.module.css (.inner) */
@@ -1234,8 +1246,7 @@ ${SHARED_THEME_CSS}
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) .hl-shell {
-        --hl-top: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
-        --hl-mid: color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d);
+        --hl-title-color: color-mix(in srgb, var(--promo-tone) 68%, #ffffff);
       }
 
       :root:not([data-theme="light"]) .tc-card {
@@ -1244,8 +1255,7 @@ ${SHARED_THEME_CSS}
     }
 
     :root[data-theme="dark"] .hl-shell {
-      --hl-top: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
-      --hl-mid: color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d);
+      --hl-title-color: color-mix(in srgb, var(--promo-tone) 68%, #ffffff);
     }
 
     :root[data-theme="dark"] .tc-card {
