@@ -126,6 +126,7 @@ function buildLogoMarkup(
 const FLAME_ICON_SVG = `<svg class="tc-ico" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 2.2c.7 3.4 3.4 5.5 5 7.7 1.2 1.7 2 3.6 2 5.5a7.5 7.5 0 0 1-15 0c0-2.6 1.2-4.8 2.8-6.4.1 1.9.8 3.2 2.1 3.8-.5-3.9.9-7.5 3.1-10.6Z"/></svg>`;
 const LIQUIDITY_ICON_SVG = `<svg class="tc-ico" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.4c-3.9 5.1-7 8.7-7 12.1a7 7 0 0 0 14 0c0-3.4-3.1-7-7-12.1Zm-1.4 15.1a3.6 3.6 0 0 1-2.6-3.3c0-.5.4-.8.8-.8s.8.3.8.8a2 2 0 0 0 1.5 1.8c.4.1.7.5.6 1-.1.4-.5.6-1.1.5Z"/></svg>`;
 const HOLDERS_ICON_SVG = `<svg class="tc-ico" width="14" height="13" viewBox="0 0 26 24" aria-hidden="true"><circle cx="17.5" cy="8" r="3.4" fill="currentColor" opacity="0.6"/><path d="M11.6 20.5a6 6 0 0 1 12 0z" fill="currentColor" opacity="0.6"/><circle cx="9.5" cy="7.5" r="4" fill="currentColor"/><path d="M2 21a7.5 7.5 0 0 1 15 0z" fill="currentColor"/></svg>`;
+const SORT_TRIANGLES_SVG = `<svg class="sort-triangles" width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><path class="sort-tri sort-tri-up" d="M4 1L7.2 4.6H0.8L4 1Z"/><path class="sort-tri sort-tri-down" d="M4 11L0.8 7.4H7.2L4 11Z"/></svg>`;
 
 function hasSparkline(token: RegistryToken): boolean {
   return Boolean(
@@ -1080,12 +1081,24 @@ ${SHARED_THEME_CSS}
       color: var(--text-high);
     }
 
-    .sort-caret {
-      font-size: 10px;
-      opacity: 0.45;
+    .sort-triangles {
+      flex: none;
+      display: inline-block;
+      vertical-align: middle;
+      margin-left: 1px;
     }
 
-    .sort-btn.is-sorted .sort-caret { opacity: 1; }
+    .sort-tri {
+      fill: var(--text-extra-low);
+      opacity: 0.65;
+      transition: fill 120ms ease, opacity 120ms ease;
+    }
+
+    .sort-btn[data-sort-dir="asc"] .sort-tri-up,
+    .sort-btn[data-sort-dir="desc"] .sort-tri-down {
+      fill: var(--text-extra-high);
+      opacity: 1;
+    }
 
     tbody tr.dir-row {
       height: 64px;
@@ -1423,28 +1436,28 @@ ${SHARED_THEME_CSS}
           <thead>
             <tr>
               <th class="col-rank">
-                <button type="button" class="sort-btn is-sorted" data-sort="rank" title="Reset to default rank order"># <span class="sort-caret" aria-hidden="true">&#9650;</span></button>
+                <button type="button" class="sort-btn is-sorted" data-sort="rank" data-sort-dir="asc" title="Reset to default rank order"># ${SORT_TRIANGLES_SVG}</button>
               </th>
               <th class="col-name">
-                <button type="button" class="sort-btn" data-sort="name">Token <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="name">Token ${SORT_TRIANGLES_SVG}</button>
               </th>
               <th class="col-num col-price">
-                <button type="button" class="sort-btn" data-sort="price">Price <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="price">Price ${SORT_TRIANGLES_SVG}</button>
               </th>
               <th class="col-num col-change">
-                <button type="button" class="sort-btn" data-sort="change24h">24h <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="change24h">24h ${SORT_TRIANGLES_SVG}</button>
               </th>
               <th class="col-num col-mcap">
-                <button type="button" class="sort-btn" data-sort="mcap">Market Cap <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="mcap">Market Cap ${SORT_TRIANGLES_SVG}</button>
               </th>
               <th class="col-num col-vol">
-                <button type="button" class="sort-btn" data-sort="vol24h">${FLAME_ICON_SVG}<span>Volume</span> <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="vol24h">${FLAME_ICON_SVG}<span>Volume</span> ${SORT_TRIANGLES_SVG}</button>
               </th>
               <th class="col-num col-liq">
-                <button type="button" class="sort-btn" data-sort="liq">${LIQUIDITY_ICON_SVG}<span>Liquidity</span> <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="liq">${LIQUIDITY_ICON_SVG}<span>Liquidity</span> ${SORT_TRIANGLES_SVG}</button>
               </th>
               <th class="col-num col-holders">
-                <button type="button" class="sort-btn" data-sort="holders">${HOLDERS_ICON_SVG}<span>Holders</span> <span class="sort-caret" aria-hidden="true"></span></button>
+                <button type="button" class="sort-btn" data-sort="holders">${HOLDERS_ICON_SVG}<span>Holders</span> ${SORT_TRIANGLES_SVG}</button>
               </th>
             </tr>
           </thead>
@@ -1759,13 +1772,12 @@ ${rowsHtml}
           const isRankDefault = key === "rank" && sortKey === "default";
           const active = key === sortKey || isRankDefault;
           btn.classList.toggle("is-sorted", active);
-          const caret = btn.querySelector(".sort-caret");
-          if (caret) {
-            if (isRankDefault) {
-              caret.textContent = "\u25b2";
-            } else {
-              caret.textContent = active ? (sortDir === "asc" ? "\u25b2" : "\u25bc") : "";
-            }
+          if (isRankDefault) {
+            btn.setAttribute("data-sort-dir", "asc");
+          } else if (active) {
+            btn.setAttribute("data-sort-dir", sortDir);
+          } else {
+            btn.removeAttribute("data-sort-dir");
           }
         }
       }
