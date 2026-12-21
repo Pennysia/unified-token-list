@@ -1635,7 +1635,8 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("row-spark-svg");
     expect(html).toContain("Show 50 more");
     expect(html).toContain("Managed by");
-    expect(html).toContain("PENNYSIA");
+    expect(html).toContain("footer-brand-logo");
+    expect(html).not.toContain("Powered by CoinGecko API");
 
     // Pennysia brand SVG assets served cleanly (both light & dark logos)
     const logoRes = await handleRequest(

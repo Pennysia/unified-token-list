@@ -359,16 +359,15 @@ export function renderSiteFooterHtml(tradeBaseUrl: string): string {
   return `<footer class="site-footer">
     <div class="footer-inner">
       <div class="footer-left">
-        <img class="footer-icon" src="/favicon.svg" alt="" width="20" height="20" decoding="async" aria-hidden="true" />
-        <span class="footer-managed">Managed by <strong class="footer-brand">PENNYSIA</strong></span>
-        <span class="footer-dot" aria-hidden="true">&middot;</span>
-        <a class="footer-attrib" href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer">Powered by CoinGecko API</a>
+        <span class="footer-managed">Managed by</span>
+        <a class="footer-logo-link" href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer" aria-label="Pennysia">
+          <img class="footer-brand-logo brand-logo-light" src="/brand/logo-on-light.svg" alt="Pennysia" width="84" height="20" decoding="async" />
+          <img class="footer-brand-logo brand-logo-dark" src="/brand/logo-on-dark.svg" alt="Pennysia" width="84" height="20" decoding="async" />
+        </a>
       </div>
       <nav class="footer-links" aria-label="Footer links">
         <a href="${safeTradeBaseUrl}" target="_blank" rel="noopener noreferrer">Prime Broker</a>
-        <a href="/">Explore</a>
         <a href="/methodology">Methodology</a>
-        <a href="${safeTradeBaseUrl}/faq" target="_blank" rel="noopener noreferrer">FAQ</a>
         <a href="${safeTradeBaseUrl}/terms" target="_blank" rel="noopener noreferrer">Terms</a>
         <a href="${safeTradeBaseUrl}/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
       </nav>
@@ -1484,29 +1483,17 @@ export const SHARED_THEME_CSS = `
       gap: 8px;
     }
 
-    .footer-icon {
-      display: block;
-      width: 20px;
-      height: 20px;
-      border-radius: 5px;
-      flex: 0 0 20px;
-    }
-
-    .footer-brand {
-      color: var(--brand-ink);
-      font-weight: 700;
-      letter-spacing: 0.05em;
-      font-size: 12px;
-    }
-
-    .footer-dot { color: var(--text-extra-low); }
-    .footer-attrib {
-      font-size: 12px;
-      color: var(--text-low);
+    .footer-logo-link {
+      display: inline-flex;
+      align-items: center;
       text-decoration: none;
-      transition: color 120ms ease;
     }
-    .footer-attrib:hover { color: var(--text-extra-high); text-decoration: underline; }
+
+    .footer-brand-logo {
+      height: 18px;
+      width: auto;
+      flex: 0 0 auto;
+    }
 
     .footer-links {
       display: flex;
