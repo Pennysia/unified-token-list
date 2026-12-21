@@ -1077,8 +1077,8 @@ export const SHARED_THEME_CSS = `
 
     .mobile-search-btn {
       display: none;
-      width: 36px;
-      height: 36px;
+      width: 40px;
+      height: 40px;
       padding: 0;
       align-items: center;
       justify-content: center;
@@ -1548,6 +1548,14 @@ export const SHARED_THEME_CSS = `
 
     .footer-links a:hover { color: var(--text-extra-high); }
 
+    @media (max-width: 1080px), (hover: none) and (pointer: coarse) and (max-width: 1366px) {
+      .header-inner {
+        grid-template-columns: 1fr auto;
+      }
+      .header-center { display: none; }
+      .mobile-search-btn { display: inline-flex; }
+    }
+
     @media (max-width: 960px) {
       .header-nav { display: none; }
     }
@@ -1555,12 +1563,7 @@ export const SHARED_THEME_CSS = `
     @media (max-width: 820px) {
       .header-inner {
         padding: 0 16px;
-        grid-template-columns: auto 1fr auto;
         gap: 10px;
-      }
-      .header-search-trigger {
-        width: 100%;
-        max-width: 220px;
       }
       .page-shell { padding: 0 16px 48px; }
       .footer-inner { padding: 20px 16px 28px; }
@@ -1570,11 +1573,12 @@ export const SHARED_THEME_CSS = `
       .header-inner {
         height: 58px;
         padding: 0 14px;
-        grid-template-columns: 1fr auto;
         gap: 8px;
       }
-      .header-center { display: none; }
-      .mobile-search-btn { display: inline-flex; }
+      .mobile-search-btn {
+        width: 36px;
+        height: 36px;
+      }
       .theme-toggle-btn { width: 36px; height: 36px; }
       .brand { gap: 8px; }
       .brand-logo { height: 22px; }
