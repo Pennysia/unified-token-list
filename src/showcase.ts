@@ -751,35 +751,130 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     }),
   ].join("\n        ");
 
-  const CRYPTO_LIST_SET = new Set(["majors", "defi", "lsts", "memes", "ai", "depin"]);
-  const ssrMatchesTab = (t: RegistryToken, tabId: string): boolean => {
-    if (tabId === "all") return true;
-    if (tabId === "crypto") return t.lists.some((id) => CRYPTO_LIST_SET.has(id));
-    if (tabId === "currencies") return t.lists.includes("stablecoins");
-    if (tabId === "launchpads") {
-      return (
-        (t.launchpad !== null && t.launchpad !== "dex-native") ||
-        t.origin?.category === "launchpad-graduated"
-      );
+  const FILTER_BRAND_SVGS: Record<string, string> = {
+    all: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="3" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/></svg>`,
+    "tokens.xyz": `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M4.2 5.2h8.6l1.3 1.8H5.5L4.2 5.2Z" fill="#9945FF"/><path d="M5.5 8.1h8.6l-1.3 1.8H4.2l1.3-1.8Z" fill="#6366F1"/><path d="M4.2 11h8.6l1.3 1.8H5.5L4.2 11Z" fill="#14F195"/></svg>`,
+    backpack: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>`,
+    sunrise: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="10.2" r="3.6" fill="#F59E0B"/><path d="M2.5 11.8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M9 3.2v1.6M4.8 5.2l1.1 1.1M13.2 5.2l-1.1 1.1" stroke="#F59E0B" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+    "backed-xstocks": `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#18181B"/><path d="M5.6 5.6l6.8 6.8M12.4 5.6l-6.8 6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+    prestocks: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#2563EB"/><path d="M6.4 12.8V5.2h3.1a2.3 2.3 0 0 1 0 4.6H6.4" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    shift: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#0F766E"/><path d="M5.8 11.2 9 7.8l3.2 3.4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    launchpads: `<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M9 2.6c2.1 1.6 3.3 4.3 3.3 7.2l-1.9 1.6H7.6L5.7 9.8c0-2.9 1.2-5.6 3.3-7.2Z" stroke="#10B981" stroke-width="1.4" stroke-linejoin="round"/><circle cx="9" cy="7.6" r="1.1" fill="#10B981"/><path d="M7.6 13.1 9 15.2l1.4-2.1" stroke="#10B981" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  };
+  FILTER_BRAND_SVGS["backpack-securities"] = FILTER_BRAND_SVGS.backpack!;
+
+  // Resolve canonical HTTPS token logos strictly in memory from the live registry (zero persistence)
+  const logoByUpperSym = new Map<string, string>();
+  const firstLogoByIssuer = new Map<string, string>();
+  for (const t of tokens) {
+    const safeLg = t.logoUrl && isSafeHttpsUrl(t.logoUrl) ? t.logoUrl : null;
+    if (!safeLg) continue;
+    const symKey = t.symbol.toUpperCase();
+    if (!logoByUpperSym.has(symKey)) {
+      logoByUpperSym.set(symKey, safeLg);
     }
-    if (tabId === "ai-depin") return t.lists.includes("ai") || t.lists.includes("depin");
-    if (tabId === "trending") {
-      return typeof t.market.volume24hUsd === "number" || typeof t.market.change24hPct === "number";
+    if (t.issuer && !firstLogoByIssuer.has(t.issuer.id)) {
+      firstLogoByIssuer.set(t.issuer.id, safeLg);
     }
-    return t.lists.includes(tabId as RegistryToken["lists"][number]);
+  }
+  const pickLogoBySymbols = (...syms: string[]): string | null => {
+    for (const s of syms) {
+      const hit = logoByUpperSym.get(s.toUpperCase());
+      if (hit) return hit;
+    }
+    return null;
   };
 
-  const tabsHtml = DIRECTORY_TABS.map((tab, idx) => {
-    const cnt = tokens.filter((t) => ssrMatchesTab(t, tab.id)).length;
-    return `<button type="button" class="${idx === 0 ? "side-opt is-active" : "side-opt"}" data-tab="${escapeHtml(tab.id)}" aria-pressed="${idx === 0 ? "true" : "false"}"><span class="side-opt-label">${escapeHtml(tab.label)}</span><span class="side-opt-count tnum" data-tab-count="${escapeHtml(tab.id)}">${escapeHtml(cnt.toLocaleString("en-US"))}</span></button>`;
-  }).join("\n            ");
+  const renderFilterLogoHtml = (
+    id: string,
+    label: string,
+    logoUrl: string | null,
+  ): string => {
+    if (id === "pennysia") {
+      return `<span class="filter-ico-wrap"><img class="filter-logo" src="/favicon.svg" alt="" width="18" height="18" decoding="async" aria-hidden="true" /></span>`;
+    }
+    const brandSvg = FILTER_BRAND_SVGS[id];
+    if (brandSvg) {
+      return `<span class="filter-ico-wrap">${brandSvg}</span>`;
+    }
+    const mono = escapeHtml(label.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "?");
+    if (logoUrl && isSafeHttpsUrl(logoUrl)) {
+      return `<span class="filter-ico-wrap" data-filter-avatar><img class="filter-logo" src="${escapeHtml(logoUrl)}" alt="" width="18" height="18" loading="lazy" decoding="async" referrerpolicy="no-referrer" aria-hidden="true" /><span class="filter-mono" hidden>${mono}</span></span>`;
+    }
+    return `<span class="filter-ico-wrap"><span class="filter-mono">${mono}</span></span>`;
+  };
+
+  const sourceLogoUrls: Record<string, string | null> = {
+    jupiter: pickLogoBySymbols("JUP"),
+    sanctum: pickLogoBySymbols("CLOUD", "INF", "JupSOL"),
+    raydium: pickLogoBySymbols("RAY"),
+    orca: pickLogoBySymbols("ORCA"),
+  };
+
+  const ISSUER_SYMBOL_PREFS: Record<string, string[]> = {
+    "pump-fun": ["PUMP"],
+    ondo: ["USDY", "ONDO"],
+    sanctum: ["CLOUD", "INF", "JupSOL"],
+    "letsbonk-fun": ["BONK"],
+    wormhole: ["W"],
+    metadao: ["META"],
+    "met-dbc": ["MET"],
+    "raydium-launchlab": ["RAY"],
+    raydium: ["RAY"],
+    circle: ["USDC"],
+    tether: ["USDT"],
+    blackrock: ["BUIDL"],
+    paxos: ["USDG", "PYUSD"],
+    superstate: ["USTB"],
+    centrifuge: ["JAAA"],
+    hastra: ["PRIME"],
+    onre: ["ONyc"],
+    "re-protocol": ["reUSD"],
+    "sg-forge": ["EURCV"],
+    agora: ["AUSD"],
+    perena: ["USD*"],
+    sky: ["USDS"],
+    ethena: ["sUSDe", "USDe"],
+    wlfi: ["USD1"],
+    vaneck: ["VBILL"],
+    apollo: ["ACRED"],
+    "first-digital": ["FDUSD"],
+    coinbase: ["cbBTC"],
+    threshold: ["tBTC", "TBTC"],
+    zeus: ["ZEUS"],
+    jito: ["JTO", "JitoSOL"],
+    marinade: ["MNDE", "mSOL"],
+    binance: ["BNSOL"],
+    bybit: ["bbSOL"],
+    drift: ["DRIFT", "dSOL"],
+    solana: ["SOL"],
+    believe: ["BELIEVE"],
+  };
+
+  const issuerLogos: Record<string, string> = {};
+  for (const t of tokens) {
+    const issId = t.issuer?.id;
+    if (!issId || issuerLogos[issId] || FILTER_BRAND_SVGS[issId]) continue;
+    const prefs = ISSUER_SYMBOL_PREFS[issId];
+    const resolved =
+      (prefs ? pickLogoBySymbols(...prefs) : null) ??
+      firstLogoByIssuer.get(issId) ??
+      null;
+    if (resolved) issuerLogos[issId] = resolved;
+  }
+
+  const tabsHtml = DIRECTORY_TABS.map(
+    (tab, idx) =>
+      `<button type="button" class="${idx === 0 ? "cat-tab is-active" : "cat-tab"}" data-tab="${escapeHtml(tab.id)}" aria-pressed="${idx === 0 ? "true" : "false"}">${escapeHtml(tab.label)}</button>`,
+  ).join("\n            ");
 
   const sourcesHtml = SOURCE_FILTER_OPTIONS.map((opt, idx) => {
     const cnt =
       opt.id === "all"
         ? tokens.length
         : tokens.filter((t) => t.sources.includes(opt.id)).length;
-    return `<button type="button" class="${idx === 0 ? "side-opt is-active" : "side-opt"}" data-source="${escapeHtml(opt.id)}" aria-pressed="${idx === 0 ? "true" : "false"}"><span class="side-opt-label">${escapeHtml(opt.label)}</span><span class="side-opt-count tnum" data-source-count="${escapeHtml(opt.id)}">${escapeHtml(cnt.toLocaleString("en-US"))}</span></button>`;
+    const logoHtml = renderFilterLogoHtml(opt.id, opt.label, sourceLogoUrls[opt.id] ?? null);
+    return `<button type="button" class="${idx === 0 ? "side-opt is-active" : "side-opt"}" data-source="${escapeHtml(opt.id)}" aria-pressed="${idx === 0 ? "true" : "false"}">${logoHtml}<span class="side-opt-label">${escapeHtml(opt.label)}</span><span class="side-opt-count tnum" data-source-count="${escapeHtml(opt.id)}">${escapeHtml(cnt.toLocaleString("en-US"))}</span></button>`;
   }).join("\n            ");
 
   const FILTER_SLIDERS_SVG = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
@@ -800,6 +895,7 @@ export function renderShowcaseHtml(input: ShowcaseRenderInput): string {
     sourceCount,
     featuredMint:
       tokens[0]?.mint === SOL_NATIVE_MINT ? SOL_NATIVE_MINT : null,
+    issuerLogos,
     tokens: tokens.map((t) => toCompactClientToken(t, dupSymbols)),
   });
 
@@ -1511,10 +1607,10 @@ ${SHARED_THEME_CSS}
       max-height: calc(100vh - 96px);
       overflow-y: auto;
       scrollbar-width: none;
-      border: 1px solid var(--border-light);
-      border-radius: 16px;
-      background: var(--card);
-      padding: 14px;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      padding: 4px 0 16px;
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -1524,11 +1620,145 @@ ${SHARED_THEME_CSS}
 
     .side-head {
       display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 0 4px 10px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .side-head-row {
+      display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 0 2px 10px;
-      border-bottom: 1px solid var(--border-light);
+    }
+
+    .side-head .count-caption {
+      font-size: 12px;
+      color: var(--text-low);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .filter-ico-wrap {
+      flex: 0 0 18px;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .filter-logo,
+    .filter-ico {
+      width: 18px;
+      height: 18px;
+      display: block;
+      object-fit: cover;
+      border-radius: 9999px;
+    }
+
+    .filter-logo[hidden],
+    .filter-mono[hidden] {
+      display: none;
+    }
+
+    .filter-mono {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      color: var(--text-medium);
+      font-size: 8.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+
+    .side-opt.is-active .filter-mono {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: transparent;
+      color: var(--on-primary);
+    }
+
+    .dir-cat-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .cat-tabs {
+      position: relative;
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 2px 16px 2px 0;
+      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+      mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+    }
+
+    .cat-tabs::-webkit-scrollbar { display: none; }
+
+    .cat-tab-pill {
+      position: absolute;
+      top: 2px;
+      left: 0;
+      height: 36px;
+      border-radius: 9999px;
+      background: var(--primary);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0;
+      will-change: transform, width;
+      transition: transform 240ms cubic-bezier(0.2, 0, 0, 1), width 240ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease;
+    }
+
+    .cat-tab-pill.no-anim { transition: none; }
+
+    .cat-tab {
+      position: relative;
+      z-index: 1;
+      flex: 0 0 auto;
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid transparent;
+      border-radius: 9999px;
+      background: transparent;
+      color: var(--text-high);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 120ms ease, color 180ms ease;
+    }
+
+    .cat-tab:hover {
+      background: var(--surface);
+      color: var(--text-extra-high);
+    }
+
+    .cat-tab.is-active,
+    .cat-tab.is-active:hover {
+      background: var(--primary);
+      color: var(--on-primary);
+      font-weight: 500;
+    }
+
+    .cat-tabs.has-pill .cat-tab.is-active,
+    .cat-tabs.has-pill .cat-tab.is-active:hover {
+      background: transparent;
+      color: var(--on-primary);
     }
 
     .side-title {
@@ -1670,6 +1900,7 @@ ${SHARED_THEME_CSS}
     }
 
     .side-opt-label {
+      flex: 1 1 auto;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -2259,6 +2490,8 @@ ${SHARED_THEME_CSS}
         z-index: 70;
         width: min(320px, 86vw);
         max-height: 100vh;
+        background: var(--card);
+        border-right: 1px solid var(--border-light);
         border-radius: 0 16px 16px 0;
         border-left: none;
         border-top: none;
@@ -2309,7 +2542,7 @@ ${SHARED_THEME_CSS}
     @media (max-width: 760px) {
       .col-mcap,
       .col-vol { display: none; }
-      .count-caption { display: none; }
+      .cat-tabs { padding-right: 18px; }
       table {
         table-layout: fixed;
         width: 100%;
@@ -2471,6 +2704,7 @@ ${SHARED_THEME_CSS}
       .row-name-sub { font-size: 12px; }
     }
   </style>
+  <style id="cat-pill-dyn" nonce="${safeNonce}"></style>
 </head>
 <body>
   ${renderStickyHeaderHtml(tradeBaseUrl)}
@@ -2522,18 +2756,14 @@ ${SHARED_THEME_CSS}
     <div class="directory-layout">
       <aside class="dir-sidebar" id="filter-sidebar" aria-label="Token directory filters">
         <div class="side-head">
-          <span class="side-title">Filters</span>
-          <div class="side-head-actions">
-            <button type="button" class="side-reset-btn" id="filter-reset-btn" hidden>Reset</button>
-            <button type="button" class="side-close-btn" id="filter-drawer-close" aria-label="Close filters">&times;</button>
+          <div class="side-head-row">
+            <span class="side-title">Filters</span>
+            <div class="side-head-actions">
+              <button type="button" class="side-reset-btn" id="filter-reset-btn" hidden>Reset</button>
+              <button type="button" class="side-close-btn" id="filter-drawer-close" aria-label="Close filters">&times;</button>
+            </div>
           </div>
-        </div>
-
-        <div class="side-section" role="group" aria-label="Token categories">
-          <div class="side-label">Categories</div>
-          <div class="side-list" id="cat-tabs">
-            ${tabsHtml}
-          </div>
+          <div class="count-caption" id="count-caption" aria-live="polite"><span id="count-tokens">${escapeHtml(countTokensText)}</span><span class="count-sources">${escapeHtml(countSourcesText)}</span></div>
         </div>
 
         <div class="side-section" aria-label="Market hours and settlement filters">
@@ -2570,17 +2800,18 @@ ${SHARED_THEME_CSS}
       </div>
 
       <div class="directory-main">
-        <div class="dir-toolbar">
-          <div class="dir-toolbar-left">
-            <button type="button" class="filter-drawer-btn" id="filter-drawer-btn" aria-controls="filter-sidebar" aria-expanded="false">
-              ${FILTER_SLIDERS_SVG}
-              <span>Filters</span>
-              <span class="filter-badge" id="active-filter-badge" hidden>0</span>
-            </button>
-            <div class="active-chips" id="active-filter-chips" hidden aria-label="Active filters"></div>
+        <div class="dir-cat-bar">
+          <button type="button" class="filter-drawer-btn" id="filter-drawer-btn" aria-controls="filter-sidebar" aria-expanded="false">
+            ${FILTER_SLIDERS_SVG}
+            <span>Filters</span>
+            <span class="filter-badge" id="active-filter-badge" hidden>0</span>
+          </button>
+          <div class="cat-tabs" id="cat-tabs" role="group" aria-label="Token categories">
+            <span class="cat-tab-pill" id="cat-tab-pill" aria-hidden="true"></span>
+            ${tabsHtml}
           </div>
-          <div class="count-caption" id="count-caption" aria-live="polite"><span id="count-tokens">${escapeHtml(countTokensText)}</span><span class="count-sources">${escapeHtml(countSourcesText)}</span></div>
         </div>
+        <div class="active-chips" id="active-filter-chips" hidden aria-label="Active filters"></div>
 
         <main class="table-card">
           <div class="table-scroll">
@@ -2668,11 +2899,86 @@ ${rowsHtml}
       const VALID_SETTLEMENTS = new Set(["all", "amm", "mint-redeem"]);
       const SVG_NS = "http://www.w3.org/2000/svg";
 
+      const issuerLogos = (payload && payload.issuerLogos) || {};
+      const catTabsWrap = document.getElementById("cat-tabs");
+      const catTabPill = document.getElementById("cat-tab-pill");
+      const catPillDyn = document.getElementById("cat-pill-dyn");
+
+      const ISSUER_BRAND_SVGS = {
+        all: '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="3" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="3" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/><rect x="10" y="10" width="5" height="5" rx="1.2" fill="currentColor" opacity="0.72"/></svg>',
+        "backpack-securities": '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M7.2 4.1a1.8 1.8 0 0 1 3.6 0v.5H7.2v-.5Z" fill="#E33E3F"/><path d="M4.2 8.1a4.8 4.8 0 0 1 9.6 0v3.5a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6V8.1Z" fill="#E33E3F"/><circle cx="9" cy="9.1" r="1.7" fill="#FFFFFF"/><rect x="4.2" y="14" width="9.6" height="1.6" rx="0.8" fill="#E33E3F"/></svg>',
+        sunrise: '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="10.2" r="3.6" fill="#F59E0B"/><path d="M2.5 11.8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M9 3.2v1.6M4.8 5.2l1.1 1.1M13.2 5.2l-1.1 1.1" stroke="#F59E0B" stroke-width="1.4" stroke-linecap="round"/></svg>',
+        "backed-xstocks": '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#18181B"/><path d="M5.6 5.6l6.8 6.8M12.4 5.6l-6.8 6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/></svg>',
+        prestocks: '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#2563EB"/><path d="M6.4 12.8V5.2h3.1a2.3 2.3 0 0 1 0 4.6H6.4" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        shift: '<svg class="filter-ico" viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="4" fill="#0F766E"/><path d="M5.8 11.2 9 7.8l3.2 3.4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      };
+
+      function createFilterLogoNode(id, label) {
+        const wrap = el("span", "filter-ico-wrap");
+        const svgMarkup = ISSUER_BRAND_SVGS[id];
+        if (svgMarkup) {
+          wrap.innerHTML = svgMarkup;
+          return wrap;
+        }
+        const monoText = String(label || id).replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "?";
+        const mono = el("span", "filter-mono", monoText);
+        const url = issuerLogos[id];
+        if (url && url.startsWith("https://")) {
+          const img = el("img", "filter-logo");
+          img.src = url;
+          img.alt = "";
+          img.width = 18;
+          img.height = 18;
+          img.loading = "lazy";
+          img.decoding = "async";
+          img.referrerPolicy = "no-referrer";
+          img.setAttribute("aria-hidden", "true");
+          mono.hidden = true;
+          img.addEventListener("error", () => {
+            img.hidden = true;
+            mono.hidden = false;
+          });
+          wrap.appendChild(img);
+        }
+        wrap.appendChild(mono);
+        return wrap;
+      }
+
+      // Bind fallback handler for SSR filter source logos
+      for (const box of document.querySelectorAll("[data-filter-avatar]")) {
+        const img = box.querySelector(".filter-logo");
+        const mono = box.querySelector(".filter-mono");
+        if (img && mono) {
+          img.addEventListener("error", () => {
+            img.hidden = true;
+            mono.hidden = false;
+          });
+          if (img.complete && img.naturalWidth === 0) {
+            img.hidden = true;
+            mono.hidden = false;
+          }
+        }
+      }
+
+      function updateCatPill(activeEl, animate) {
+        if (!catTabsWrap || !catTabPill || !catPillDyn || !activeEl) return;
+        const left = activeEl.offsetLeft;
+        const width = activeEl.offsetWidth;
+        if (width <= 0) return;
+        if (!animate) catTabPill.classList.add("no-anim");
+        catPillDyn.textContent =
+          ".cat-tab-pill { transform: translateX(" + left + "px); width: " + width + "px; opacity: 1; }";
+        catTabsWrap.classList.add("has-pill");
+        if (!animate) {
+          void catTabPill.offsetWidth;
+          catTabPill.classList.remove("no-anim");
+        }
+      }
+
       const tabLabels = new Map();
       for (const b of tabs) {
         const id = b.getAttribute("data-tab") || "";
-        const lbl = b.querySelector(".side-opt-label");
-        if (id && lbl) tabLabels.set(id, lbl.textContent || id);
+        if (id) tabLabels.set(id, b.textContent || id);
       }
       const sourceLabels = new Map();
       for (const b of sourceBtns) {
@@ -3176,6 +3482,7 @@ ${rowsHtml}
         const allBtn = el("button", activeIssuer === "all" ? "side-opt is-active" : "side-opt");
         allBtn.type = "button";
         allBtn.setAttribute("aria-pressed", activeIssuer === "all" ? "true" : "false");
+        allBtn.appendChild(createFilterLogoNode("all", "All"));
         allBtn.appendChild(el("span", "side-opt-label", "All Issuers"));
         allBtn.appendChild(el("span", "side-opt-count tnum", poolTotal.toLocaleString("en-US")));
         allBtn.addEventListener("click", () => {
@@ -3187,10 +3494,12 @@ ${rowsHtml}
 
         for (const [id, count] of shown) {
           const isAct = activeIssuer === id;
+          const label = names.get(id) || id;
           const btn = el("button", isAct ? "side-opt is-active" : "side-opt");
           btn.type = "button";
           btn.setAttribute("aria-pressed", isAct ? "true" : "false");
-          btn.appendChild(el("span", "side-opt-label", names.get(id) || id));
+          btn.appendChild(createFilterLogoNode(id, label));
+          btn.appendChild(el("span", "side-opt-label", label));
           btn.appendChild(el("span", "side-opt-count tnum", count.toLocaleString("en-US")));
           btn.addEventListener("click", () => {
             activeIssuer = activeIssuer === id ? "all" : id;
@@ -3313,6 +3622,11 @@ ${rowsHtml}
         tab.addEventListener("click", () => {
           activeTab = tab.getAttribute("data-tab") || "all";
           syncFilterButtonStates();
+          updateCatPill(tab, true);
+          if (catTabsWrap) {
+            const targetLeft = tab.offsetLeft - (catTabsWrap.clientWidth - tab.offsetWidth) / 2;
+            catTabsWrap.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
+          }
           syncUrlState();
           recompute(true);
         });
@@ -3418,6 +3732,12 @@ ${rowsHtml}
       } catch {}
       syncFilterButtonStates();
       recompute(true);
+      const initialActiveTab = tabs.find((t) => t.classList.contains("is-active")) || tabs[0];
+      if (initialActiveTab) updateCatPill(initialActiveTab, false);
+      window.addEventListener("resize", () => {
+        const cur = tabs.find((t) => t.classList.contains("is-active"));
+        if (cur) updateCatPill(cur, false);
+      });
 
       // --- Interactive Dot-Matrix Chart Scrubbing (Hero Cards + Token List Rows) ---
       const tokenByMint = new Map();
