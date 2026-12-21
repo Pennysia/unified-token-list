@@ -1,4 +1,9 @@
-import { isSafeHttpsUrl, isValidSolanaMint, type SolanaPoolMarket } from "../types.js";
+import {
+  isSafeHttpsUrl,
+  isValidSolanaMint,
+  SOL_NATIVE_MINT,
+  type SolanaPoolMarket,
+} from "../types.js";
 import {
   fetchJsonWithTimeout,
   finiteNumberOrNull,
@@ -204,9 +209,16 @@ export async function fetchSolanaTokenPools(
       ? parseFiniteString(attrs.price_change_percentage.h24)
       : null;
 
-    // Filter out zero-liquidity wash pools and fake reserve pools
+    // Filter out zero-liquidity wash pools, fake reserve pools, and wash-bot micro-liquidity pools
     if (liquidityUsd === null || liquidityUsd < 500) continue;
     if (liquidityUsd > 500_000_000 && (trades24h ?? 0) < 5_000) continue;
+    if (
+      liquidityUsd < 25_000 &&
+      volume24hUsd !== null &&
+      volume24hUsd > liquidityUsd * 200
+    ) {
+      continue;
+    }
 
     const relDex =
       isRecord(item.relationships) &&
@@ -253,7 +265,15 @@ export async function fetchSolanaTokenPools(
     });
   }
 
-  pools.sort((a, b) => (b.volume24hUsd ?? -1) - (a.volume24hUsd ?? -1));
+  if (mint === SOL_NATIVE_MINT) {
+    pools.sort(
+      (a, b) =>
+        (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1) ||
+        (b.volume24hUsd ?? -1) - (a.volume24hUsd ?? -1),
+    );
+  } else {
+    pools.sort((a, b) => (b.volume24hUsd ?? -1) - (a.volume24hUsd ?? -1));
+  }
   const bounded = pools.slice(0, 12);
 
   if (useCache) {

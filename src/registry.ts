@@ -1271,6 +1271,13 @@ export function buildRegistrySnapshot(
           ? "canonical"
           : "auto-verified";
 
+    const isNativeSol = mint === SOL_NATIVE_MINT;
+    if (isNativeSol) {
+      for (let i = sources.length - 1; i >= 0; i -= 1) {
+        if (sources[i] === "dex-native") sources.splice(i, 1);
+      }
+    }
+
     const risk: TokenRisk = {
       mintAuthorityRevoked,
       freezeAuthorityRevoked,
@@ -1284,11 +1291,11 @@ export function buildRegistrySnapshot(
       metadataMutable,
       graduatedPool,
       createdAtMs,
-      rugcheckScore,
-      lpLockedPct,
+      rugcheckScore: isNativeSol ? null : rugcheckScore,
+      lpLockedPct: isNativeSol ? null : lpLockedPct,
       verificationTier,
-      roundtripSellable,
-      roundtripLossBps,
+      roundtripSellable: isNativeSol ? null : roundtripSellable,
+      roundtripLossBps: isNativeSol ? null : roundtripLossBps,
       authorityContext: originInfo.authorityContext,
       flags: riskFlags,
     };
@@ -1311,6 +1318,9 @@ export function buildRegistrySnapshot(
     }
     if (liveVenues) {
       for (const v of liveVenues) listedOnSet.add(v);
+    }
+    if (isNativeSol) {
+      listedOnSet.delete("dex-native");
     }
     const listedOn = Array.from(listedOnSet);
 
@@ -1335,7 +1345,7 @@ export function buildRegistrySnapshot(
       market,
       socials,
       trustTier,
-      launchpad: lp?.launchpad ?? jup?.launchpad ?? null,
+      launchpad: isNativeSol ? null : (lp?.launchpad ?? jup?.launchpad ?? null),
       priceDivergencePct,
       listedOn,
       origin: originInfo.origin,

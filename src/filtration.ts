@@ -301,7 +301,7 @@ export function classifyTokenOrigin(input: {
       origin: {
         category: "native",
         label: "Native Solana",
-        detail: "Canonical Wrapped SOL (SPL Native Mint)",
+        detail: "Native Layer 1 gas and staking token of the Solana network",
       },
       issuer: { id: "solana", name: "Solana", kind: "protocol" },
       expectedIssuerAuthority: false,

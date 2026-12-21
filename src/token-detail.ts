@@ -497,6 +497,10 @@ function buildSecurityIcon(kind: "ok" | "warn" | "neutral"): string {
 }
 
 function buildAboutText(token: RegistryToken): string {
+  if (token.mint === SOL_NATIVE_MINT) {
+    return "Solana (SOL) is the native Layer 1 gas and staking token of the Solana network, used to pay transaction fees and secure the network through proof-of-stake validation.";
+  }
+
   const listLabels = token.lists
     .map((id) => {
       const spec = CURATED_LIST_SPECS.find((s) => s.id === id);
@@ -539,6 +543,9 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
   const tradeBaseUrl = resolveUpbAppUrl(input.upbAppUrl);
   const safeNonce = escapeHtml(nonce);
 
+  const isNativeGas = token.mint === SOL_NATIVE_MINT;
+  const hasMintAddress = !isNativeGas && Boolean(token.mint);
+
   const safeSymbol = escapeHtml(token.symbol);
   const safeName = escapeHtml(token.name);
   const safeMint = escapeHtml(token.mint);
@@ -572,11 +579,12 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
     token.program === "token-2022"
       ? TOKEN_2022_PROGRAM_ID
       : SPL_TOKEN_PROGRAM_ID;
-  const decimalsPill =
-    token.decimals !== null ? `${token.decimals} dec` : "— dec";
-  const sourcesCountLabel = `${token.sources.length} ${token.sources.length === 1 ? "SOURCE" : "SOURCES"}`;
+  const displaySources = isNativeGas
+    ? token.sources.filter((s) => s !== "dex-native")
+    : token.sources;
+  const sourcesCountLabel = `${displaySources.length} ${displaySources.length === 1 ? "SOURCE" : "SOURCES"}`;
   const sourcesTooltip = escapeHtml(
-    token.sources.map(formatSourceLabel).join(", "),
+    displaySources.map(formatSourceLabel).join(", "),
   );
 
   // Caution Banner Logic (flagged advisory OR stablecoin > 0.5% off $1.00 peg)
@@ -908,12 +916,13 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
         </div>`
       : "";
 
-  const launchpadRowHtml = token.launchpad
-    ? `<div class="sec-row">
+  const launchpadRowHtml =
+    !isNativeGas && token.launchpad && token.launchpad !== "dex-native"
+      ? `<div class="sec-row">
         <span class="sec-row-left">${buildSecurityIcon("ok")}<span>Launchpad Origin</span></span>
         <span class="sec-val-ink">${escapeHtml(formatSourceLabel(token.launchpad))}</span>
       </div>`
-    : "";
+      : "";
 
   const rugcheckScore = token.risk.rugcheckScore ?? null;
   const rugcheckRowHtml =
@@ -986,7 +995,11 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
     "orca",
     "launchpads",
   ]);
-  const unifiedVenues = token.listedOn && token.listedOn.length > 0 ? token.listedOn : token.sources;
+  const rawUnifiedVenues =
+    token.listedOn && token.listedOn.length > 0 ? token.listedOn : token.sources;
+  const unifiedVenues = isNativeGas
+    ? rawUnifiedVenues.filter((v) => v !== "dex-native")
+    : rawUnifiedVenues;
   const unifiedVenuePillsHtml =
     unifiedVenues.length > 0
       ? unifiedVenues
@@ -1124,7 +1137,7 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       ? `<section class="detail-section" aria-label="Solana DEX markets">
           <div class="section-head-row">
             <h2 class="section-heading">Solana Markets</h2>
-            <span class="section-sub">Top live DEX pools</span>
+            <span class="section-sub">${isNativeGas ? "Top live DEX pools (settled via Wrapped SOL)" : "Top live DEX pools"}</span>
           </div>
           <div class="markets-card">
             <div class="markets-scroll">
@@ -1282,7 +1295,7 @@ ${renderHtmlTagOpen(input.theme)}
         "@type": "FinancialProduct",
         name: token.name,
         alternateName: token.symbol,
-        identifier: token.mint,
+        ...(hasMintAddress ? { identifier: token.mint } : {}),
       },
       publisher: {
         "@type": "Organization",
@@ -1400,11 +1413,6 @@ ${SHARED_THEME_CSS}
       font-size: 12px;
       font-weight: 500;
       white-space: nowrap;
-    }
-
-    .id-pill-sym {
-      color: var(--text-extra-high);
-      font-weight: 600;
     }
 
     .id-pill-sources {
@@ -2480,13 +2488,15 @@ ${SHARED_THEME_CSS}
             <h1>${safeSymbol} <span class="id-name-muted">${safeName}</span></h1>
           </div>
           <div class="id-pills">
-            <span class="id-pill id-pill-sym">$${safeSymbol}</span>
-            <button type="button" class="mint-copy" data-copy-mint="${safeMint}" title="Copy mint address: ${safeMint}" aria-label="Copy ${safeSymbol} mint address">
+            ${
+              hasMintAddress
+                ? `<button type="button" class="mint-copy" data-copy-mint="${safeMint}" title="Copy mint address: ${safeMint}" aria-label="Copy ${safeSymbol} mint address">
               <span>${shortMint}</span>
               <span class="copy-label">Copy</span>
             </button>
-            <span class="id-pill">${escapeHtml(programLabel)}</span>
-            <span class="id-pill tnum">${escapeHtml(decimalsPill)}</span>
+            <span class="id-pill">${escapeHtml(programLabel)}</span>`
+                : ""
+            }
             <span class="id-pill id-pill-sources" title="${sourcesTooltip}">${escapeHtml(sourcesCountLabel)}</span>
             ${
               token.tradingHours === "weekdays"
@@ -2574,7 +2584,29 @@ ${SHARED_THEME_CSS}
               ${pegSectionHtml}
               ${riskFlagsHtml}
               <div class="sec-list">
+                ${
+                  isNativeGas
+                    ? `<div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon("ok")}<span>Asset Type</span></span>
+                  <span class="sec-val-ok">Native L1 Gas Token</span>
+                </div>
                 <div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon("ok")}<span>Issuance &amp; Governance</span></span>
+                  <span class="sec-val-ok">Solana Protocol Consensus</span>
+                </div>
+                <div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon(advisoryRow.icon)}<span>Operator Advisory</span></span>
+                  <span class="${advisoryRow.cls}">${advisoryRow.value}</span>
+                </div>
+                ${
+                  token.market.liquidityUsd !== null
+                    ? `<div class="sec-row">
+                  <span class="sec-row-left">${buildSecurityIcon(liqRow.icon)}<span>DEX Liquidity (wSOL pools)</span></span>
+                  <span class="${liqRow.cls} tnum">${escapeHtml(liqRow.value)}</span>
+                </div>`
+                    : ""
+                }`
+                    : `<div class="sec-row">
                   <span class="sec-row-left">${buildSecurityIcon(mintAuthRow.icon)}<span>Mint Authority</span></span>
                   <span class="${mintAuthRow.cls}">${mintAuthRow.value}</span>
                 </div>
@@ -2615,6 +2647,7 @@ ${SHARED_THEME_CSS}
                   <span class="${holdersRow.cls} tnum">${escapeHtml(holdersRow.value)}</span>
                 </div>`
                     : ""
+                }`
                 }
               </div>
             </div>
@@ -2635,7 +2668,9 @@ ${SHARED_THEME_CSS}
         <section class="detail-section" aria-label="Token metadata and lists">
           <h2 class="section-heading">Token Metadata &amp; Lists</h2>
           <div class="meta-card">
-            <div class="meta-row">
+            ${
+              hasMintAddress
+                ? `<div class="meta-row">
               <div class="meta-key">Mint Address</div>
               <div class="meta-val">
                 <button type="button" class="mint-copy" data-copy-mint="${safeMint}" aria-label="Copy full mint address">
@@ -2651,7 +2686,12 @@ ${SHARED_THEME_CSS}
             <div class="meta-row">
               <div class="meta-key">Decimals</div>
               <div class="meta-val tnum">${token.decimals !== null ? escapeHtml(String(token.decimals)) : "&mdash;"}</div>
-            </div>
+            </div>`
+                : `<div class="meta-row">
+              <div class="meta-key">Asset Type</div>
+              <div class="meta-val">Native L1 Gas Token (non-SPL)</div>
+            </div>`
+            }
             <div class="meta-row">
               <div class="meta-key">CoinGecko ID</div>
               <div class="meta-val meta-mono">${token.coingeckoId ? escapeHtml(token.coingeckoId) : "&mdash;"}</div>
@@ -2686,7 +2726,9 @@ ${SHARED_THEME_CSS}
       </main>
 
       <aside class="detail-aside" aria-label="Token contract and overview">
-        <section class="aside-contract" aria-label="Solana contract addresses">
+        ${
+          hasMintAddress
+            ? `<section class="aside-contract" aria-label="Solana contract addresses">
           <div class="inspect-list">
             <div class="inspect-row">
               <span class="inspect-label">Canonical Solana Mint</span>
@@ -2703,7 +2745,9 @@ ${SHARED_THEME_CSS}
               </button>
             </div>
           </div>
-        </section>
+        </section>`
+            : ""
+        }
 
         <section class="about-section" aria-label="About ${safeName}">
           <h2 class="about-title">About ${safeName}</h2>

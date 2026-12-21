@@ -1762,17 +1762,17 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(htmlWithoutScripts).not.toMatch(/\sstyle\s*=/i);
     expect(htmlWithoutScripts).not.toMatch(/\son[a-z]+\s*=/i);
 
-    // Breadcrumbs, identity header (symbol-first), pills
+    // Breadcrumbs, native SOL identity header (no $SOL, no mint copy, no SPL Token, no 9 dec)
     expect(html).toContain('<h1>SOL <span class="id-name-muted">Solana</span></h1>');
-    expect(html).toContain("$SOL");
-    expect(html).toContain("So11...1112");
-    expect(html).toContain(SOL_MINT);
+    expect(html).not.toContain("id-pill-sym");
+    expect(html).not.toContain("So11...1112");
+    expect(html).not.toContain("9 dec");
+    expect(html).not.toContain("SPL Token");
+    expect(html).not.toContain('class="aside-contract"');
+    expect(html).not.toContain("Mint Address");
+    expect(html).not.toContain("dex-native");
     expect(html).toContain("4 SOURCES");
     expect(html).toContain(`https://solscan.io/token/${SOL_MINT}`);
-    expect(html).toContain('class="aside-contract"');
-    expect(html).toContain("Canonical Solana Mint");
-    expect(html).toContain("Program ID (SPL Token)");
-    expect(html).toContain("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
     expect(html).not.toContain('id="side-panel-trade"');
     expect(html).not.toContain('id="side-panel-inspect"');
     expect(html).toContain('id="cmd-palette"');
@@ -1791,10 +1791,14 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Circulating Supply");
     expect(html).toContain("Total Supply");
 
-    // Security 2-card section (checklist + semi-circular SVG gauge + 4-source attestations)
-    expect(html).toContain("Mint Authority");
-    expect(html).toContain("Freeze Authority");
-    expect(html).toContain("Revoked");
+    // Security 2-card section: protocol-native checks for native SOL (no SPL mint/freeze/launchpad rows)
+    expect(html).toContain("Native L1 Gas Token");
+    expect(html).toContain("Solana Protocol Consensus");
+    expect(html).toContain("Native L1 Gas Token (non-SPL)");
+    expect(html).not.toContain("<span>Mint Authority</span>");
+    expect(html).not.toContain("<span>Freeze Authority</span>");
+    expect(html).not.toContain("<span>Launchpad Origin</span>");
+    expect(html).not.toContain("<span>RugCheck Risk Score</span>");
     expect(html).toContain("Operator Advisory");
     expect(html).toContain("Clear");
     expect(html).toContain("Structural &amp; Trust Score");
@@ -1805,6 +1809,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Jupiter Verified");
     expect(html).toContain("CoinGecko");
     expect(html).toContain("Solana Markets");
+    expect(html).toContain("settled via Wrapped SOL");
     expect(html).toContain("SOL / USDC");
     expect(html).toContain("pool-pair-logos");
     expect(html).toContain("pool-tok-base");
@@ -1868,6 +1873,16 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(usdcHtml).toContain("On peg");
     expect(usdcHtml).toContain("vs $1.00 peg");
     expect(usdcHtml).not.toContain('<div class="caution-banner"');
+    // Real SPL token (USDC) keeps full mint/program/authority metadata, without $USDC or dec pills
+    expect(usdcHtml).not.toContain("id-pill-sym");
+    expect(usdcHtml).not.toContain("6 dec");
+    expect(usdcHtml).toContain('class="aside-contract"');
+    expect(usdcHtml).toContain("Canonical Solana Mint");
+    expect(usdcHtml).toContain("Program ID (SPL Token)");
+    expect(usdcHtml).toContain("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+    expect(usdcHtml).toContain("<span>Mint Authority</span>");
+    expect(usdcHtml).toContain("<span>Freeze Authority</span>");
+    expect(usdcHtml).toContain("Mint Address");
 
     // 2. TXYZ_FLAGGED_MINT (flagged advisory + stablecoin at $0.91 -> 9.00% off peg + no sparkline + unscored)
     const flaggedRes = await handleRequest(
