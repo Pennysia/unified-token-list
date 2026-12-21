@@ -136,8 +136,8 @@ const INFO_ICON_SVG = `<svg class="hero-info-ico" width="13" height="13" viewBox
  */
 function buildHeroHalfGlobeSvg(): string {
   const cx = 600;
-  const cy = 415;
-  const R = 395;
+  const cy = 418;
+  const R = 362;
   const tilt = (16 * Math.PI) / 180;
   const cosT = Math.cos(tilt);
   const sinT = Math.sin(tilt);
@@ -259,9 +259,9 @@ function buildHeroHalfGlobeSvg(): string {
     })
     .join("");
 
-  return `<svg class="hero-globe-svg" viewBox="0 0 1200 320" width="1200" height="320" preserveAspectRatio="xMidYMax slice" fill="none" aria-hidden="true">
+  return `<svg class="hero-globe-svg" viewBox="0 0 1200 340" width="1200" height="340" preserveAspectRatio="xMidYMax meet" fill="none" aria-hidden="true">
     <defs>
-      <radialGradient id="globe-aura-grad" cx="50%" cy="100%" r="65%" fx="50%" fy="92%">
+      <radialGradient id="globe-aura-grad" cx="50%" cy="100%" r="62%" fx="50%" fy="92%">
         <stop offset="0%" stop-color="var(--globe-glow-core)" stop-opacity="0.22" />
         <stop offset="48%" stop-color="var(--globe-glow-mid)" stop-opacity="0.08" />
         <stop offset="100%" stop-color="var(--globe-glow-mid)" stop-opacity="0" />
@@ -279,14 +279,14 @@ function buildHeroHalfGlobeSvg(): string {
         <stop offset="92%" stop-color="#ffffff" stop-opacity="0.22" />
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
       </linearGradient>
-      <radialGradient id="globe-center-veil" cx="50%" cy="62%" r="32%">
+      <radialGradient id="globe-center-veil" cx="50%" cy="66%" r="30%">
         <stop offset="0%" stop-color="#000000" stop-opacity="0.58" />
         <stop offset="55%" stop-color="#000000" stop-opacity="0.2" />
         <stop offset="100%" stop-color="#000000" stop-opacity="0" />
       </radialGradient>
       <mask id="globe-fade-mask">
-        <rect x="0" y="0" width="1200" height="320" fill="url(#globe-vert-fade)" />
-        <rect x="0" y="0" width="1200" height="320" fill="url(#globe-center-veil)" />
+        <rect x="0" y="0" width="1200" height="340" fill="url(#globe-vert-fade)" />
+        <rect x="0" y="0" width="1200" height="340" fill="url(#globe-center-veil)" />
       </mask>
     </defs>
     <g mask="url(#globe-fade-mask)">
@@ -700,11 +700,12 @@ ${SHARED_THEME_CSS}
       position: relative;
       isolation: isolate;
       margin: 0 auto;
+      padding-top: 20px;
     }
 
     .hero-globe-wrap {
       position: absolute;
-      inset: 0 -28px -18px;
+      inset: 14px -28px -12px;
       display: flex;
       align-items: flex-end;
       justify-content: center;
@@ -717,7 +718,6 @@ ${SHARED_THEME_CSS}
       display: block;
       width: min(1160px, 100%);
       height: 100%;
-      min-height: 210px;
     }
 
     .globe-rim {
@@ -877,7 +877,7 @@ ${SHARED_THEME_CSS}
       position: relative;
       z-index: 1;
       margin: 0 auto;
-      padding: 78px 0 60px;
+      padding: 132px 0 72px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1740,9 +1740,9 @@ ${SHARED_THEME_CSS}
 
     @media (max-width: 680px) {
       .highlights { grid-template-columns: 1fr; margin: 0 0 34px; }
-      .hero-globe-wrap { inset: 0 -14px -10px; }
-      .hero-globe-svg { min-height: 150px; }
-      .hero-stats { padding: 48px 0 36px; }
+      .hero-stage { padding-top: 10px; }
+      .hero-globe-wrap { inset: 8px -14px -8px; }
+      .hero-stats { padding: 78px 0 42px; }
       .hero-stat { padding: 6px 16px; }
       .hero-stat-val { font-size: 26px; }
     }
