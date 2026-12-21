@@ -3503,6 +3503,9 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(footerHtml).not.toContain("How It Works");
     expect(footerHtml).not.toContain("/methodology");
     expect(showcaseHtml).toContain('<a class="header-nav-link" href="/methodology">How It Works</a>');
+    expect(showcaseHtml).toContain(
+      '<a class="header-nav-link" href="https://github.com/Pennysia/unified-token-list" target="_blank" rel="noopener noreferrer">GitHub <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>',
+    );
     expect(showcaseHtml).toContain("filter-ico-wrap");
     expect(showcaseHtml).toContain("issuerLogos");
     expect(showcaseHtml).toContain("background: transparent;");

@@ -341,7 +341,7 @@ export function renderStickyHeaderHtml(
         </a>
         <nav class="header-nav" aria-label="Primary navigation">
           <a class="header-nav-link" href="/methodology">How It Works</a>
-          <a class="header-nav-link" href="https://github.com/Pennysia" target="_blank" rel="noopener noreferrer">GitHub <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
+          <a class="header-nav-link" href="https://github.com/Pennysia/unified-token-list" target="_blank" rel="noopener noreferrer">GitHub <span class="nav-ext-arrow" aria-hidden="true">&#8599;</span></a>
         </nav>
       </div>
       <div class="header-center">${centerMarkup}</div>
