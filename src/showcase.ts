@@ -569,25 +569,41 @@ ${renderHtmlTagOpen(input.theme)}
   <meta name="color-scheme" content="light dark" />
   <style nonce="${safeNonce}">
 ${SHARED_THEME_CSS}
-    /* Registry Stats Hero Strip (3 verified-only metrics) */
+    /* Registry Stats Hero Strip — centered 3-stat band with short vertical dividers */
     .hero-stats {
-      margin: 26px 0 18px;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 24px;
+      margin: 28px auto 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
     }
 
     .hero-stat {
-      padding: 8px 0;
+      position: relative;
+      padding: 8px 40px;
       display: flex;
       flex-direction: column;
+      align-items: center;
+      text-align: center;
       gap: 6px;
       min-width: 0;
+    }
+
+    .hero-stat + .hero-stat::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 50%;
+      width: 1px;
+      height: 36px;
+      transform: translateY(-50%);
+      background: var(--border-light);
     }
 
     .hero-stat-label {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
       font-size: 12px;
       font-weight: 500;
@@ -614,6 +630,7 @@ ${SHARED_THEME_CSS}
     .hero-stat-sub {
       font-size: 12px;
       color: var(--text-low);
+      max-width: 240px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -966,11 +983,11 @@ ${SHARED_THEME_CSS}
       white-space: nowrap;
     }
 
-    /* Rounded bordered table frame with distinct header band (overflow: clip preserves sticky thead) */
+    /* Rounded bordered table frame with transparent content canvas & distinct header band */
     .table-card {
       border: 1px solid var(--border-light);
       border-radius: 16px;
-      background: var(--card);
+      background: transparent;
       overflow: clip;
     }
 
@@ -1272,7 +1289,7 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 900px) {
-      .hero-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
+      .hero-stat { padding: 8px 24px; }
       .col-liq { display: none; }
     }
 
@@ -1324,14 +1341,17 @@ ${SHARED_THEME_CSS}
 
     @media (max-width: 680px) {
       .highlights { grid-template-columns: 1fr; }
-      .hero-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 16px 0 14px; gap: 12px 14px; }
-      .hero-stat { padding: 4px 0; }
-      .hero-stat-val { font-size: 20px; }
+      .hero-stats { margin: 18px auto 16px; }
+      .hero-stat { padding: 6px 16px; }
+      .hero-stat-val { font-size: 22px; }
+      .hero-stat-sub { max-width: 150px; }
     }
 
     @media (max-width: 600px) {
       .col-rank { display: none; }
-      .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .hero-stats { flex-wrap: wrap; gap: 12px 16px; }
+      .hero-stat { padding: 4px 10px; }
+      .hero-stat + .hero-stat::before { display: none; }
     }
 
     @media (max-width: 560px) {
