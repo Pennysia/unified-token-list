@@ -749,25 +749,51 @@ ${SHARED_THEME_CSS}
     .hero-stage {
       position: relative;
       isolation: isolate;
-      margin: 0 auto;
+      margin: 0 auto 52px;
       padding-top: 6px;
     }
 
     .hero-globe-wrap {
       position: absolute;
-      inset: 2px -28px -20px;
+      inset: 0 -28px -28px;
       display: flex;
-      align-items: flex-end;
+      align-items: flex-start;
       justify-content: center;
       overflow: hidden;
       pointer-events: none;
       z-index: 0;
     }
 
+    .hero-stage-glow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(42% 58% at 18% 66%, color-mix(in srgb, var(--promo-violet) 22%, transparent) 0%, transparent 72%),
+        radial-gradient(46% 62% at 50% 42%, color-mix(in srgb, var(--promo-blue) 20%, transparent) 0%, transparent 74%),
+        radial-gradient(42% 58% at 82% 66%, color-mix(in srgb, var(--chart-up) 19%, transparent) 0%, transparent 72%);
+      opacity: 0.72;
+      animation: heroStageGlowBreathe 8.5s ease-in-out infinite alternate;
+      -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0.35) 86%, transparent 100%);
+      mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0.35) 86%, transparent 100%);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .hero-stage-glow {
+        opacity: 0.95;
+      }
+    }
+
+    :root[data-theme="dark"] .hero-stage-glow {
+      opacity: 0.95;
+    }
+
     .hero-globe-svg {
+      position: relative;
       display: block;
-      width: min(1160px, 100%);
-      height: 100%;
+      width: min(1180px, 100%);
+      height: 345px;
+      margin-top: 2px;
     }
 
     .globe-aurora-group {
@@ -928,6 +954,11 @@ ${SHARED_THEME_CSS}
     .b-d3 .globe-beacon-ring, .b-d3 .globe-beacon-halo { animation-delay: -1.8s; }
     .b-d4 .globe-beacon-ring, .b-d4 .globe-beacon-halo { animation-delay: -2.6s; }
 
+    @keyframes heroStageGlowBreathe {
+      0% { opacity: 0.58; transform: scale(0.985); }
+      100% { opacity: 0.92; transform: scale(1.02); }
+    }
+
     @keyframes globeAuroraBreathe {
       0% { opacity: calc(var(--globe-aurora-opacity) * 0.72); transform: translateY(3px); }
       100% { opacity: calc(var(--globe-aurora-opacity) * 1.18); transform: translateY(-4px); }
@@ -985,6 +1016,7 @@ ${SHARED_THEME_CSS}
     }
 
     @media (prefers-reduced-motion: reduce) {
+      .hero-stage-glow,
       .globe-aurora-group,
       .globe-aura-core,
       .globe-rim-halo,
@@ -1109,10 +1141,12 @@ ${SHARED_THEME_CSS}
 
     /* 3 Institutional Jewel Hero Cards (HeroPromoShell.module.css + TokenCard.module.css) */
     .highlights {
+      position: relative;
+      z-index: 1;
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 14px;
-      margin: 0 0 52px;
+      margin: 0;
     }
 
     .hl-shell {
@@ -1868,9 +1902,10 @@ ${SHARED_THEME_CSS}
     }
 
     @media (max-width: 680px) {
-      .highlights { grid-template-columns: 1fr; margin: 0 0 34px; }
-      .hero-stage { padding-top: 4px; }
-      .hero-globe-wrap { inset: 2px -14px -10px; }
+      .hero-stage { margin: 0 auto 34px; padding-top: 4px; }
+      .highlights { grid-template-columns: 1fr; }
+      .hero-globe-wrap { inset: 0 -14px -16px; }
+      .hero-globe-svg { height: 220px; }
       .hero-stats { padding: 58px 0 36px; }
       .hero-stat { padding: 6px 16px; }
       .hero-stat-val { font-size: 26px; }
@@ -1915,8 +1950,9 @@ ${SHARED_THEME_CSS}
   ${renderStickyHeaderHtml(tradeBaseUrl)}
 
   <div class="page-shell">
-    <section class="hero-stage" aria-label="Registry overview statistics">
+    <section class="hero-stage" aria-label="Registry overview and market highlights">
       <div class="hero-globe-wrap" aria-hidden="true">
+        <div class="hero-stage-glow"></div>
         ${HERO_HALF_GLOBE_SVG}
       </div>
       <div class="hero-stats">
@@ -1951,10 +1987,10 @@ ${SHARED_THEME_CSS}
           </div>
         </div>
       </div>
-    </section>
 
-    <section class="highlights" aria-label="Market highlights">
-      ${highlightsHtml}
+      <div class="highlights" aria-label="Market highlights">
+        ${highlightsHtml}
+      </div>
     </section>
 
     <section class="filter-bar" aria-label="Token categories">
