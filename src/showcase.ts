@@ -283,7 +283,7 @@ function buildHeroHalfGlobeSvg(): string {
         <stop offset="93%" stop-color="#ffffff" stop-opacity="0.22" />
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
       </linearGradient>
-      <radialGradient id="globe-center-veil" cx="50%" cy="70%" r="34%">
+      <radialGradient id="globe-center-veil" cx="50%" cy="60%" r="34%">
         <stop offset="0%" stop-color="#000000" stop-opacity="0.22" />
         <stop offset="55%" stop-color="#000000" stop-opacity="0.08" />
         <stop offset="100%" stop-color="#000000" stop-opacity="0" />
@@ -925,7 +925,7 @@ ${SHARED_THEME_CSS}
       position: relative;
       z-index: 1;
       margin: 0 auto;
-      padding: 156px 0 40px;
+      padding: 130px 0 54px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -936,7 +936,7 @@ ${SHARED_THEME_CSS}
       content: "";
       position: absolute;
       left: 50%;
-      top: 74%;
+      top: 64%;
       width: min(680px, 92vw);
       height: 136px;
       transform: translate(-50%, -50%);
@@ -1815,7 +1815,7 @@ ${SHARED_THEME_CSS}
       .highlights { grid-template-columns: 1fr; }
       .hero-globe-wrap { inset: 0 -14px -16px; }
       .hero-globe-svg { height: 220px; }
-      .hero-stats { padding: 92px 0 30px; }
+      .hero-stats { padding: 76px 0 38px; }
       .hero-stat { padding: 6px 16px; }
       .hero-stat-val { font-size: 26px; }
     }
