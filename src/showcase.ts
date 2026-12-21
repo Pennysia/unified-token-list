@@ -130,8 +130,9 @@ const SORT_TRIANGLES_SVG = `<svg class="sort-triangles" width="8" height="12" vi
 const INFO_ICON_SVG = `<svg class="hero-info-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.35"/><path d="M8 7.2v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.85" fill="currentColor"/></svg>`;
 
 /**
- * Generates a mathematically projected 3D upper-hemisphere wireframe + Pennysia
- * dot-matrix SVG globe that wraps cleanly behind the centered hero stats.
+ * Generates a mathematically projected 3D Pennysia LED dot-matrix upper-hemisphere
+ * SVG globe (zero wireframe lines — pure depth-graded dot-matrix matching DotSpark)
+ * with twinkling jewel-toned constellations and an atmospheric glowing rim.
  * Computed once at module load; pure SVG attributes + CSS keyframes (100% CSP safe).
  */
 function buildHeroHalfGlobeSvg(): string {
@@ -149,7 +150,6 @@ function buildHeroHalfGlobeSvg(): string {
     const x0 = Math.cos(lat) * Math.sin(lon);
     const y0 = Math.sin(lat);
     const z0 = Math.cos(lat) * Math.cos(lon);
-    // Tilt forward around X axis so the north pole leans toward the viewer
     const y1 = y0 * cosT - z0 * sinT;
     const z1 = y0 * sinT + z0 * cosT;
     return {
@@ -159,102 +159,102 @@ function buildHeroHalfGlobeSvg(): string {
     };
   };
 
-  // 1. Latitude rings (front visible hemisphere, cropped to upper viewBox)
-  const latPaths: string[] = [];
-  for (const latDeg of [16, 28, 40, 52, 64, 76]) {
-    let seg = "";
-    let penDown = false;
-    for (let lon = -90; lon <= 90; lon += 4) {
-      const p = project(latDeg, lon);
-      if (p.z > 0.02 && p.y <= 286) {
-        seg += `${penDown ? "L" : "M"}${r1(p.x)} ${r1(p.y)}`;
-        penDown = true;
-      } else {
-        penDown = false;
-      }
-    }
-    if (seg) latPaths.push(`<path class="globe-lat" d="${seg}" />`);
-  }
-
-  // 2. Longitude meridians (curved 3D arcs sweeping across the dome)
-  const lonPaths: string[] = [];
-  for (const lonDeg of [-76, -57, -38, -19, 0, 19, 38, 57, 76]) {
-    let seg = "";
-    let penDown = false;
-    for (let lat = 12; lat <= 88; lat += 3) {
-      const p = project(lat, lonDeg);
-      if (p.z > 0.02 && p.y <= 286) {
-        seg += `${penDown ? "L" : "M"}${r1(p.x)} ${r1(p.y)}`;
-        penDown = true;
-      } else {
-        penDown = false;
-      }
-    }
-    if (seg) {
-      const cls = lonDeg === 0 ? "globe-meridian globe-meridian-core" : "globe-meridian";
-      lonPaths.push(`<path class="${cls}" d="${seg}" />`);
-    }
-  }
-
-  // 3. Depth-tiered Pennysia dot-matrix sphere lattice (front hemisphere)
-  let dotsNear = "";
-  let dotsMid = "";
-  let dotsFar = "";
-  const dotBands = [
-    { lat: 20, step: 7 },
-    { lat: 27, step: 7.5 },
-    { lat: 34, step: 8 },
-    { lat: 41, step: 8.5 },
-    { lat: 48, step: 9.5 },
-    { lat: 55, step: 11 },
-    { lat: 62, step: 13 },
-    { lat: 69, step: 16 },
-    { lat: 76, step: 22 },
-  ];
-  for (const band of dotBands) {
-    for (let lon = -86; lon <= 86; lon += band.step) {
-      const p = project(band.lat, lon);
-      if (p.z <= 0.08 || p.y > 276 || p.y < 24) continue;
-      const cmd = `M${r1(p.x)} ${r1(p.y)}h0`;
-      if (p.z > 0.72) dotsNear += cmd;
-      else if (p.z > 0.4) dotsMid += cmd;
-      else dotsFar += cmd;
-    }
-  }
-
-  // 4. Three great-circle orbital light trails matching the 3 hero card jewel tones
-  const buildOrbitArc = (
-    start: [number, number],
-    end: [number, number],
-    lift: number,
-  ): string => {
-    const a = project(start[0], start[1]);
-    const b = project(end[0], end[1]);
-    const mx = (a.x + b.x) / 2;
-    const my = Math.min(a.y, b.y) - lift;
-    return `M${r1(a.x)} ${r1(a.y)} Q${r1(mx)} ${r1(my)} ${r1(b.x)} ${r1(b.y)}`;
+  // Organic multi-harmonic spherical land density (creates luminous continent clusters)
+  const landDensity = (latDeg: number, lonDeg: number): number => {
+    const la = (latDeg * Math.PI) / 180;
+    const lo = (lonDeg * Math.PI) / 180;
+    const w1 = Math.sin(lo * 2.4 + 0.6) * Math.cos(la * 2.1 - 0.3);
+    const w2 = Math.cos(lo * 4.2 - la * 1.8) * 0.55;
+    const w3 = Math.sin(lo * 1.3 + la * 3.1) * 0.35;
+    return (w1 + w2 + w3 + 1.9) / 3.8; // ~0..1
   };
-  const orbitViolet = buildOrbitArc([28, -64], [54, 38], 66);
-  const orbitBlue = buildOrbitArc([48, -50], [26, 62], 56);
-  const orbitGreen = buildOrbitArc([24, -28], [44, 68], 48);
 
-  // 5. Network beacon nodes along the hemisphere
+  // 1. Dense spherical Fibonacci / latitude-ring LED dot-matrix (5 depth/density tiers)
+  const layersA = ["", "", "", "", ""];
+  const layersB = ["", "", "", "", ""];
+  let ledViolet = "";
+  let ledBlue = "";
+  let ledGreen = "";
+
+  // Even angular spacing along parallels for crisp, orderly Pennysia dot-matrix rows
+  const latStep = 3.8;
+  let dotCounter = 0;
+  for (let latDeg = 14; latDeg <= 86; latDeg += latStep) {
+    const cosLat = Math.max(0.12, Math.cos((latDeg * Math.PI) / 180));
+    const lonStep = Math.max(3.6, 3.6 / cosLat);
+    const phase = (Math.round(latDeg / latStep) % 2) * (lonStep * 0.5);
+    for (let lonDeg = -89 + phase; lonDeg <= 89; lonDeg += lonStep) {
+      const p = project(latDeg, lonDeg);
+      if (p.z <= 0.06 || p.y > 276 || p.y < 24) continue;
+
+      const land = landDensity(latDeg, lonDeg);
+      const limb = Math.max(0, Math.min(1, (p.z - 0.06) / 0.94));
+      const score = limb * 0.65 + land * 0.35;
+      const tier =
+        score > 0.78
+          ? 0
+          : score > 0.62
+            ? 1
+            : score > 0.46
+              ? 2
+              : score > 0.3
+                ? 3
+                : 4;
+
+      const cmd = `M${r1(p.x)} ${r1(p.y)}h0`;
+      if (dotCounter % 2 === 0) {
+        layersA[tier] += cmd;
+      } else {
+        layersB[tier] += cmd;
+      }
+
+      // Highlight select high-density constellation LEDs in the 3 jewel tones
+      if (tier <= 1 && dotCounter % 11 === 0) {
+        if (lonDeg < -18) ledViolet += cmd;
+        else if (lonDeg > 18) ledGreen += cmd;
+        else ledBlue += cmd;
+      }
+      dotCounter += 1;
+    }
+  }
+
+  // 2. Dotted outer horizon silhouette arc (pure round LED dots tracing the upper dome)
+  let rimDotsBright = "";
+  let rimDotsOuter = "";
+  for (let a = -72; a <= 72; a += 1.9) {
+    const rad = (a * Math.PI) / 180;
+    const x = cx + R * Math.sin(rad);
+    const y = cy - R * Math.cos(rad);
+    if (y <= 278) {
+      rimDotsBright += `M${r1(x)} ${r1(y)}h0`;
+    }
+  }
+  for (let a = -72; a <= 72; a += 3.2) {
+    const rad = (a * Math.PI) / 180;
+    const x = cx + (R + 12) * Math.sin(rad);
+    const y = cy - (R + 12) * Math.cos(rad);
+    if (y <= 278) {
+      rimDotsOuter += `M${r1(x)} ${r1(y)}h0`;
+    }
+  }
+
+  // 3. Glowing LED beacon dots along the hemisphere
   const beacons: Array<{ lat: number; lon: number; tone: string; delayCls: string }> = [
-    { lat: 56, lon: -40, tone: "violet", delayCls: "b-d1" },
-    { lat: 38, lon: -62, tone: "blue", delayCls: "b-d2" },
+    { lat: 56, lon: -42, tone: "violet", delayCls: "b-d1" },
+    { lat: 38, lon: -64, tone: "blue", delayCls: "b-d2" },
     { lat: 66, lon: 14, tone: "violet", delayCls: "b-d3" },
     { lat: 50, lon: 46, tone: "green", delayCls: "b-d1" },
     { lat: 32, lon: 64, tone: "blue", delayCls: "b-d4" },
     { lat: 70, lon: -18, tone: "green", delayCls: "b-d2" },
-    { lat: 28, lon: -52, tone: "violet", delayCls: "b-d4" },
-    { lat: 36, lon: 50, tone: "green", delayCls: "b-d3" },
+    { lat: 28, lon: -54, tone: "violet", delayCls: "b-d4" },
+    { lat: 36, lon: 52, tone: "green", delayCls: "b-d3" },
   ];
   const beaconMarkup = beacons
     .map((b) => {
       const p = project(b.lat, b.lon);
       const x = r1(p.x);
       const y = r1(p.y);
-      return `<g class="globe-beacon tone-${b.tone} ${b.delayCls}"><circle class="globe-beacon-halo" cx="${x}" cy="${y}" r="9" /><circle class="globe-beacon-ring" cx="${x}" cy="${y}" r="5.5" /><circle class="globe-beacon-core" cx="${x}" cy="${y}" r="2.3" /></g>`;
+      return `<g class="globe-beacon tone-${b.tone} ${b.delayCls}"><circle class="globe-beacon-halo" cx="${x}" cy="${y}" r="8.5" /><circle class="globe-beacon-core" cx="${x}" cy="${y}" r="2.4" /></g>`;
     })
     .join("");
 
@@ -266,10 +266,10 @@ function buildHeroHalfGlobeSvg(): string {
         <feGaussianBlur stdDeviation="34" />
       </filter>
       <filter id="globe-rim-blur" x="-15%" y="-30%" width="130%" height="160%">
-        <feGaussianBlur stdDeviation="10" />
+        <feGaussianBlur stdDeviation="11" />
       </filter>
       <filter id="globe-soft-glow" x="-25%" y="-25%" width="150%" height="150%">
-        <feGaussianBlur stdDeviation="3.2" result="blur" />
+        <feGaussianBlur stdDeviation="2.8" result="blur" />
         <feMerge>
           <feMergeNode in="blur" />
           <feMergeNode in="SourceGraphic" />
@@ -280,18 +280,11 @@ function buildHeroHalfGlobeSvg(): string {
         <stop offset="46%" stop-color="var(--globe-glow-mid)" stop-opacity="0.11" />
         <stop offset="100%" stop-color="var(--globe-glow-mid)" stop-opacity="0" />
       </radialGradient>
-      <linearGradient id="globe-rim-grad" x1="0%" y1="50%" x2="100%" y2="50%">
-        <stop offset="0%" stop-color="var(--globe-rim)" stop-opacity="0" />
-        <stop offset="16%" stop-color="var(--promo-violet)" stop-opacity="0.62" />
-        <stop offset="50%" stop-color="var(--promo-blue)" stop-opacity="0.8" />
-        <stop offset="84%" stop-color="var(--chart-up)" stop-opacity="0.62" />
-        <stop offset="100%" stop-color="var(--globe-rim)" stop-opacity="0" />
-      </linearGradient>
       <linearGradient id="globe-rim-glow-grad" x1="0%" y1="50%" x2="100%" y2="50%">
         <stop offset="0%" stop-color="var(--promo-violet)" stop-opacity="0" />
-        <stop offset="22%" stop-color="var(--promo-violet)" stop-opacity="0.85" />
+        <stop offset="22%" stop-color="var(--promo-violet)" stop-opacity="0.88" />
         <stop offset="50%" stop-color="var(--promo-blue)" stop-opacity="0.95" />
-        <stop offset="78%" stop-color="var(--chart-up)" stop-opacity="0.85" />
+        <stop offset="78%" stop-color="var(--chart-up)" stop-opacity="0.88" />
         <stop offset="100%" stop-color="var(--chart-up)" stop-opacity="0" />
       </linearGradient>
       <linearGradient id="globe-sweep-grad" x1="0%" y1="50%" x2="100%" y2="50%">
@@ -328,26 +321,28 @@ function buildHeroHalfGlobeSvg(): string {
       </g>
       <circle class="globe-aura-core" cx="${cx}" cy="${cy}" r="${R + 28}" fill="url(#globe-aura-grad)" />
       <path class="globe-rim-halo" d="${rimArc}" stroke="url(#globe-rim-glow-grad)" filter="url(#globe-rim-blur)" />
-      <circle class="globe-rim-outer" cx="${cx}" cy="${cy}" r="${R + 12}" />
-      <circle class="globe-rim" cx="${cx}" cy="${cy}" r="${R}" stroke="url(#globe-rim-grad)" />
+      <path class="globe-rim-dots-outer" d="${rimDotsOuter}" />
+      <path class="globe-rim-dots" d="${rimDotsBright}" stroke="url(#globe-rim-glow-grad)" />
       <path class="globe-rim-sweep" d="${rimArc}" pathLength="100" stroke="url(#globe-sweep-grad)" filter="url(#globe-soft-glow)" />
       <path class="globe-rim-sweep globe-rim-sweep-2" d="${rimArc}" pathLength="100" stroke="url(#globe-sweep-grad-2)" filter="url(#globe-soft-glow)" />
-      <g class="globe-wire-group">
-        ${latPaths.join("")}
-        ${lonPaths.join("")}
+      <g class="globe-dots-layer-a">
+        <path class="globe-dot-l4" d="${layersA[4]}" />
+        <path class="globe-dot-l3" d="${layersA[3]}" />
+        <path class="globe-dot-l2" d="${layersA[2]}" />
+        <path class="globe-dot-l1" d="${layersA[1]}" />
+        <path class="globe-dot-l0" d="${layersA[0]}" />
       </g>
-      <g class="globe-dots-drift">
-        <path class="globe-dots-far" d="${dotsFar}" />
-        <path class="globe-dots-mid" d="${dotsMid}" />
-        <path class="globe-dots-near" d="${dotsNear}" />
+      <g class="globe-dots-layer-b">
+        <path class="globe-dot-l4" d="${layersB[4]}" />
+        <path class="globe-dot-l3" d="${layersB[3]}" />
+        <path class="globe-dot-l2" d="${layersB[2]}" />
+        <path class="globe-dot-l1" d="${layersB[1]}" />
+        <path class="globe-dot-l0" d="${layersB[0]}" />
       </g>
-      <path class="globe-orbit-track" d="${orbitViolet}" />
-      <path class="globe-orbit-track" d="${orbitBlue}" />
-      <path class="globe-orbit-track" d="${orbitGreen}" />
-      <path class="globe-orbit-pulse orbit-violet" d="${orbitViolet}" pathLength="100" filter="url(#globe-soft-glow)" />
-      <path class="globe-orbit-pulse orbit-blue" d="${orbitBlue}" pathLength="100" filter="url(#globe-soft-glow)" />
-      <path class="globe-orbit-pulse orbit-green" d="${orbitGreen}" pathLength="100" filter="url(#globe-soft-glow)" />
-      <g filter="url(#globe-soft-glow)">
+      <g class="globe-led-constellations" filter="url(#globe-soft-glow)">
+        <path class="globe-led-dots led-violet" d="${ledViolet}" />
+        <path class="globe-led-dots led-blue" d="${ledBlue}" />
+        <path class="globe-led-dots led-green" d="${ledGreen}" />
         ${beaconMarkup}
       </g>
     </g>
@@ -811,127 +806,111 @@ ${SHARED_THEME_CSS}
 
     .globe-rim-halo {
       fill: none;
-      stroke-width: 11;
+      stroke-width: 12;
       opacity: var(--globe-rim-halo-opacity);
       animation: globeRimGlowBreathe 5.5s ease-in-out infinite alternate;
     }
 
-    .globe-rim {
-      stroke-width: 1.5;
+    .globe-rim-dots {
       fill: none;
+      stroke-width: 2.7;
+      stroke-linecap: round;
+      opacity: 0.78;
+    }
+
+    .globe-rim-dots-outer {
+      fill: none;
+      stroke: var(--globe-dot);
+      stroke-width: 1.5;
+      stroke-opacity: 0.22;
+      stroke-linecap: round;
     }
 
     .globe-rim-sweep {
       fill: none;
-      stroke-width: 2.6;
+      stroke-width: 3.1;
       stroke-linecap: round;
-      stroke-dasharray: 16 84;
-      animation: globeRimSweep 8.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      stroke-dasharray: 0.1 2.1 0.1 2.1 0.1 2.1 0.1 2.1 0.1 2.1 0.1 89;
+      animation: globeRimSweep 8.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
 
     .globe-rim-sweep-2 {
-      stroke-width: 2;
-      stroke-dasharray: 11 89;
-      animation: globeRimSweepRev 11.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      stroke-width: 2.4;
+      stroke-dasharray: 0.1 2.2 0.1 2.2 0.1 2.2 0.1 93;
+      animation: globeRimSweepRev 10.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
       animation-delay: -4.2s;
     }
 
-    .globe-rim-outer {
-      stroke: var(--globe-wire);
-      stroke-width: 1;
-      stroke-dasharray: 2 7;
-      fill: none;
-      animation: globeRimDrift 24s linear infinite;
-    }
-
-    .globe-lat {
-      stroke: var(--globe-wire);
-      stroke-width: 1;
-      fill: none;
-      stroke-dasharray: 3 5;
-      animation: globeFlow 20s linear infinite;
-    }
-
-    .globe-meridian {
-      stroke: var(--globe-wire);
-      stroke-width: 1;
-      fill: none;
-    }
-
-    .globe-meridian-core {
-      stroke: var(--globe-wire-strong);
-      stroke-dasharray: 4 4;
-      animation: globeFlow 16s linear infinite reverse;
-    }
-
-    .globe-dots-drift {
+    .globe-dots-layer-a {
       transform-origin: 480px 468px;
-      animation: globeRock 18s ease-in-out infinite alternate;
+      animation: globeRockA 16s ease-in-out infinite alternate;
     }
 
-    .globe-dots-far {
+    .globe-dots-layer-b {
+      transform-origin: 480px 468px;
+      animation: globeRockB 20s ease-in-out infinite alternate;
+    }
+
+    .globe-dot-l0 {
       stroke: var(--globe-dot);
-      stroke-width: 1.7;
-      stroke-opacity: 0.16;
+      stroke-width: 3.2;
+      stroke-opacity: 0.56;
       stroke-linecap: round;
     }
 
-    .globe-dots-mid {
-      stroke: var(--globe-dot);
-      stroke-width: 2.2;
-      stroke-opacity: 0.28;
-      stroke-linecap: round;
-    }
-
-    .globe-dots-near {
+    .globe-dot-l1 {
       stroke: var(--globe-dot);
       stroke-width: 2.7;
       stroke-opacity: 0.42;
       stroke-linecap: round;
     }
 
-    .globe-orbit-track {
-      stroke: var(--globe-wire);
-      stroke-width: 1;
-      fill: none;
-      opacity: 0.55;
-    }
-
-    .globe-orbit-pulse {
-      fill: none;
-      stroke-width: 1.8;
+    .globe-dot-l2 {
+      stroke: var(--globe-dot);
+      stroke-width: 2.2;
+      stroke-opacity: 0.3;
       stroke-linecap: round;
-      stroke-dasharray: 14 86;
-      animation: globeOrbit 7.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
 
-    .orbit-violet {
+    .globe-dot-l3 {
+      stroke: var(--globe-dot);
+      stroke-width: 1.8;
+      stroke-opacity: 0.2;
+      stroke-linecap: round;
+    }
+
+    .globe-dot-l4 {
+      stroke: var(--globe-dot);
+      stroke-width: 1.35;
+      stroke-opacity: 0.12;
+      stroke-linecap: round;
+    }
+
+    .globe-led-dots {
+      fill: none;
+      stroke-width: 3.3;
+      stroke-linecap: round;
+      animation: globeLedTwinkle 4.2s ease-in-out infinite;
+    }
+
+    .led-violet {
       stroke: var(--promo-violet);
-      animation-duration: 7.2s;
+      animation-delay: 0s;
     }
 
-    .orbit-blue {
+    .led-blue {
       stroke: var(--promo-blue);
-      animation-duration: 8.8s;
-      animation-delay: -2.4s;
+      animation-delay: -1.4s;
     }
 
-    .orbit-green {
+    .led-green {
       stroke: var(--chart-up);
-      animation-duration: 9.6s;
-      animation-delay: -5.1s;
+      animation-delay: -2.8s;
     }
 
     .globe-beacon-halo {
       fill: currentColor;
-      opacity: 0.14;
-      animation: globePulse 3.4s ease-in-out infinite;
-    }
-
-    .globe-beacon-ring {
-      fill: none;
-      stroke-width: 1.15;
-      opacity: 0.4;
+      opacity: 0.16;
       animation: globePulse 3.4s ease-in-out infinite;
     }
 
@@ -941,18 +920,15 @@ ${SHARED_THEME_CSS}
 
     .globe-beacon.tone-violet { color: var(--promo-violet); }
     .globe-beacon.tone-violet .globe-beacon-core { fill: var(--promo-violet); }
-    .globe-beacon.tone-violet .globe-beacon-ring { stroke: var(--promo-violet); }
     .globe-beacon.tone-blue { color: var(--promo-blue); }
     .globe-beacon.tone-blue .globe-beacon-core { fill: var(--promo-blue); }
-    .globe-beacon.tone-blue .globe-beacon-ring { stroke: var(--promo-blue); }
     .globe-beacon.tone-green { color: var(--chart-up); }
     .globe-beacon.tone-green .globe-beacon-core { fill: var(--chart-up); }
-    .globe-beacon.tone-green .globe-beacon-ring { stroke: var(--chart-up); }
 
-    .b-d1 .globe-beacon-ring, .b-d1 .globe-beacon-halo { animation-delay: 0s; }
-    .b-d2 .globe-beacon-ring, .b-d2 .globe-beacon-halo { animation-delay: -0.9s; }
-    .b-d3 .globe-beacon-ring, .b-d3 .globe-beacon-halo { animation-delay: -1.8s; }
-    .b-d4 .globe-beacon-ring, .b-d4 .globe-beacon-halo { animation-delay: -2.6s; }
+    .b-d1 .globe-beacon-halo { animation-delay: 0s; }
+    .b-d2 .globe-beacon-halo { animation-delay: -0.9s; }
+    .b-d3 .globe-beacon-halo { animation-delay: -1.8s; }
+    .b-d4 .globe-beacon-halo { animation-delay: -2.6s; }
 
     @keyframes heroStageGlowBreathe {
       0% { opacity: 0.58; transform: scale(0.985); }
@@ -988,26 +964,19 @@ ${SHARED_THEME_CSS}
       100% { stroke-dashoffset: 100; opacity: 0; }
     }
 
-    @keyframes globeFlow {
-      from { stroke-dashoffset: 0; }
-      to { stroke-dashoffset: -64; }
+    @keyframes globeRockA {
+      0% { transform: rotate(-2.4deg); }
+      100% { transform: rotate(2.4deg); }
     }
 
-    @keyframes globeRimDrift {
-      from { stroke-dashoffset: 0; }
-      to { stroke-dashoffset: -90; }
+    @keyframes globeRockB {
+      0% { transform: rotate(1.8deg); opacity: 0.78; }
+      100% { transform: rotate(-1.8deg); opacity: 1; }
     }
 
-    @keyframes globeRock {
-      0% { transform: rotate(-2.2deg); }
-      100% { transform: rotate(2.2deg); }
-    }
-
-    @keyframes globeOrbit {
-      0% { stroke-dashoffset: 100; opacity: 0; }
-      14% { opacity: 0.95; }
-      82% { opacity: 0.95; }
-      100% { stroke-dashoffset: -14; opacity: 0; }
+    @keyframes globeLedTwinkle {
+      0%, 100% { opacity: 0.25; }
+      50% { opacity: 0.92; }
     }
 
     @keyframes globePulse {
@@ -1022,13 +991,10 @@ ${SHARED_THEME_CSS}
       .globe-rim-halo,
       .globe-rim-sweep,
       .globe-rim-sweep-2,
-      .globe-rim-outer,
-      .globe-lat,
-      .globe-meridian-core,
-      .globe-dots-drift,
-      .globe-orbit-pulse,
-      .globe-beacon-halo,
-      .globe-beacon-ring {
+      .globe-dots-layer-a,
+      .globe-dots-layer-b,
+      .globe-led-dots,
+      .globe-beacon-halo {
         animation: none;
       }
     }
