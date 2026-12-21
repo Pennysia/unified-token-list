@@ -907,6 +907,12 @@ export const SHARED_THEME_CSS = `
       box-sizing: border-box;
       scrollbar-width: none;
       -ms-overflow-style: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    a:focus:not(:focus-visible),
+    button:focus:not(:focus-visible),
+    [role="button"]:focus:not(:focus-visible) {
+      outline: none;
     }
     *::-webkit-scrollbar {
       display: none;
