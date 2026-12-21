@@ -770,7 +770,10 @@ export function buildRegistrySnapshot(
         null);
     const realSpark7d = cg?.sparkline7d ?? jupiterSparklines?.get(mint) ?? null;
     if (derivedChange24hPct === null && realSpark7d && realSpark7d.length >= 12) {
-      const sliceCount = Math.max(12, Math.round(realSpark7d.length / 7) + 2);
+      const sliceCount =
+        realSpark7d.length >= 140
+          ? 25
+          : Math.max(2, Math.round((realSpark7d.length - 1) / 7) + 1);
       const start24 = realSpark7d[Math.max(0, realSpark7d.length - sliceCount)];
       const end24 = realSpark7d[realSpark7d.length - 1];
       if (

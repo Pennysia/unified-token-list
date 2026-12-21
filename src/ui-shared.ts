@@ -176,15 +176,17 @@ export function formatInteger(value: number | null): string {
 }
 
 /**
- * Slices the trailing ~24h real observations from a 7-day sparkline series.
+ * Slices the exact trailing 1-day (24h) real observations from a 7-day sparkline series.
+ * For hourly 7D feeds (168 pts), returns the trailing 25 hourly points (24 hourly intervals = 1D).
  * Returns null if the input does not have at least 2 real points.
  */
 export function sliceSparkline24h(
   sparkline7d: readonly number[] | null | undefined,
 ): readonly number[] | null {
   if (!sparkline7d || sparkline7d.length < 2) return null;
-  if (sparkline7d.length <= 12) return sparkline7d;
-  const count = Math.max(12, Math.round(sparkline7d.length / 7) + 2);
+  if (sparkline7d.length >= 140) return sparkline7d.slice(-25);
+  if (sparkline7d.length <= 7) return sparkline7d;
+  const count = Math.max(2, Math.round((sparkline7d.length - 1) / 7) + 1);
   return sparkline7d.slice(-count);
 }
 

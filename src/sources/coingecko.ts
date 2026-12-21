@@ -27,7 +27,7 @@ export const COINGECKO_PUBLIC_BASE_URL = "https://api.coingecko.com/api/v3";
 export const COINGECKO_CACHE_TTL_MS = 5 * 60 * 1000;
 export const MAX_COINGECKO_CACHE_TTL_MS = 15 * 60 * 1000;
 
-export const COINGECKO_SPARKLINE_POINTS = 84;
+export const COINGECKO_SPARKLINE_POINTS = 168;
 export const COINGECKO_PROFILE_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHED_PROFILES = 200;
 const PROFILE_TIMEOUT_MS = 3_000;
@@ -280,8 +280,8 @@ function parseCoinGeckoMarketItem(
 }
 
 /**
- * Downsamples a CoinGecko `sparkline_in_7d.price` series into at most 36 real
- * price points while preserving the first and last observations.
+ * Preserves up to 168 real hourly observations from CoinGecko's
+ * `sparkline_in_7d.price` series (so 1D slicing keeps all 25 exact hourly points).
  * Fails closed to null when missing, empty, or fewer than 2 valid positive points.
  * NEVER synthesizes sparkline data.
  */

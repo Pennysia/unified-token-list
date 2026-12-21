@@ -37,7 +37,7 @@ import { fetchOrcaWhitelistedSource } from "./sources/orca.js";
 import { fetchRaydiumMintListSource } from "./sources/raydium.js";
 import { fetchSanctumLstSource } from "./sources/sanctum.js";
 import { parseOnChainMintAccount } from "./sources/solana-rpc.js";
-import { formatPriceUsd } from "./ui-shared.js";
+import { formatPriceUsd, sliceSparkline24h } from "./ui-shared.js";
 import {
   fetchTokensXyzSource,
   mapTokensXyzListSlug,
@@ -764,9 +764,9 @@ describe("upstream source fetchers & fail-closed behavior", () => {
       nowMs: 1_800_000_000_000,
     });
     expect(pts).not.toBeNull();
-    expect(pts?.length).toBe(84);
+    expect(pts?.length).toBe(168);
     expect(pts?.[0]).toBeCloseTo(70.0, 6);
-    expect(pts?.[83]).toBeCloseTo(70.0 + 167 * 0.02, 6);
+    expect(pts?.[167]).toBeCloseTo(70.0 + 167 * 0.02, 6);
     expect(requestedUrls[0]).toContain("interval=1_HOUR");
     expect(requestedUrls[0]).toContain("candles=168");
     expect(requestedUrls[0]).toContain("type=price");
@@ -788,7 +788,7 @@ describe("upstream source fetchers & fail-closed behavior", () => {
       { fetchImpl: sparkFetch, nowMs: 1_800_000_000_000 },
     );
     expect(batch.size).toBe(1);
-    expect(batch.get(SOL_MINT)?.length).toBe(84);
+    expect(batch.get(SOL_MINT)?.length).toBe(168);
   });
 
   it("resolves CoinGecko Pro/Demo/Public endpoints and fails closed on 429 without touching KV", async () => {
@@ -825,12 +825,16 @@ describe("upstream source fetchers & fail-closed behavior", () => {
     expect(data.byMint.get(USDC_MINT)?.marketCapUsd).toBe(58_000_000_000);
     expect(data.byMint.get(CG_ONLY_MINT)?.symbol).toBe("CGONLY");
 
-    // Real sparkline downsampling: 168 points -> 84 points preserving endpoints; missing -> null
+    // Full hourly 7D sparkline preserved (168 pts) so 1D homepage slicing yields exact 25 hourly points; missing -> null
     const solSpark = data.byMint.get(SOL_MINT)?.sparkline7d ?? null;
     expect(solSpark).not.toBeNull();
-    expect(solSpark?.length).toBe(84);
+    expect(solSpark?.length).toBe(168);
     expect(solSpark?.[0]).toBeCloseTo(165.0, 6);
-    expect(solSpark?.[83]).toBeCloseTo(165.0 + 167 * 0.128, 6);
+    expect(solSpark?.[167]).toBeCloseTo(165.0 + 167 * 0.128, 6);
+    const solSpark1d = sliceSparkline24h(solSpark);
+    expect(solSpark1d?.length).toBe(25);
+    expect(solSpark1d?.[0]).toBeCloseTo(165.0 + 143 * 0.128, 6);
+    expect(solSpark1d?.[24]).toBeCloseTo(165.0 + 167 * 0.128, 6);
     expect(data.byMint.get(CG_ONLY_MINT)?.sparkline7d).toBeNull();
 
     // Fail-closed sparkline parser: never synthesizes missing or 1-point arrays

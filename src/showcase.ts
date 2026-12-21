@@ -337,11 +337,7 @@ function buildHighlightCardHtml(options: {
   const volText = escapeHtml(formatCompactUsd(token.market.volume24hUsd));
   const holdersText = escapeHtml(formatCompactNumber(token.market.holders));
 
-  const spark24 = sliceSparkline24h(token.market.sparkline7d);
-  const sparkPoints =
-    spark24 && spark24.length >= 2
-      ? spark24
-      : (token.market.sparkline7d ?? null);
+  const sparkPoints = sliceSparkline24h(token.market.sparkline7d);
   const sparkTone: "pos" | "neg" | "flat" =
     change24.tone !== "flat"
       ? change24.tone
