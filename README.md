@@ -15,7 +15,7 @@ Pennysia Unified Token List aggregates established registries and live Solana DE
 
 ## Key Features & Filtration Highlights
 
-- **Continuously verified Solana tokens across 14+ registries and DEX venues:** Pennysia curated seed (`data/curated.json`), `tokens.xyz`, Jupiter Verified v2, Sanctum LSTs, Raydium, Orca, Backpack Exchange (crypto + `.US` tokenized equities), Sunrise (Wormhole/LayerZero gateway assets), PumpSwap, Raydium LaunchLab, Meteora DLMM/DAMM v2, DexScreener, and GeckoTerminal pools.
+- **Continuously verified Solana tokens across registries, CoinGecko (in-memory), and live DEX venues:** 168 curated canonical mints (`data/curated.json`, including institutional stablecoins), `tokens.xyz`, Jupiter Verified v2, Sanctum LSTs, Raydium, Orca, Backpack Exchange (crypto + `.US` tokenized equities), Sunrise (Wormhole/LayerZero gateway assets), PumpSwap, Raydium LaunchLab, Meteora DLMM/DAMM v2, DexScreener, GeckoTerminal pools, and in-memory CoinGecko market data & verified profiles.
 - **6-stage deterministic filtration pipeline:**
   1. Blocklist & emergency kill-switch (`data/blocked.json`, Raydium blacklist, optional `OVERRIDES_KV`).
   2. Unified multi-venue discovery (Solana mainnet only).
@@ -23,14 +23,14 @@ Pennysia Unified Token List aggregates established registries and live Solana DE
   4. RugCheck risk scoring, LP lock checks, sniper-correlation guards, and two-sided sellability verification for graduated launchpad tokens.
   5. 3-source price consensus, anti-spoof ticker collision defense, and wash-pool filtering.
   6. Continuous Cloudflare Cron (`*/10 * * * *`) + D1 sweeps with auto-revocation when liquidity collapses or safety checks degrade.
-- **Structured Asset Issuer vs. Data Source categorization:** filter by issuer (BlackRock, Circle, Ondo, Backed / xStocks, Backpack Securities, Superstate, Jito, Pump.fun, and more), data source, **Trading Hours** (`24/7` vs `Weekdays` for equities/commodities), and **Settlement** (`AMM` vs `Mint/Redeem`).
+- **Deduplicated Asset Issuer vs. Data Source categorization:** filter by issuer (BlackRock, Circle, Ondo, Backed / xStocks, Backpack Securities, Superstate, Jito, Pump.fun, and more), data source (`Pennysia Curated`, `tokens.xyz`, `Jupiter`, `CoinGecko`, `Orca`, `Raydium`, `Launchpads` — with smooth circular Pennysia brand icons), **Trading Hours** (`24/7` vs `Weekdays` for equities/commodities), and **Settlement** (`AMM` vs `Mint/Redeem`).
 - **Native SOL L1 handling:** correctly distinguishes native `SOL` as a gas token rather than an SPL token wrapper.
 - **UPB-style GlobalSearch modal:** interactive header search bar (`/` or `⌘K` / `Ctrl+K`) with a left category rail, 5-tab LED dot-sparkline feed carousel, `All` / `Watchlist` / `Recent` sortable market table, and full-screen mobile/tablet modal.
-- **Interactive LED dot-matrix sparklines & 4-range token detail pages (`/token/:mint`):** 24H/1W/1M/1Y price charts, flat borderless specs, canonical mint + program ID copy controls, stacked pair logos for Solana DEX markets, and on-demand live telemetry fallbacks.
+- **Interactive LED dot-matrix sparklines & 4-range token detail pages (`/token/:mint`):** 24H/1W/1M/1Y price charts with real directional volume bar sub-charts (Jupiter Datapi candle volumes with in-memory CoinGecko fallback, never synthesized), synchronized 15-second live price & chart ticks with a pulsing live dot and right-axis pill, official-only project & social links (Solscan, direct CoinGecko coin link, Website, X, Telegram, Discord, and GitHub sourced strictly from curated canonical records and live CoinGecko `/coins/{id}` profiles — never unverified Jupiter, launchpad, or DexScreener metadata), stacked pair logos for Solana DEX markets, and on-demand live telemetry fallbacks.
 - **Hard security invariants:**
   - Zero CoinGecko data persisted to D1, KV, or disk (in-memory cache only).
   - Fail-closed `null` for any missing or unobserved metric (never synthesized `0`).
-  - Strict rotating-nonce CSP (`script-src 'nonce-...'`, `style-src 'nonce-...'`, `connect-src 'none'`), zero inline `style=""` or `on*=` attributes.
+  - Strict rotating-nonce CSP (`script-src 'nonce-...'`, `style-src 'nonce-...'`; `connect-src 'self'` on `/` and `/token/:mint` strictly for same-origin HMAC-gated `/_live/ticks`, `connect-src 'none'` on `/methodology` and `404`), zero inline `style=""` or `on*=` attributes.
 
 ## Access Model & Hosted Resources
 
@@ -40,6 +40,8 @@ Pennysia Unified Token List aggregates established registries and live Solana DE
   - `GET /methodology` (live verification specification and pipeline counts)
   - `GET /health` (minimal health probe without exposing mints or secrets)
   - `GET /robots.txt` and `GET /sitemap.xml`
+- **Internal live tick endpoint (same-origin UI only):**
+  - `GET /_live/ticks` serves compact 15-second spot price & 24h change ticks for `/` and `/token/:mint` from a shared Jupiter Price v3 batch cache (constant upstream call budget, pauses in background tabs). Strictly gated on `Sec-Fetch-Site: same-origin`, `Origin`/`Referer` matching `tokens.pennysia.com` or `*.pennysia.com`, and a rotating hourly HMAC page token (`x-pennysia-tick-token`) — zero CORS headers and opaque `404 Not Found` to external callers.
 - **Strictly Private API (Pennysia's hosted instance):**
   - `GET /private/v1/tokens`, `/private/v1/overrides*`, and `POST /private/v1/sweep` require bearer authentication (`PENNYSIA_TOKENS_API_KEY` for read, `ADMIN_TOKEN` for overrides/sweep; SHA-256 + timing-safe compare) and return opaque `404 Not Found` whenever unconfigured, missing, or invalid.
   - Cloudflare Service Binding RPC (`env.PENNYSIA_TOKENS.getPrivateRegistry()`) is reserved for Pennysia's own web application so external traffic never consumes Pennysia's Workers or D1 quota.

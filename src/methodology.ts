@@ -1771,7 +1771,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <tr>
                 <td class="tnum"><strong>Every 15 seconds</strong></td>
                 <td><span class="doc-tag">Live Price Ticks</span></td>
-                <td>Updates visible spot prices and 24h changes on <code>/</code> and <code>/token/:mint</code> via same-origin HMAC-gated <code>/_live/ticks</code> backed by a shared 15s Jupiter Price v3 batch cache (pauses in background tabs; constant upstream call budget independent of viewer count).</td>
+                <td>Updates visible spot prices and 24h changes on <code>/</code> and <code>/token/:mint</code> via same-origin HMAC-gated <code>/_live/ticks</code> backed by a shared 15s Jupiter Price v3 batch cache (pauses in background tabs; constant upstream call budget independent of viewer count). On <code>/token/:mint</code>, live ticks atomically sync the hero spot price, delta, chart trailing point, right-axis price pill, and pulsing live dot.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Every 3 minutes</strong></td>
@@ -1796,7 +1796,7 @@ ${renderHtmlTagOpen(options.initialTheme)}
               <tr>
                 <td class="tnum"><strong>On-demand</strong></td>
                 <td><span class="doc-tag">Token Detail Page</span></td>
-                <td>Loads live pool liquidity breakdown, official project links and descriptions (sourced strictly from curated canonical records and live CoinGecko profiles — never unverified deployer or aggregator metadata), full interactive 24H/7D dot charts, and live Jupiter telemetry plus Solana Mainnet RPC mint authority fallbacks whenever a stat or security signal is missing from the directory cache.</td>
+                <td>Loads live pool liquidity breakdown, official project links and descriptions (sourced strictly from curated canonical records and live CoinGecko profiles — never unverified deployer or aggregator metadata), full interactive 24H/1W/1M/1Y LED dot-matrix price charts with real directional volume bar sub-charts (Jupiter Datapi candle volumes with in-memory CoinGecko fallback, never synthesized), and live Jupiter telemetry plus Solana Mainnet RPC mint authority fallbacks whenever a stat or security signal is missing from the directory cache.</td>
               </tr>
               <tr>
                 <td class="tnum"><strong>Daily (06:00 UTC)</strong></td>
