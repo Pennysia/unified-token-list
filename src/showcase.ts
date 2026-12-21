@@ -1149,6 +1149,8 @@ ${SHARED_THEME_CSS}
     }
 
     .hl-shell {
+      --hl-top: var(--promo-tone);
+      --hl-mid: var(--promo-tone-end);
       display: flex;
       flex-direction: column;
       min-width: 0;
@@ -1157,8 +1159,8 @@ ${SHARED_THEME_CSS}
       overflow: hidden;
       background: linear-gradient(
         180deg,
-        var(--promo-tone) 0px,
-        var(--promo-tone-end) 36px,
+        var(--hl-top) 0px,
+        var(--hl-mid) 36px,
         transparent 100%
       );
     }
@@ -1192,12 +1194,7 @@ ${SHARED_THEME_CSS}
       min-height: 36px;
       padding: 0 14px;
       color: #ffffff;
-      background: linear-gradient(
-        105deg,
-        rgba(255, 255, 255, 0.1) 0%,
-        transparent 45%,
-        rgba(0, 0, 0, 0.16) 100%
-      );
+      background: transparent;
     }
 
     .hl-strip-title {
@@ -1234,15 +1231,8 @@ ${SHARED_THEME_CSS}
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) .hl-shell {
-        background: linear-gradient(
-          180deg,
-          color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d) 0px,
-          color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 42px,
-          color-mix(in srgb, color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 82%, transparent) 24%,
-          color-mix(in srgb, color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 34%, transparent) 44%,
-          transparent 58%,
-          transparent 100%
-        );
+        --hl-top: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
+        --hl-mid: color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d);
       }
 
       :root:not([data-theme="light"]) .tc-card {
@@ -1251,15 +1241,8 @@ ${SHARED_THEME_CSS}
     }
 
     :root[data-theme="dark"] .hl-shell {
-      background: linear-gradient(
-        180deg,
-        color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d) 0px,
-        color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 42px,
-        color-mix(in srgb, color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 82%, transparent) 24%,
-        color-mix(in srgb, color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d) 34%, transparent) 44%,
-        transparent 58%,
-        transparent 100%
-      );
+      --hl-top: color-mix(in oklab, var(--promo-tone) 88%, #0c0c0d);
+      --hl-mid: color-mix(in oklab, var(--promo-tone-end) 86%, #0c0c0d);
     }
 
     :root[data-theme="dark"] .tc-card {
@@ -1896,7 +1879,21 @@ ${SHARED_THEME_CSS}
 
     @media (max-width: 680px) {
       .hero-stage { margin: 0 auto 32px; padding-top: 2px; }
-      .highlights { grid-template-columns: 1fr; }
+      .highlights {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 12px;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        scroll-padding-left: 16px;
+        -webkit-overflow-scrolling: touch;
+        margin: 0 -16px;
+        padding: 0 16px 4px;
+      }
+      .hl-shell {
+        flex: 0 0 min(82vw, 310px);
+        scroll-snap-align: start;
+      }
       .hero-globe-wrap { inset: 0 -16px -16px; }
       .hero-globe-svg {
         width: 640px;
@@ -1954,6 +1951,11 @@ ${SHARED_THEME_CSS}
 
     @media (max-width: 600px) {
       .hero-globe-wrap { inset: 0 -14px -16px; }
+      .highlights {
+        margin: 0 -14px;
+        padding: 0 14px 4px;
+        scroll-padding-left: 14px;
+      }
       .col-rank { display: none; }
     }
 
