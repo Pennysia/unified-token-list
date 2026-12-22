@@ -1930,33 +1930,72 @@ export const THEME_TOGGLE_CLIENT_JS = `
           document.documentElement.dataset.theme = next;
         }
 
-        function runSingleRingFallback(ox, oy, next) {
-          applyThemeAttr(next);
+        function easeWave(t) {
+          // Exact cubic-bezier(0.35, 0.65, 0.25, 1) matching CSS vtDotWave
+          if (t <= 0) return 0;
+          if (t >= 1) return 1;
+          const x1 = 0.35, y1 = 0.65, x2 = 0.25, y2 = 1;
+          const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+          const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+          let u = t;
+          for (let i = 0; i < 6; i += 1) {
+            const xErr = ((ax * u + bx) * u + cx) * u - t;
+            const dx = (3 * ax * u + 2 * bx) * u + cx;
+            if (Math.abs(xErr) < 1e-4 || Math.abs(dx) < 1e-5) break;
+            u -= xErr / dx;
+          }
+          u = Math.max(0, Math.min(1, u));
+          return ((ay * u + by) * u + cy) * u;
+        }
+
+        function buildDotAtlas(accents, cell) {
+          const steps = 8;
+          const tile = Math.max(8, Math.ceil(cell * 0.85));
+          const atlas = document.createElement("canvas");
+          atlas.width = tile * steps;
+          atlas.height = tile * accents.length;
+          const actx = atlas.getContext("2d");
+          if (!actx) return null;
+          for (let a = 0; a < accents.length; a += 1) {
+            actx.fillStyle = accents[a];
+            for (let s = 0; s < steps; s += 1) {
+              const frac = (s + 1) / steps;
+              const rad = frac * cell * 0.36;
+              actx.beginPath();
+              actx.arc(s * tile + tile * 0.5, a * tile + tile * 0.5, rad, 0, TAU);
+              actx.fill();
+            }
+          }
+          return { atlas, tile, steps };
+        }
+
+        function createDotFrontierWave(ox, oy, next, maxR, duration) {
           const canvas = document.createElement("canvas");
           canvas.className = "theme-dot-canvas";
           canvas.setAttribute("aria-hidden", "true");
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const w = window.innerWidth;
-          const h = window.innerHeight;
-          canvas.width = Math.max(1, Math.round(w * dpr));
-          canvas.height = Math.max(1, Math.round(h * dpr));
+          const w = Math.max(1, window.innerWidth);
+          const h = Math.max(1, window.innerHeight);
+          canvas.width = w;
+          canvas.height = h;
           const ctx = canvas.getContext("2d");
-          if (!ctx) return;
-          document.body.appendChild(canvas);
-
           const isDark = next === "dark";
           const accents = isDark
             ? ["#16c784", "#6d5ce7", "#3b82f6", "#f1f1f1"]
             : ["#01754b", "#5b4ec4", "#2563c9", "#121212"];
-          const cell = w < 768 ? 12 : 14;
-          const maxR = Math.hypot(Math.max(ox, w - ox), Math.max(oy, h - oy)) + cell;
-          const ringW = Math.max(110, Math.min(180, maxR * 0.14));
-          const duration = 1650;
-          const startTs = typeof performance !== "undefined" ? performance.now() : Date.now();
+          const cell = w < 768 ? 14 : 16;
+          const ringW = Math.max(100, Math.min(165, maxR * 0.12));
+          const sprites = ctx ? buildDotAtlas(accents, cell) : null;
           let rafId = null;
           let done = false;
+          let started = false;
 
-          const finish = () => {
+          const mount = () => {
+            if (!done && !canvas.parentNode && ctx && sprites) {
+              document.body.appendChild(canvas);
+            }
+          };
+
+          const cancel = () => {
             if (done) return;
             done = true;
             if (rafId !== null && typeof cancelAnimationFrame === "function") {
@@ -1964,76 +2003,79 @@ export const THEME_TOGGLE_CLIENT_JS = `
               rafId = null;
             }
             if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+          };
+
+          const start = () => {
+            if (done || started || !ctx || !sprites) return;
+            started = true;
+            mount();
+            const startTs = typeof performance !== "undefined" ? performance.now() : Date.now();
+            const { atlas, tile, steps } = sprites;
+            const halfTile = tile * 0.5;
+            const tick = (nowTs) => {
+              if (done) return;
+              const now = typeof nowTs === "number"
+                ? nowTs
+                : (typeof performance !== "undefined" ? performance.now() : Date.now());
+              const t = Math.min(1, Math.max(0, (now - startTs) / duration));
+              const ease = easeWave(t);
+              const rOuter = ease * maxR;
+              const rInner = Math.max(0, rOuter - ringW);
+              const fade = 1 - Math.pow(t, 2.4);
+
+              ctx.clearRect(0, 0, w, h);
+              ctx.globalAlpha = 0.52 * fade;
+
+              const cMin = Math.max(0, Math.floor((ox - rOuter - cell) / cell));
+              const cMax = Math.min(Math.ceil(w / cell), Math.ceil((ox + rOuter + cell) / cell));
+              const rMin = Math.max(0, Math.floor((oy - rOuter - cell) / cell));
+              const rMax = Math.min(Math.ceil(h / cell), Math.ceil((oy + rOuter + cell) / cell));
+
+              for (let r = rMin; r <= rMax; r += 1) {
+                const cy = r * cell + cell * 0.5;
+                const dy = cy - oy;
+                for (let c = cMin; c <= cMax; c += 1) {
+                  const cx = c * cell + cell * 0.5;
+                  const d = Math.hypot(cx - ox, dy);
+                  if (d < rInner || d > rOuter) continue;
+                  const u = 1 - Math.abs((d - (rInner + ringW * 0.5)) / (ringW * 0.5));
+                  const b = BAYER4[((r & 3) << 2) | (c & 3)] / 16;
+                  const s = Math.max(0, Math.min(1, (u * 1.25 - b * 0.5) / 0.75));
+                  if (s <= 0.08) continue;
+                  const sIdx = Math.min(steps - 1, Math.floor(s * steps));
+                  const aIdx = cellHash(c + 7, r + 13) % accents.length;
+                  ctx.drawImage(atlas, sIdx * tile, aIdx * tile, tile, tile, cx - halfTile, cy - halfTile, tile, tile);
+                }
+              }
+              ctx.globalAlpha = 1;
+
+              if (t >= 1) {
+                cancel();
+                return;
+              }
+              rafId = requestAnimationFrame(tick);
+            };
+            rafId = requestAnimationFrame(tick);
+          };
+
+          return { mount, start, cancel };
+        }
+
+        function runSingleRingFallback(ox, oy, next) {
+          applyThemeAttr(next);
+          const maxR = Math.ceil(Math.hypot(Math.max(ox, window.innerWidth - ox), Math.max(oy, window.innerHeight - oy)) + 40);
+          const frontier = createDotFrontierWave(ox, oy, next, maxR, 1650);
+          const finish = () => {
+            frontier.cancel();
             if (activeFallback && activeFallback.cancel === finish) {
               activeFallback = null;
               activeTarget = null;
             }
           };
-
           activeFallback = { cancel: finish };
           activeTarget = next;
-
-          const tick = (nowTs) => {
-            if (done) return;
-            const now = typeof nowTs === "number"
-              ? nowTs
-              : (typeof performance !== "undefined" ? performance.now() : Date.now());
-            const t = Math.min(1, Math.max(0, (now - startTs) / duration));
-            const ease = 1 - Math.pow(1 - t, 1.55);
-            const rOuter = ease * (maxR + ringW);
-            const rInner = Math.max(0, rOuter - ringW);
-            const fade = 1 - Math.pow(t, 2.4);
-
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            ctx.clearRect(0, 0, w, h);
-
-            const buckets = accents.map(() => []);
-            const cMin = Math.max(0, Math.floor((ox - rOuter - cell) / cell));
-            const cMax = Math.min(Math.ceil(w / cell), Math.ceil((ox + rOuter + cell) / cell));
-            const rMin = Math.max(0, Math.floor((oy - rOuter - cell) / cell));
-            const rMax = Math.min(Math.ceil(h / cell), Math.ceil((oy + rOuter + cell) / cell));
-
-            for (let r = rMin; r <= rMax; r += 1) {
-              const cy = r * cell + cell * 0.5;
-              const dy = cy - oy;
-              for (let c = cMin; c <= cMax; c += 1) {
-                const cx = c * cell + cell * 0.5;
-                const d = Math.hypot(cx - ox, dy);
-                if (d < rInner || d > rOuter) continue;
-                const u = 1 - Math.abs((d - (rInner + ringW * 0.5)) / (ringW * 0.5));
-                const b = BAYER4[((r & 3) << 2) | (c & 3)] / 16;
-                const s = Math.max(0, Math.min(1, (u * 1.25 - b * 0.5) / 0.75));
-                if (s <= 0.08) continue;
-                const rad = s * cell * 0.36;
-                buckets[cellHash(c + 7, r + 13) % accents.length].push(cx, cy, rad);
-              }
-            }
-
-            ctx.globalAlpha = 0.55 * fade;
-            for (let a = 0; a < accents.length; a += 1) {
-              const list = buckets[a];
-              if (list.length === 0) continue;
-              ctx.fillStyle = accents[a];
-              ctx.beginPath();
-              for (let i = 0; i < list.length; i += 3) {
-                const cx = list[i];
-                const cy = list[i + 1];
-                const rad = list[i + 2];
-                ctx.moveTo(cx + rad, cy);
-                ctx.arc(cx, cy, rad, 0, TAU);
-              }
-              ctx.fill();
-            }
-            ctx.globalAlpha = 1;
-
-            if (t >= 1) {
-              finish();
-              return;
-            }
-            rafId = requestAnimationFrame(tick);
-          };
-
-          rafId = requestAnimationFrame(tick);
+          frontier.mount();
+          frontier.start();
         }
 
         function runSingleDotThemeWave(ox, oy, next) {
@@ -2044,7 +2086,7 @@ export const THEME_TOGGLE_CLIENT_JS = `
               activeVt = null;
             }
             const maxR = Math.ceil(
-              Math.hypot(Math.max(ox, window.innerWidth - ox), Math.max(oy, window.innerHeight - oy)) + 280,
+              Math.hypot(Math.max(ox, window.innerWidth - ox), Math.max(oy, window.innerHeight - oy)) + 40,
             );
             waveDyn.textContent =
               ":root.is-theme-waving::view-transition-new(root){--vt-x:" +
@@ -2052,12 +2094,15 @@ export const THEME_TOGGLE_CLIENT_JS = `
               "px;--vt-max:" + maxR + "px;}";
             document.documentElement.classList.add("is-theme-waving");
             activeTarget = next;
+            const frontier = createDotFrontierWave(ox, oy, next, maxR, 1850);
             let vt = null;
             try {
               vt = document.startViewTransition(() => {
                 applyThemeAttr(next);
+                frontier.mount();
               });
             } catch {
+              frontier.cancel();
               document.documentElement.classList.remove("is-theme-waving");
               waveDyn.textContent = "";
               activeTarget = null;
@@ -2065,7 +2110,15 @@ export const THEME_TOGGLE_CLIENT_JS = `
               return;
             }
             activeVt = vt;
+            if (vt.ready && typeof vt.ready.then === "function") {
+              vt.ready.then(() => {
+                if (activeVt === vt) frontier.start();
+              }).catch(() => {});
+            } else {
+              frontier.start();
+            }
             vt.finished.finally(() => {
+              frontier.cancel();
               if (activeVt === vt) {
                 document.documentElement.classList.remove("is-theme-waving");
                 waveDyn.textContent = "";
@@ -2691,12 +2744,6 @@ export const SHARED_THEME_CSS = `
       z-index: 9999;
     }
 
-    @property --vt-r {
-      syntax: "<length>";
-      inherits: false;
-      initial-value: 0px;
-    }
-
     ::view-transition-old(root),
     ::view-transition-new(root) {
       animation: none;
@@ -2707,26 +2754,20 @@ export const SHARED_THEME_CSS = `
     ::view-transition-new(root) { z-index: 2; }
 
     @keyframes vtDotWave {
-      from { --vt-r: 0px; }
-      to { --vt-r: var(--vt-max, 2200px); }
+      from { clip-path: circle(0px at var(--vt-x, 95%) var(--vt-y, 32px)); }
+      to { clip-path: circle(var(--vt-max, 2200px) at var(--vt-x, 95%) var(--vt-y, 32px)); }
     }
 
     :root.is-theme-waving::view-transition-new(root) {
-      -webkit-mask-image:
-        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 260px), transparent calc(var(--vt-r) - 165px)),
-        radial-gradient(circle, #000 4.6px, transparent 5.2px),
-        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 205px), rgba(0, 0, 0, 0.92) calc(var(--vt-r) - 85px), transparent var(--vt-r));
-      mask-image:
-        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 260px), transparent calc(var(--vt-r) - 165px)),
-        radial-gradient(circle, #000 4.6px, transparent 5.2px),
-        radial-gradient(circle at var(--vt-x, 95%) var(--vt-y, 32px), #000 calc(var(--vt-r) - 205px), rgba(0, 0, 0, 0.92) calc(var(--vt-r) - 85px), transparent var(--vt-r));
-      -webkit-mask-size: 100% 100%, 14px 14px, 100% 100%;
-      mask-size: 100% 100%, 14px 14px, 100% 100%;
-      -webkit-mask-repeat: no-repeat, repeat, no-repeat;
-      mask-repeat: no-repeat, repeat, no-repeat;
-      -webkit-mask-composite: source-over, source-in;
-      mask-composite: add, intersect;
       animation: vtDotWave 1850ms cubic-bezier(0.35, 0.65, 0.25, 1) forwards;
+    }
+
+    :root.is-theme-waving .hero-globe-svg,
+    :root.is-theme-waving .hero-globe-svg *,
+    :root.is-theme-waving .live-dot-ring,
+    :root.is-theme-waving .live-dot-halo,
+    :root.is-theme-waving .live-dot-core {
+      animation-play-state: paused !important;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -2735,8 +2776,7 @@ export const SHARED_THEME_CSS = `
       }
       :root.is-theme-waving::view-transition-new(root) {
         animation: none;
-        -webkit-mask-image: none;
-        mask-image: none;
+        clip-path: none;
       }
     }
 

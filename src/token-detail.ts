@@ -3967,9 +3967,22 @@ ${SHARED_THEME_CSS}
         updateChart("7d");
 
         if (chartSvg) {
-          chartSvg.addEventListener("pointermove", (ev) => {
-            if (activeCoords.length < 2) return;
-            const rect = chartSvg.getBoundingClientRect();
+          let chartRect = null;
+          let scrubRafId = null;
+          let pendingEv = null;
+          const invalidateChartRect = () => {
+            chartRect = null;
+          };
+          window.addEventListener("resize", invalidateChartRect);
+          chartSvg.addEventListener("pointerenter", () => {
+            chartRect = chartSvg.getBoundingClientRect();
+          });
+          const flushScrub = () => {
+            scrubRafId = null;
+            const ev = pendingEv;
+            pendingEv = null;
+            if (!ev || activeCoords.length < 2) return;
+            const rect = chartRect || (chartRect = chartSvg.getBoundingClientRect());
             if (!rect.width) return;
             const svgX = ((ev.clientX - rect.left) / rect.width) * ${DETAIL_SVG_W};
             const clampedX = Math.max(PAD_L, Math.min(PAD_L + PLOT_W, svgX));
@@ -4059,8 +4072,24 @@ ${SHARED_THEME_CSS}
                 }
               }
             }
+          };
+          chartSvg.addEventListener("pointermove", (ev) => {
+            pendingEv = ev;
+            if (scrubRafId === null) {
+              if (typeof requestAnimationFrame === "function") {
+                scrubRafId = requestAnimationFrame(flushScrub);
+              } else {
+                flushScrub();
+              }
+            }
           });
           chartSvg.addEventListener("pointerleave", () => {
+            pendingEv = null;
+            chartRect = null;
+            if (scrubRafId !== null && typeof cancelAnimationFrame === "function") {
+              cancelAnimationFrame(scrubRafId);
+              scrubRafId = null;
+            }
             if (hoverLine) hoverLine.setAttribute("hidden", "");
             if (hoverDot) hoverDot.setAttribute("hidden", "");
             if (hoverFo) hoverFo.setAttribute("hidden", "");
@@ -4094,6 +4123,7 @@ ${SHARED_THEME_CSS}
       if (tickToken && tickMint && typeof fetch === "function") {
         const TICK_MS = 15000;
         let lastTickVal = null;
+        let lastTickChange24h = null;
         let lastTickAt = Date.now();
         let tickInFlight = false;
         const pHero = document.getElementById("price-hero-display");
@@ -4142,9 +4172,11 @@ ${SHARED_THEME_CSS}
                   pHero.classList.add(cls);
                 }
               }
-              if (typeof applyLivePriceTick === "function" && !isScrubbing) {
+              const tickChanged =
+                lastTickVal === null || nextPrice !== lastTickVal || pair[1] !== lastTickChange24h;
+              if (typeof applyLivePriceTick === "function" && !isScrubbing && tickChanged) {
                 applyLivePriceTick(nextPrice, pair[1]);
-              } else if (pDelta && !isScrubbing) {
+              } else if (pDelta && !isScrubbing && tickChanged) {
                 const d = fmtTickPct(pair[1]);
                 if (d) {
                   pDelta.textContent = d.text;
@@ -4152,6 +4184,7 @@ ${SHARED_THEME_CSS}
                 }
               }
               lastTickVal = nextPrice;
+              lastTickChange24h = pair[1];
             })
             .catch(() => {})
             .finally(() => {

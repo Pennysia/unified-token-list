@@ -218,4 +218,39 @@ describe("tokens.pennysia.com performance optimizations", () => {
     expect(headersFile).toContain("/favicon*");
     expect(headersFile).toContain("/social-banner.jpg");
   });
+
+  it("removes CPU-heavy SVG filters, row backdrop-filter blur, and mask-composite theme wave while keeping strict CSP", () => {
+    const tokens = Array.from({ length: 20 }, (_, i) => makeToken(i));
+    const html = renderShowcaseHtml({
+      tokens,
+      updatedAt: 1_797_000_000_000,
+      nonce: "nonce123",
+      tickToken: "tok123",
+    });
+
+    // Hero half-globe: zero SVG <filter>/feGaussianBlur/globe-fade-mask, pauses offscreen
+    expect(html).not.toContain("<filter");
+    expect(html).not.toContain("feGaussianBlur");
+    expect(html).not.toContain("globe-fade-mask");
+    expect(html).toContain(".hero-globe-wrap.is-paused");
+
+    // Table rows: zero backdrop-filter blur, desktop sparkline width locked, sidebar anim guard
+    expect(html).not.toContain("backdrop-filter: blur(5px)");
+    expect(html).toContain("is-sidebar-animating");
+    expect(html).toContain("function tickAllSparkReveals(");
+    expect(html).toContain('setAttribute("transform", "translate("');
+
+    // Theme wave: GPU clip-path circle with zero mask-composite / @property --vt-r
+    expect(html).toContain("clip-path: circle(");
+    expect(html).not.toContain("mask-composite");
+    expect(html).not.toContain("@property --vt-r");
+    expect(html).toContain("function buildDotAtlas(");
+
+    // Strict CSP invariants
+    const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
+    expect(htmlWithoutScripts).not.toMatch(/\sstyle\s*=/i);
+    expect(htmlWithoutScripts).not.toMatch(/\son[a-z]+\s*=/i);
+    expect(html).not.toContain("innerHTML");
+    expect(html).not.toMatch(/\.style\./);
+  });
 });

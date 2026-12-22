@@ -5228,10 +5228,12 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
       expect(csp, path).not.toContain("unsafe-inline");
       const html = await res.text();
 
-      expect(html, path).toContain("@property --vt-r");
+      expect(html, path).not.toContain("@property --vt-r");
       expect(html, path).toContain("@keyframes vtDotWave");
+      expect(html, path).toContain("clip-path: circle(");
       expect(html, path).toContain(":root.is-theme-waving::view-transition-new(root)");
-      expect(html, path).toContain("mask-composite: add, intersect;");
+      expect(html, path).toContain("animation: vtDotWave 1850ms cubic-bezier(0.35, 0.65, 0.25, 1) forwards;");
+      expect(html, path).not.toContain("mask-composite");
       expect(html, path).toContain('id="theme-wave-dyn"');
       expect(html, path).toContain("startViewTransition");
       expect(html, path).toContain("function runSingleDotThemeWave(");

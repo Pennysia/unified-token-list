@@ -310,23 +310,42 @@ function buildHeroHalfGlobeSvg(): string {
     }
   }
 
+  // Short pre-built dotted arcs centered at the apex, rotated via GPU transform
+  let rimSweepArc1 = "";
+  for (let i = 0; i < 6; i += 1) {
+    const a = -6 + (i * 12) / 5;
+    const rad = (a * Math.PI) / 180;
+    rimSweepArc1 += `M${r1(cx + R * Math.sin(rad))} ${r1(cy - R * Math.cos(rad))}h0`;
+  }
+  let rimSweepArc2 = "";
+  for (let i = 0; i < 5; i += 1) {
+    const a = -5 + (i * 10) / 4;
+    const rad = (a * Math.PI) / 180;
+    rimSweepArc2 += `M${r1(cx + R * Math.sin(rad))} ${r1(cy - R * Math.cos(rad))}h0`;
+  }
+
   const rimArc = `M${cx - R} ${cy} A${R} ${R} 0 0 1 ${cx + R} ${cy}`;
 
   return `<svg class="hero-globe-svg" viewBox="0 0 960 280" width="960" height="280" preserveAspectRatio="xMidYMax meet" fill="none" aria-hidden="true">
     <defs>
-      <filter id="globe-aurora-blur" x="-30%" y="-40%" width="160%" height="180%">
-        <feGaussianBlur stdDeviation="34" />
-      </filter>
-      <filter id="globe-rim-blur" x="-15%" y="-30%" width="130%" height="160%">
-        <feGaussianBlur stdDeviation="8" />
-      </filter>
-      <filter id="globe-soft-glow" x="-25%" y="-25%" width="150%" height="150%">
-        <feGaussianBlur stdDeviation="2.2" result="blur" />
-        <feMerge>
-          <feMergeNode in="blur" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      </filter>
+      <radialGradient id="globe-aurora-violet-grad" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="var(--globe-aurora-violet)" stop-opacity="0.9" />
+        <stop offset="42%" stop-color="var(--globe-aurora-violet)" stop-opacity="0.42" />
+        <stop offset="72%" stop-color="var(--globe-aurora-violet)" stop-opacity="0.1" />
+        <stop offset="100%" stop-color="var(--globe-aurora-violet)" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="globe-aurora-blue-grad" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="var(--globe-aurora-blue)" stop-opacity="0.9" />
+        <stop offset="42%" stop-color="var(--globe-aurora-blue)" stop-opacity="0.42" />
+        <stop offset="72%" stop-color="var(--globe-aurora-blue)" stop-opacity="0.1" />
+        <stop offset="100%" stop-color="var(--globe-aurora-blue)" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="globe-aurora-green-grad" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="var(--globe-aurora-green)" stop-opacity="0.9" />
+        <stop offset="42%" stop-color="var(--globe-aurora-green)" stop-opacity="0.42" />
+        <stop offset="72%" stop-color="var(--globe-aurora-green)" stop-opacity="0.1" />
+        <stop offset="100%" stop-color="var(--globe-aurora-green)" stop-opacity="0" />
+      </radialGradient>
       <radialGradient id="globe-aura-grad" cx="50%" cy="100%" r="62%" fx="50%" fy="92%">
         <stop offset="0%" stop-color="var(--globe-glow-core)" stop-opacity="0.16" />
         <stop offset="46%" stop-color="var(--globe-glow-mid)" stop-opacity="0.06" />
@@ -349,34 +368,22 @@ function buildHeroHalfGlobeSvg(): string {
         <stop offset="50%" stop-color="var(--globe-sweep-bright)" />
         <stop offset="100%" stop-color="var(--globe-aurora-green)" />
       </linearGradient>
-      <linearGradient id="globe-vert-fade" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98" />
-        <stop offset="70%" stop-color="#ffffff" stop-opacity="0.84" />
-        <stop offset="93%" stop-color="#ffffff" stop-opacity="0.22" />
-        <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
-      </linearGradient>
-      <radialGradient id="globe-center-veil" cx="50%" cy="60%" r="34%">
-        <stop offset="0%" stop-color="#000000" stop-opacity="0.22" />
-        <stop offset="55%" stop-color="#000000" stop-opacity="0.08" />
-        <stop offset="100%" stop-color="#000000" stop-opacity="0" />
-      </radialGradient>
-      <mask id="globe-fade-mask">
-        <rect x="0" y="0" width="960" height="280" fill="url(#globe-vert-fade)" />
-        <rect x="0" y="0" width="960" height="280" fill="url(#globe-center-veil)" />
-      </mask>
     </defs>
-    <g mask="url(#globe-fade-mask)">
-      <g class="globe-aurora-group" filter="url(#globe-aurora-blur)">
-        <ellipse class="globe-aurora-blob aurora-violet" cx="310" cy="118" rx="185" ry="58" />
-        <ellipse class="globe-aurora-blob aurora-blue" cx="480" cy="70" rx="220" ry="54" />
-        <ellipse class="globe-aurora-blob aurora-green" cx="650" cy="118" rx="185" ry="58" />
+    <g>
+      <g class="globe-aurora-group">
+        <ellipse class="globe-aurora-blob aurora-violet" cx="310" cy="118" rx="250" ry="118" />
+        <ellipse class="globe-aurora-blob aurora-blue" cx="480" cy="70" rx="285" ry="114" />
+        <ellipse class="globe-aurora-blob aurora-green" cx="650" cy="118" rx="250" ry="118" />
       </g>
       <circle class="globe-aura-core" cx="${cx}" cy="${cy}" r="${R + 28}" fill="url(#globe-aura-grad)" />
-      <path class="globe-rim-halo" d="${rimArc}" stroke="url(#globe-rim-glow-grad)" filter="url(#globe-rim-blur)" />
+      <g class="globe-rim-halo">
+        <path class="globe-rim-halo-outer" d="${rimArc}" stroke="url(#globe-rim-glow-grad)" />
+        <path class="globe-rim-halo-inner" d="${rimArc}" stroke="url(#globe-rim-glow-grad)" />
+      </g>
       <path class="globe-rim-dots-outer" d="${rimDotsOuter}" />
       <path class="globe-rim-dots" d="${rimDotsBright}" stroke="url(#globe-rim-glow-grad)" />
-      <path class="globe-rim-sweep" d="${rimArc}" pathLength="100" stroke="url(#globe-sweep-grad)" filter="url(#globe-soft-glow)" />
-      <path class="globe-rim-sweep globe-rim-sweep-2" d="${rimArc}" pathLength="100" stroke="url(#globe-sweep-grad-2)" filter="url(#globe-soft-glow)" />
+      <path class="globe-rim-sweep" d="${rimSweepArc1}" stroke="url(#globe-sweep-grad)" />
+      <path class="globe-rim-sweep globe-rim-sweep-2" d="${rimSweepArc2}" stroke="url(#globe-sweep-grad-2)" />
       <g class="globe-dots-layer-a">
         <path class="globe-dot-l4" d="${layersA[4]}" />
         <path class="globe-dot-l3" d="${layersA[3]}" />
@@ -391,7 +398,7 @@ function buildHeroHalfGlobeSvg(): string {
         <path class="globe-dot-l1" d="${layersB[1]}" />
         <path class="globe-dot-l0" d="${layersB[0]}" />
       </g>
-      <g class="globe-led-constellations" filter="url(#globe-soft-glow)">
+      <g class="globe-led-constellations">
         <path class="globe-led-dots led-violet" d="${ledViolet}" />
         <path class="globe-led-dots led-blue" d="${ledBlue}" />
         <path class="globe-led-dots led-green" d="${ledGreen}" />
@@ -979,6 +986,13 @@ ${SHARED_THEME_CSS}
       contain: layout paint;
       pointer-events: none;
       z-index: 0;
+      -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.84) 70%, rgba(0, 0, 0, 0.22) 93%, transparent 100%);
+      mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.84) 70%, rgba(0, 0, 0, 0.22) 93%, transparent 100%);
+    }
+
+    .hero-globe-wrap.is-paused .hero-globe-svg,
+    .hero-globe-wrap.is-paused .hero-globe-svg * {
+      animation-play-state: paused !important;
     }
 
     .hero-globe-svg {
@@ -997,9 +1011,9 @@ ${SHARED_THEME_CSS}
       animation: globeAuroraBreathe 8s ease-in-out infinite alternate;
     }
 
-    .aurora-violet { fill: var(--globe-aurora-violet); }
-    .aurora-blue { fill: var(--globe-aurora-blue); }
-    .aurora-green { fill: var(--globe-aurora-green); }
+    .aurora-violet { fill: url(#globe-aurora-violet-grad); }
+    .aurora-blue { fill: url(#globe-aurora-blue-grad); }
+    .aurora-green { fill: url(#globe-aurora-green-grad); }
 
     .globe-aura-core {
       mix-blend-mode: var(--globe-glow-blend);
@@ -1007,11 +1021,21 @@ ${SHARED_THEME_CSS}
     }
 
     .globe-rim-halo {
-      fill: none;
-      stroke-width: var(--globe-rim-stroke-w);
       opacity: var(--globe-rim-halo-opacity);
       mix-blend-mode: var(--globe-glow-blend);
       animation: globeRimGlowBreathe 5.5s ease-in-out infinite alternate;
+    }
+
+    .globe-rim-halo-outer {
+      fill: none;
+      stroke-width: 15;
+      stroke-opacity: 0.24;
+    }
+
+    .globe-rim-halo-inner {
+      fill: none;
+      stroke-width: 5.5;
+      stroke-opacity: 0.56;
     }
 
     .globe-rim-dots {
@@ -1031,15 +1055,15 @@ ${SHARED_THEME_CSS}
 
     .globe-rim-sweep {
       fill: none;
-      stroke-width: 2.3;
+      stroke-width: 2.6;
       stroke-linecap: round;
-      stroke-dasharray: 0.1 2.1 0.1 2.1 0.1 2.1 0.1 2.1 0.1 2.1 0.1 89;
+      transform-origin: 480px 468px;
+      will-change: transform, opacity;
       animation: globeRimSweep 8.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
 
     .globe-rim-sweep-2 {
-      stroke-width: 1.85;
-      stroke-dasharray: 0.1 2.2 0.1 2.2 0.1 2.2 0.1 93;
+      stroke-width: 2.1;
       animation: globeRimSweepRev 10.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
       animation-delay: -4.2s;
     }
@@ -1127,17 +1151,17 @@ ${SHARED_THEME_CSS}
     }
 
     @keyframes globeRimSweep {
-      0% { stroke-dashoffset: 100; opacity: 0; }
+      0% { transform: rotate(-76deg); opacity: 0; }
       12% { opacity: 0.95; }
       84% { opacity: 0.95; }
-      100% { stroke-dashoffset: -16; opacity: 0; }
+      100% { transform: rotate(76deg); opacity: 0; }
     }
 
     @keyframes globeRimSweepRev {
-      0% { stroke-dashoffset: -11; opacity: 0; }
+      0% { transform: rotate(76deg); opacity: 0; }
       15% { opacity: 0.75; }
       82% { opacity: 0.75; }
-      100% { stroke-dashoffset: 100; opacity: 0; }
+      100% { transform: rotate(-76deg); opacity: 0; }
     }
 
     @keyframes globeRockA {
@@ -1586,6 +1610,10 @@ ${SHARED_THEME_CSS}
     .directory-layout.is-sidebar-visible {
       grid-template-columns: 236px minmax(0, 1fr);
       gap: 24px;
+    }
+
+    .directory-layout.is-sidebar-animating .dir-sidebar {
+      will-change: transform, opacity;
     }
 
     .directory-main {
@@ -2369,6 +2397,7 @@ ${SHARED_THEME_CSS}
     .row-token-link {
       position: relative;
       isolation: isolate;
+      contain: layout style paint;
       display: flex;
       align-items: center;
       gap: 12px;
@@ -2435,17 +2464,23 @@ ${SHARED_THEME_CSS}
       min-width: 0;
     }
 
+    @media (min-width: 1081px) {
+      .row-spark-svg {
+        width: 196px;
+      }
+    }
+
     .row-token-id.over-spark::before {
       content: "";
       position: absolute;
       inset: -6px -22px -6px -6px;
       z-index: -1;
       pointer-events: none;
-      background: transparent;
-      backdrop-filter: blur(5px);
-      -webkit-backdrop-filter: blur(5px);
-      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
-      mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+      background: linear-gradient(90deg, var(--bg) 0%, var(--bg) calc(100% - 22px), transparent 100%);
+    }
+
+    tbody tr.dir-row:hover .row-token-id.over-spark::before {
+      background: linear-gradient(90deg, var(--row-hover) 0%, var(--row-hover) calc(100% - 22px), transparent 100%);
     }
 
     .row-sym-line {
@@ -2719,8 +2754,7 @@ ${SHARED_THEME_CSS}
         margin-top: 0;
         animation: globeMobileBreathe 6s ease-in-out infinite alternate;
       }
-      /* Prevent mobile GPU raster starvation from 8 concurrent SVG <mask>/<filter> animations
-         so horizontal hero carousel cards paint instantaneously with zero 2-3s blank tiles. */
+      /* Keep mobile hero globe calm so horizontal hero carousel cards paint instantaneously. */
       .globe-aurora-group,
       .globe-aura-core,
       .globe-rim-halo,
@@ -3152,11 +3186,18 @@ ${rowsHtml}
         }
       }
 
+      let lastPillLeft = -1;
+      let lastPillWidth = -1;
       function updateCatPill(activeEl, animate) {
         if (!catTabsWrap || !catTabPill || !catPillDyn || !activeEl) return;
         const left = activeEl.offsetLeft;
         const width = activeEl.offsetWidth;
         if (width <= 0) return;
+        if (left === lastPillLeft && width === lastPillWidth && catTabsWrap.classList.contains("has-pill")) {
+          return;
+        }
+        lastPillLeft = left;
+        lastPillWidth = width;
         if (!animate) catTabPill.classList.add("no-anim");
         catPillDyn.textContent =
           ".cat-tab-pill { transform: translateX(" + left + "px); width: " + width + "px; opacity: 1; }";
@@ -3397,12 +3438,26 @@ ${rowsHtml}
         lead.appendChild(avatar);
         link.appendChild(lead);
 
-        const sparkNode = createSparklineNode(t.sp, ch.tone);
-        if (sparkNode) {
-          link.appendChild(sparkNode);
+        const hasSparkData = Array.isArray(t.sp) && t.sp.length >= 2;
+        if (hasSparkData) {
+          if (rowIdx < 12) {
+            const sparkNode = createSparklineNode(t.sp, ch.tone);
+            if (sparkNode) link.appendChild(sparkNode);
+          } else {
+            const lazySvg = document.createElementNS(SVG_NS, "svg");
+            lazySvg.setAttribute("class", "row-spark-svg");
+            lazySvg.setAttribute("viewBox", "0 0 300 100");
+            lazySvg.setAttribute("width", "255");
+            lazySvg.setAttribute("height", "44");
+            lazySvg.setAttribute("preserveAspectRatio", "none");
+            lazySvg.setAttribute("fill", "none");
+            lazySvg.setAttribute("aria-hidden", "true");
+            lazySvg.setAttribute("data-lazy-spark", "1");
+            link.appendChild(lazySvg);
+          }
         }
 
-        const idWrap = el("span", sparkNode ? "row-token-id over-spark" : "row-token-id");
+        const idWrap = el("span", hasSparkData ? "row-token-id over-spark" : "row-token-id");
         const symLine = el("span", "row-sym-line");
         symLine.appendChild(el("span", "row-sym-primary", t.s));
         if (t.a === "flagged") {
@@ -3474,7 +3529,28 @@ ${rowsHtml}
       const pageBootMs = typeof performance !== "undefined" ? performance.now() : Date.now();
       let revealClipSeq = 0;
       const activeSparkReveals = new WeakMap();
+      const activeRevealTasks = new Set();
+      let sparkRevealRafId = null;
       const revealedRowMints = new Set();
+
+      function tickAllSparkReveals(nowTs) {
+        sparkRevealRafId = null;
+        const nowVal = typeof nowTs === "number"
+          ? nowTs
+          : (typeof performance !== "undefined" ? performance.now() : Date.now());
+        for (const task of Array.from(activeRevealTasks)) {
+          task(nowVal);
+        }
+        if (activeRevealTasks.size > 0 && typeof requestAnimationFrame === "function") {
+          sparkRevealRafId = requestAnimationFrame(tickAllSparkReveals);
+        }
+      }
+
+      function scheduleSparkRevealTick() {
+        if (sparkRevealRafId === null && activeRevealTasks.size > 0 && typeof requestAnimationFrame === "function") {
+          sparkRevealRafId = requestAnimationFrame(tickAllSparkReveals);
+        }
+      }
 
       function finishSparkReveal(svg) {
         if (!svg) return;
@@ -3517,36 +3593,43 @@ ${rowsHtml}
           group.appendChild(p);
         }
 
+        const dotGroup = document.createElementNS(SVG_NS, "g");
+        dotGroup.setAttribute("class", "spark-reveal-dot");
+        dotGroup.setAttribute("hidden", "");
+
         const halo = document.createElementNS(SVG_NS, "path");
         halo.setAttribute("class", "spark-reveal-halo");
+        halo.setAttribute("d", "M0 0h0");
         halo.setAttribute("fill", "none");
         halo.setAttribute("stroke", color);
         halo.setAttribute("stroke-width", String(Math.round(15 * scale * 100) / 100));
         halo.setAttribute("stroke-opacity", "0.32");
         halo.setAttribute("stroke-linecap", "round");
         halo.setAttribute("vector-effect", "non-scaling-stroke");
-        halo.setAttribute("hidden", "");
 
         const core = document.createElementNS(SVG_NS, "path");
         core.setAttribute("class", "spark-reveal-core");
+        core.setAttribute("d", "M0 0h0");
         core.setAttribute("fill", "none");
         core.setAttribute("stroke", color);
         core.setAttribute("stroke-width", String(Math.round(7.5 * scale * 100) / 100));
         core.setAttribute("stroke-linecap", "round");
         core.setAttribute("vector-effect", "non-scaling-stroke");
-        core.setAttribute("hidden", "");
+
+        dotGroup.appendChild(halo);
+        dotGroup.appendChild(core);
 
         svg.insertBefore(group, svg.firstChild);
         svg.insertBefore(defs, group);
-        svg.appendChild(halo);
-        svg.appendChild(core);
+        svg.appendChild(dotGroup);
 
         const state = {
           done: false,
           started: false,
-          rafId: null,
+          taskFn: null,
           timerId: null,
           rect,
+          dotGroup,
           halo,
           core,
           finish() {
@@ -3556,9 +3639,13 @@ ${rowsHtml}
               clearTimeout(state.timerId);
               state.timerId = null;
             }
-            if (state.rafId !== null && typeof cancelAnimationFrame === "function") {
-              cancelAnimationFrame(state.rafId);
-              state.rafId = null;
+            if (state.taskFn) {
+              activeRevealTasks.delete(state.taskFn);
+              state.taskFn = null;
+            }
+            if (activeRevealTasks.size === 0 && sparkRevealRafId !== null && typeof cancelAnimationFrame === "function") {
+              cancelAnimationFrame(sparkRevealRafId);
+              sparkRevealRafId = null;
             }
             if (group.parentNode === svg) {
               while (group.firstChild) {
@@ -3567,8 +3654,7 @@ ${rowsHtml}
               svg.removeChild(group);
             }
             if (defs.parentNode === svg) svg.removeChild(defs);
-            if (halo.parentNode === svg) svg.removeChild(halo);
-            if (core.parentNode === svg) svg.removeChild(core);
+            if (dotGroup.parentNode === svg) svg.removeChild(dotGroup);
             activeSparkReveals.delete(svg);
           },
         };
@@ -3613,9 +3699,9 @@ ${rowsHtml}
             return;
           }
           const startTs = typeof performance !== "undefined" ? performance.now() : Date.now();
-          const tick = (nowTs) => {
+          let shown = false;
+          const tick = (nowVal) => {
             if (state.done) return;
-            const nowVal = typeof nowTs === "number" ? nowTs : (typeof performance !== "undefined" ? performance.now() : Date.now());
             const t = Math.min(1, Math.max(0, (nowVal - startTs) / durationMs));
             const ease = 1 - Math.pow(1 - t, 1.75);
             let x = endX;
@@ -3633,18 +3719,18 @@ ${rowsHtml}
             }
             const clipW = t >= 1 ? 308 : Math.min(308, Math.max(0, x + 2));
             state.rect.setAttribute("width", String(clipW));
-            const ptD = "M" + x + " " + y + "h0";
-            state.halo.removeAttribute("hidden");
-            state.core.removeAttribute("hidden");
-            state.halo.setAttribute("d", ptD);
-            state.core.setAttribute("d", ptD);
+            if (!shown) {
+              state.dotGroup.removeAttribute("hidden");
+              shown = true;
+            }
+            state.dotGroup.setAttribute("transform", "translate(" + x + " " + y + ")");
             if (t >= 1) {
               state.finish();
-              return;
             }
-            state.rafId = requestAnimationFrame(tick);
           };
-          state.rafId = requestAnimationFrame(tick);
+          state.taskFn = tick;
+          activeRevealTasks.add(tick);
+          scheduleSparkRevealTick();
         };
 
         if (delayMs > 0) {
@@ -4311,14 +4397,49 @@ ${rowsHtml}
         });
       }
 
+      // Pause hero globe animations whenever hero scrolls out of viewport
+      const heroStageEl = document.querySelector(".hero-stage");
+      const heroGlobeWrapEl = document.querySelector(".hero-globe-wrap");
+      if (heroStageEl && heroGlobeWrapEl && typeof IntersectionObserver !== "undefined") {
+        const heroGlobeObserver = new IntersectionObserver(
+          (entries) => {
+            const entry = entries[0];
+            if (!entry) return;
+            heroGlobeWrapEl.classList.toggle("is-paused", !entry.isIntersecting);
+          },
+          { threshold: 0 },
+        );
+        heroGlobeObserver.observe(heroStageEl);
+      }
+
       // Scroll-driven desktop sidebar reveal/collapse with hysteresis & hover guard
       let desktopSidebarOpen = false;
+      let lastSidebarOpen = null;
       let sidebarHovered = false;
+      let sidebarAnimTimer = null;
+      function finishSidebarAnim() {
+        if (sidebarAnimTimer !== null) {
+          window.clearTimeout(sidebarAnimTimer);
+          sidebarAnimTimer = null;
+        }
+        if (directoryLayoutEl) {
+          directoryLayoutEl.classList.remove("is-sidebar-animating");
+        }
+        const cur = tabs.find((t) => t.classList.contains("is-active"));
+        if (cur) updateCatPill(cur, false);
+        syncCatScrollControls();
+        syncTableOverflow();
+      }
       function syncDesktopSidebarVisibility() {
         if (!directoryLayoutEl) return;
         if (window.innerWidth <= 1080) {
           desktopSidebarOpen = false;
-          directoryLayoutEl.classList.remove("is-sidebar-visible");
+          lastSidebarOpen = null;
+          if (sidebarAnimTimer !== null) {
+            window.clearTimeout(sidebarAnimTimer);
+            sidebarAnimTimer = null;
+          }
+          directoryLayoutEl.classList.remove("is-sidebar-visible", "is-sidebar-animating");
           const drawerOpen = Boolean(sidebarEl && sidebarEl.classList.contains("is-open"));
           if (sidebarEl) sidebarEl.inert = !drawerOpen;
           if (drawerFooterEl) drawerFooterEl.inert = !drawerOpen;
@@ -4329,6 +4450,14 @@ ${rowsHtml}
           desktopSidebarOpen = true;
         } else if (y <= 48 && !sidebarHovered) {
           desktopSidebarOpen = false;
+        }
+        if (desktopSidebarOpen === lastSidebarOpen) return;
+        const hadPrev = lastSidebarOpen !== null;
+        lastSidebarOpen = desktopSidebarOpen;
+        if (hadPrev) {
+          directoryLayoutEl.classList.add("is-sidebar-animating");
+          if (sidebarAnimTimer !== null) window.clearTimeout(sidebarAnimTimer);
+          sidebarAnimTimer = window.setTimeout(finishSidebarAnim, 1650);
         }
         directoryLayoutEl.classList.toggle("is-sidebar-visible", desktopSidebarOpen);
         if (sidebarEl) sidebarEl.inert = !desktopSidebarOpen;
@@ -4347,26 +4476,45 @@ ${rowsHtml}
       window.addEventListener("scroll", syncDesktopSidebarVisibility, { passive: true });
       syncDesktopSidebarVisibility();
 
+      let catRoPending = false;
       if (catTabsWrap && typeof ResizeObserver !== "undefined") {
         const catRo = new ResizeObserver(() => {
-          const cur = tabs.find((t) => t.classList.contains("is-active"));
-          if (cur) updateCatPill(cur, false);
-          syncCatScrollControls();
+          if (directoryLayoutEl && directoryLayoutEl.classList.contains("is-sidebar-animating")) return;
+          if (catRoPending) return;
+          catRoPending = true;
+          const run = () => {
+            catRoPending = false;
+            if (directoryLayoutEl && directoryLayoutEl.classList.contains("is-sidebar-animating")) return;
+            const cur = tabs.find((t) => t.classList.contains("is-active"));
+            if (cur) updateCatPill(cur, false);
+            syncCatScrollControls();
+          };
+          if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+          else run();
         });
         catRo.observe(catTabsWrap);
       }
+      let tableRoPending = false;
       if (tableScrollEl && typeof ResizeObserver !== "undefined") {
-        const tableRo = new ResizeObserver(syncTableOverflow);
+        const tableRo = new ResizeObserver(() => {
+          if (directoryLayoutEl && directoryLayoutEl.classList.contains("is-sidebar-animating")) return;
+          if (tableRoPending) return;
+          tableRoPending = true;
+          const run = () => {
+            tableRoPending = false;
+            if (directoryLayoutEl && directoryLayoutEl.classList.contains("is-sidebar-animating")) return;
+            syncTableOverflow();
+          };
+          if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+          else run();
+        });
         tableRo.observe(tableScrollEl);
         if (dirTableEl) tableRo.observe(dirTableEl);
       }
       if (directoryLayoutEl) {
         directoryLayoutEl.addEventListener("transitionend", (event) => {
           if (event.target === directoryLayoutEl && (event.propertyName === "grid-template-columns" || event.propertyName === "gap")) {
-            const cur = tabs.find((t) => t.classList.contains("is-active"));
-            if (cur) updateCatPill(cur, false);
-            syncCatScrollControls();
-            syncTableOverflow();
+            finishSidebarAnim();
           }
         });
       }
@@ -4919,11 +5067,13 @@ ${COMMAND_PALETTE_CLIENT_JS}
         if (searchInput) searchInput.addEventListener("focus", loadDeferredCatalog, { once: true });
         const headerSearch = document.getElementById("header-search-input");
         if (headerSearch) headerSearch.addEventListener("focus", loadDeferredCatalog, { once: true });
-        if (typeof requestIdleCallback === "function") {
-          requestIdleCallback(loadDeferredCatalog, { timeout: 600 });
-        } else {
-          window.setTimeout(loadDeferredCatalog, 250);
-        }
+        window.setTimeout(() => {
+          if (typeof requestIdleCallback === "function") {
+            requestIdleCallback(loadDeferredCatalog, { timeout: 1000 });
+          } else {
+            loadDeferredCatalog();
+          }
+        }, 1500);
       }
     })();
   </script>
