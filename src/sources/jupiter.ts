@@ -649,11 +649,13 @@ export async function fetchJupiterSparkline(
     }
   }
 
-  const url = `${JUPITER_DATAPI_CHARTS_BASE_URL}/${encodeURIComponent(mint)}?interval=1_HOUR&to=${Math.trunc(now)}&candles=168&type=price`;
+  const queryTo = useCache ? Math.floor(now / 300_000) * 300_000 : Math.trunc(now);
+  const url = `${JUPITER_DATAPI_CHARTS_BASE_URL}/${encodeURIComponent(mint)}?interval=1_HOUR&to=${queryTo}&candles=168&type=price`;
   const payload = await fetchJsonWithTimeout(url, {
     headers: { accept: "application/json" },
     timeoutMs: options.timeoutMs ?? JUPITER_SPARKLINE_TIMEOUT_MS,
     fetchImpl: options.fetchImpl,
+    edgeCacheTtlSeconds: 600,
   });
 
   let points: readonly number[] | null = null;
@@ -711,11 +713,13 @@ export async function fetchJupiterChartSeries(
 
   const interval = range === "1m" ? "4_HOUR" : "1_DAY";
   const candles = range === "1m" ? 180 : 365;
-  const url = `${JUPITER_DATAPI_CHARTS_BASE_URL}/${encodeURIComponent(mint)}?interval=${interval}&to=${Math.trunc(now)}&candles=${candles}&type=price`;
+  const queryTo = useCache ? Math.floor(now / 300_000) * 300_000 : Math.trunc(now);
+  const url = `${JUPITER_DATAPI_CHARTS_BASE_URL}/${encodeURIComponent(mint)}?interval=${interval}&to=${queryTo}&candles=${candles}&type=price`;
   const payload = await fetchJsonWithTimeout(url, {
     headers: { accept: "application/json" },
     timeoutMs: options.timeoutMs ?? 3_000,
     fetchImpl: options.fetchImpl,
+    edgeCacheTtlSeconds: 600,
   });
 
   let points: readonly number[] | null = null;
@@ -774,11 +778,13 @@ export async function fetchJupiterChartWithVolume(
 
   const interval = range === "7d" ? "1_HOUR" : range === "1m" ? "4_HOUR" : "1_DAY";
   const candles = range === "7d" ? 168 : range === "1m" ? 180 : 365;
-  const url = `${JUPITER_DATAPI_CHARTS_BASE_URL}/${encodeURIComponent(mint)}?interval=${interval}&to=${Math.trunc(now)}&candles=${candles}&type=price`;
+  const queryTo = useCache ? Math.floor(now / 300_000) * 300_000 : Math.trunc(now);
+  const url = `${JUPITER_DATAPI_CHARTS_BASE_URL}/${encodeURIComponent(mint)}?interval=${interval}&to=${queryTo}&candles=${candles}&type=price`;
   const payload = await fetchJsonWithTimeout(url, {
     headers: { accept: "application/json" },
     timeoutMs: options.timeoutMs ?? (range === "7d" ? JUPITER_SPARKLINE_TIMEOUT_MS : 3_000),
     fetchImpl: options.fetchImpl,
+    edgeCacheTtlSeconds: 600,
   });
 
   let series: JupiterChartSeries | null = null;

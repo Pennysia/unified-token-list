@@ -55,6 +55,10 @@ import { buildStrictCsp, escapeHtml, parseThemeFromCookieHeader } from "./ui-sha
 
 const MAX_OVERRIDE_BODY_BYTES = 16_384;
 
+function resolveLiveTickKey(env: WorkerEnv): string | undefined {
+  return env.PENNYSIA_TOKENS_API_KEY?.trim() || env.ADMIN_TOKEN?.trim() || undefined;
+}
+
 function jsonResponse(
   body: unknown,
   status = 200,
@@ -324,7 +328,7 @@ export async function handleRequest(
     const publicTokens = selectShowcaseTokens(snapshot);
     const nonce = generateCspNonce();
     const tickToken = await createLiveTickToken(
-      env.PENNYSIA_TOKENS_API_KEY,
+      resolveLiveTickKey(env),
       registryOptions.nowMs,
     );
     const html = renderShowcaseHtml({
@@ -357,7 +361,7 @@ export async function handleRequest(
     const publicTokens = selectShowcaseTokens(snapshot);
     const nonce = generateCspNonce();
     const tickToken = await createLiveTickToken(
-      env.PENNYSIA_TOKENS_API_KEY,
+      resolveLiveTickKey(env),
       registryOptions.nowMs,
     );
     const html = renderMethodologyHtml({
@@ -502,6 +506,7 @@ export async function handleRequest(
         ? fetchJupiterTokensByMints([token.mint], {
             apiKey: env.JUPITER_API_KEY,
             fetchImpl: registryOptions.fetchImpl,
+            timeoutMs: 2_500,
           })
         : Promise.resolve(new Map()),
       needsRpcAuth
@@ -509,6 +514,7 @@ export async function handleRequest(
             rpcUrl: env.SOLANA_RPC_URL,
             fetchImpl: registryOptions.fetchImpl,
             nowMs: registryOptions.nowMs,
+            timeoutMs: 2_500,
           })
         : Promise.resolve(new Map()),
     ]);
@@ -695,7 +701,7 @@ export async function handleRequest(
         : token;
 
     const tickToken = await createLiveTickToken(
-      env.PENNYSIA_TOKENS_API_KEY,
+      resolveLiveTickKey(env),
       registryOptions.nowMs,
     );
     const html = renderTokenDetailHtml({
@@ -774,7 +780,7 @@ export async function handleRequest(
     }
     const tokenOk = await verifyLiveTickToken(
       request.headers.get("x-pennysia-tick-token"),
-      env.PENNYSIA_TOKENS_API_KEY,
+      resolveLiveTickKey(env),
       registryOptions.nowMs,
     );
     if (!tokenOk) {
@@ -853,7 +859,7 @@ export async function handleRequest(
     }
     const tokenOk = await verifyLiveTickToken(
       request.headers.get("x-pennysia-tick-token"),
-      env.PENNYSIA_TOKENS_API_KEY,
+      resolveLiveTickKey(env),
       registryOptions.nowMs,
     );
     if (!tokenOk) {
@@ -868,6 +874,7 @@ export async function handleRequest(
         tokens: buildCompactDirectoryTokens(publicTokens),
       },
       200,
+      { "cache-control": "private, max-age=60" },
     );
   }
 

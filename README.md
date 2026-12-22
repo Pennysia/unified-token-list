@@ -34,9 +34,9 @@ Pennysia Unified Token List aggregates established registries and live Solana DE
 - **UPB-style GlobalSearch modal:** interactive header search bar (`/` or `⌘K` / `Ctrl+K`) with a left category rail, 5-tab LED dot-sparkline feed carousel, `All` / `Watchlist` / `Recent` sortable market table, and full-screen mobile/tablet modal.
 - **Interactive LED dot-matrix sparklines & 4-range token detail pages (`/token/:mint`):** 24H/1W/1M/1Y price charts with real directional volume bar sub-charts (Jupiter Datapi candle volumes with in-memory CoinGecko fallback, never synthesized), synchronized 15-second live price & chart ticks with a pulsing live dot and right-axis pill, official-only project & social links (Solscan, direct CoinGecko coin link, Website, X, Telegram, Discord, and GitHub sourced strictly from curated canonical records and live CoinGecko `/coins/{id}` profiles — never unverified Jupiter, launchpad, or DexScreener metadata), stacked pair logos for Solana DEX markets, and on-demand live telemetry fallbacks.
 - **Hard security invariants:**
-  - Zero CoinGecko data persisted to D1, KV, or disk (in-memory cache only).
+  - Zero CoinGecko market/price/volume data persisted to D1, KV, disk, or edge cache (in-memory cache only; D1 `coingecko_id_map` stores strictly `mint <-> coingecko_id` reference identifiers).
   - Fail-closed `null` for any missing or unobserved metric (never synthesized `0`).
-  - Strict rotating-nonce CSP (`script-src 'nonce-...'`, `style-src 'nonce-...'`; `connect-src 'self'` on `/` and `/token/:mint` strictly for same-origin HMAC-gated `/_live/ticks`, `connect-src 'none'` on `/methodology` and `404`), zero inline `style=""` or `on*=` attributes.
+  - Strict rotating-nonce CSP (`script-src 'nonce-...'`, `style-src 'nonce-...'`; `connect-src 'self'` on `/`, `/token/:mint`, and `/methodology` strictly for same-origin HMAC-gated `/_live/ticks` and `/_live/catalog`, `connect-src 'none'` on `404`), zero inline `style=""` or `on*=` attributes.
 
 ## How It Compares
 
@@ -58,8 +58,10 @@ Pennysia Unified Token List aggregates established registries and live Solana DE
   - `GET /methodology` (live verification specification and pipeline counts)
   - `GET /health` (minimal health probe without exposing mints or secrets)
   - `GET /robots.txt` and `GET /sitemap.xml`
-- **Internal live tick endpoint (same-origin UI only):**
-  - `GET /_live/ticks` serves compact 15-second spot price & 24h change ticks for `/` and `/token/:mint` from a shared Jupiter Price v3 batch cache (constant upstream call budget, pauses in background tabs). Strictly gated on `Sec-Fetch-Site: same-origin`, `Origin`/`Referer` matching `tokens.pennysia.com` or `*.pennysia.com`, and a rotating hourly HMAC page token (`x-pennysia-tick-token`) — zero CORS headers and opaque `404 Not Found` to external callers.
+- **Internal live endpoints (same-origin UI only):**
+  - `GET /_live/ticks` serves compact 15-second spot price & 24h change ticks for `/` and `/token/:mint` from a shared Jupiter Price v3 batch cache (constant upstream call budget, pauses in background tabs).
+  - `GET /_live/catalog` serves the compact deferred directory catalog (`Cache-Control: private, max-age=60`) so initial SSR HTML stays fast and compact on `/`, `/token/:mint`, and `/methodology`.
+  - Both endpoints are strictly gated on `Sec-Fetch-Site: same-origin`, `Origin`/`Referer` matching `tokens.pennysia.com` or `*.pennysia.com`, and a rotating hourly HMAC page token (`x-pennysia-tick-token`) — zero CORS headers and opaque `404 Not Found` to external callers.
 - **Strictly Private API (Pennysia's hosted instance):**
   - `GET /private/v1/tokens`, `/private/v1/overrides*`, and `POST /private/v1/sweep` require bearer authentication (`PENNYSIA_TOKENS_API_KEY` for read, `ADMIN_TOKEN` for overrides/sweep; SHA-256 + timing-safe compare) and return opaque `404 Not Found` whenever unconfigured, missing, or invalid.
   - Cloudflare Service Binding RPC (`env.PENNYSIA_TOKENS.getPrivateRegistry()`) is reserved for Pennysia's own web application so external traffic never consumes Pennysia's Workers or D1 quota.
@@ -77,11 +79,11 @@ Anyone can fork this repository and run an independent instance on their own Clo
    pnpm install --frozen-lockfile
    ```
 
-2. **Create your own Cloudflare D1 database:**
+2. **Create your own Cloudflare D1 database and update `wrangler.jsonc`:**
    ```bash
    npx wrangler d1 create my-solana-tokens
    ```
-   Copy the returned `database_id` into `wrangler.jsonc` under `d1_databases[0].database_id` (and update `name` / `database_name` as desired).
+   Copy the returned `database_id` into `wrangler.jsonc` under `d1_databases[0].database_id` (and update `name` / `database_name` as desired). Also **remove or replace the `routes` block (`tokens.pennysia.com`)** in `wrangler.jsonc` — otherwise Cloudflare rejects the deploy for a domain you do not own.
 
 3. **Apply D1 migrations:**
    ```bash
@@ -108,6 +110,7 @@ Anyone can fork this repository and run an independent instance on their own Clo
    # Optional non-secret var in wrangler.jsonc "vars" (or .dev.vars locally):
    # COINGECKO_PLAN = "pro" | "demo"
    ```
+   Setting `PENNYSIA_TOKENS_API_KEY` (or `ADMIN_TOKEN`) also ensures consistent cross-isolate HMAC signing for `/_live/ticks` and `/_live/catalog`.
 
 6. **Validate and deploy:**
    ```bash
@@ -150,7 +153,7 @@ Community contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for 
 
 For Pennysia's own deployment:
 1. Ensure D1 migrations in `migrations/` are applied to `pennysia-tokens-registry`.
-2. Uncomment the `routes` entry (`tokens.pennysia.com` custom domain) in `wrangler.jsonc`.
+2. Ensure the `routes` entry (`tokens.pennysia.com` custom domain) is configured in `wrangler.jsonc`.
 3. Confirm secrets (`PENNYSIA_TOKENS_API_KEY`, `ADMIN_TOKEN`, and optional enrichment/RPC keys) are configured via `wrangler secret put`.
 4. Run `pnpm typecheck && pnpm validate && pnpm audit:registry && pnpm test && pnpm run deploy`.
 

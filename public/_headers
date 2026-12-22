@@ -1,0 +1,19 @@
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+
+/favicon*
+  Cache-Control: public, max-age=604800
+  X-Content-Type-Options: nosniff
+
+/apple-touch-icon.png
+  Cache-Control: public, max-age=604800
+  X-Content-Type-Options: nosniff
+
+/social-banner.jpg
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+
+/manifest.json
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff

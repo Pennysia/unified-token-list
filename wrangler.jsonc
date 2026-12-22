@@ -35,7 +35,8 @@
     }
   ],
 
-  // Pennysia production custom domain (forks: replace with your own domain or leave commented for *.workers.dev):
+  // Pennysia production custom domain.
+  // Forks: remove this "routes" block to deploy to *.workers.dev, or replace with your own custom domain.
   "routes": [
     { "pattern": "tokens.pennysia.com", "custom_domain": true }
   ]

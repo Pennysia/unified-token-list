@@ -1,11 +1,15 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createLiveTickToken } from "./auth.js";
 import { createEmptyPipelineStats } from "./filtration.js";
 import { renderMethodologyHtml } from "./methodology.js";
 import { renderShowcaseHtml } from "./showcase.js";
 import { clearCoinGeckoCache, fetchCoinGeckoSource } from "./sources/coingecko.js";
 import { clearJupiterVerifiedCache, fetchJupiterTokensByMints } from "./sources/jupiter.js";
 import { renderTokenDetailHtml } from "./token-detail.js";
-import type { PennysiaPrivateRegistryPayload, RegistryToken } from "./types.js";
+import type { PennysiaPrivateRegistryPayload, RegistryToken, WorkerEnv } from "./types.js";
+import { handleRequest } from "./worker.js";
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 function makeMint(i: number): string {
@@ -180,5 +184,38 @@ describe("tokens.pennysia.com performance optimizations", () => {
     });
     expect(batchCalls).toBe(3);
     expect(result.size).toBe(220);
+  });
+
+  it("falls back to ADMIN_TOKEN for /_live/catalog HMAC and sets private 60s caching", async () => {
+    const nowMs = 1_797_800_000_000;
+    const adminToken = "fork-admin-secret-only-1234567890";
+    const tickToken = await createLiveTickToken(adminToken, nowMs);
+    const env = { ADMIN_TOKEN: adminToken } as WorkerEnv;
+    const res = await handleRequest(
+      new Request("https://tokens.pennysia.com/_live/catalog", {
+        headers: {
+          referer: "https://tokens.pennysia.com/",
+          "sec-fetch-site": "same-origin",
+          "x-pennysia-tick-token": tickToken,
+        },
+      }),
+      env,
+      {
+        nowMs,
+        fetchImpl: async () =>
+          new Response("[]", { status: 200, headers: { "content-type": "application/json" } }),
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, max-age=60");
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("configures immutable long-term caching for fonts in public/_headers", () => {
+    const headersFile = readFileSync(resolve(import.meta.dirname, "../public/_headers"), "utf8");
+    expect(headersFile).toContain("/fonts/*");
+    expect(headersFile).toContain("Cache-Control: public, max-age=31536000, immutable");
+    expect(headersFile).toContain("/favicon*");
+    expect(headersFile).toContain("/social-banner.jpg");
   });
 });

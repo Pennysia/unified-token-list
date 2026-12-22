@@ -75,6 +75,7 @@ import {
   loadRegistryEnrichmentFromD1,
   loadTokenAuditsFromD1,
   type PersistedTokenAudit,
+  saveCoingeckoIdMapToD1,
 } from "./d1-store.js";
 import {
   clearTokensXyzCache,
@@ -1886,16 +1887,28 @@ async function buildLiveRegistrySnapshot(
   // Start CoinGecko immediately after the fast (~15ms) D1 reference-ID read so cold
   // isolates never download the 3.8 MB /coins/list?include_platform=true payload.
   const d1CgIdMapPromise = loadCoingeckoIdMapFromD1(env.REGISTRY_DB, nowMs);
-  const coingeckoPromise = d1CgIdMapPromise.then((idMap) =>
-    fetchCoinGeckoSource({
+  const coingeckoPromise = d1CgIdMapPromise.then(async (idMap) => {
+    const cg = await fetchCoinGeckoSource({
       apiKey: env.COINGECKO_API_KEY,
       plan: env.COINGECKO_PLAN,
       fetchImpl: options.fetchImpl,
       nowMs,
       bypassCache: options.bypassCache,
       ...(idMap.mintToId.size > 0 ? { preloadedIdMap: idMap } : {}),
-    }),
-  );
+    });
+    if (
+      env.REGISTRY_DB &&
+      idMap.mintToId.size === 0 &&
+      cg.mintToId &&
+      cg.mintToId.size > 0 &&
+      options.waitUntil
+    ) {
+      options.waitUntil(
+        saveCoingeckoIdMapToD1(env.REGISTRY_DB, cg.mintToId, nowMs).catch(() => {}),
+      );
+    }
+    return cg;
+  });
 
   const [
     overrides,
