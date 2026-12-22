@@ -252,5 +252,84 @@ describe("tokens.pennysia.com performance optimizations", () => {
     expect(htmlWithoutScripts).not.toMatch(/\son[a-z]+\s*=/i);
     expect(html).not.toContain("innerHTML");
     expect(html).not.toMatch(/\.style\./);
+
+    // Compact desktop table rules keep all 8 columns inside 1280px with sidebar open
+    expect(html).toContain("@media (min-width: 1081px) and (max-width: 1360px)");
+    expect(html).toContain(".row-spark-svg { width: 152px; }");
+  });
+
+  it("sends same-origin Referrer-Policy and accepts Sec-Fetch-Site same-origin on /_live/* without Referer", async () => {
+    const nowMs = 1_797_800_000_000;
+    const adminToken = "fork-admin-secret-only-1234567890";
+    const tickToken = await createLiveTickToken(adminToken, nowMs);
+    const env = { ADMIN_TOKEN: adminToken } as WorkerEnv;
+    const mockFetch: typeof fetch = async (input) => {
+      if (String(input).includes("/price/v3")) {
+        return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    };
+
+    // GET / sets referrer-policy: same-origin (not no-referrer)
+    const homeRes = await handleRequest(new Request("https://tokens.pennysia.com/"), env, {
+      nowMs,
+      fetchImpl: mockFetch,
+    });
+    expect(homeRes.status).toBe(200);
+    expect(homeRes.headers.get("referrer-policy")).toBe("same-origin");
+
+    // Both /_live/catalog and /_live/ticks allow browser Sec-Fetch-Site: same-origin without Origin/Referer
+    for (const path of ["/_live/catalog", "/_live/ticks"]) {
+      const okRes = await handleRequest(
+        new Request(`https://tokens.pennysia.com${path}`, {
+          headers: {
+            "sec-fetch-site": "same-origin",
+            "x-pennysia-tick-token": tickToken,
+          },
+        }),
+        env,
+        { nowMs, fetchImpl: mockFetch },
+      );
+      expect(okRes.status, path).toBe(200);
+
+      // Cross-site still blocked
+      const crossRes = await handleRequest(
+        new Request(`https://tokens.pennysia.com${path}`, {
+          headers: {
+            "sec-fetch-site": "cross-site",
+            "x-pennysia-tick-token": tickToken,
+          },
+        }),
+        env,
+        { nowMs, fetchImpl: mockFetch },
+      );
+      expect(crossRes.status, path).toBe(404);
+
+      // External referer still blocked even with sec-fetch-site: same-origin
+      const badRefRes = await handleRequest(
+        new Request(`https://tokens.pennysia.com${path}`, {
+          headers: {
+            "sec-fetch-site": "same-origin",
+            referer: "https://evil.example/",
+            "x-pennysia-tick-token": tickToken,
+          },
+        }),
+        env,
+        { nowMs, fetchImpl: mockFetch },
+      );
+      expect(badRefRes.status, path).toBe(404);
+
+      // Bare request with neither sec-fetch-site nor origin/referer still blocked
+      const bareRes = await handleRequest(
+        new Request(`https://tokens.pennysia.com${path}`, {
+          headers: {
+            "x-pennysia-tick-token": tickToken,
+          },
+        }),
+        env,
+        { nowMs, fetchImpl: mockFetch },
+      );
+      expect(bareRes.status, path).toBe(404);
+    }
   });
 });

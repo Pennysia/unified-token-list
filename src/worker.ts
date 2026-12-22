@@ -90,7 +90,7 @@ function htmlSecurityHeaders(
     "strict-transport-security": "max-age=31536000; includeSubDomains",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
-    "referrer-policy": "no-referrer",
+    "referrer-policy": "same-origin",
     "permissions-policy": "camera=(), microphone=(), geolocation=()",
   };
 }
@@ -207,6 +207,18 @@ function isAllowedTickOrigin(rawOrigin: string, siteOrigin: string): boolean {
     return false;
   }
   return false;
+}
+
+function isValidLiveSameOriginRequest(request: Request, siteOrigin: string): boolean {
+  const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase() ?? null;
+  if (fetchSite !== null && fetchSite !== "same-origin") {
+    return false;
+  }
+  const originHdr = request.headers.get("origin") ?? request.headers.get("referer");
+  if (originHdr !== null && !isAllowedTickOrigin(originHdr, siteOrigin)) {
+    return false;
+  }
+  return fetchSite === "same-origin" || originHdr !== null;
 }
 
 export async function handleRequest(
@@ -770,12 +782,7 @@ export async function handleRequest(
 
   // 3b. Same-origin HMAC-gated live price ticks (15s shared Jupiter Price v3 batch cache, zero CORS)
   if (pathname === "/_live/ticks" && method === "GET") {
-    const fetchSite = request.headers.get("sec-fetch-site");
-    if (fetchSite !== null && fetchSite.trim().toLowerCase() !== "same-origin") {
-      return opaqueNotFound();
-    }
-    const originHdr = request.headers.get("origin") ?? request.headers.get("referer");
-    if (!originHdr || !isAllowedTickOrigin(originHdr, siteOrigin)) {
+    if (!isValidLiveSameOriginRequest(request, siteOrigin)) {
       return opaqueNotFound();
     }
     const tokenOk = await verifyLiveTickToken(
@@ -849,12 +856,7 @@ export async function handleRequest(
 
   // 3c. Same-origin HMAC-gated compact directory catalog (keeps SSR GET / under Signal's 2 MiB preview limit)
   if (pathname === "/_live/catalog" && method === "GET") {
-    const fetchSite = request.headers.get("sec-fetch-site");
-    if (fetchSite !== null && fetchSite.trim().toLowerCase() !== "same-origin") {
-      return opaqueNotFound();
-    }
-    const originHdr = request.headers.get("origin") ?? request.headers.get("referer");
-    if (!originHdr || !isAllowedTickOrigin(originHdr, siteOrigin)) {
+    if (!isValidLiveSameOriginRequest(request, siteOrigin)) {
       return opaqueNotFound();
     }
     const tokenOk = await verifyLiveTickToken(

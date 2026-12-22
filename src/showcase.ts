@@ -2470,6 +2470,23 @@ ${SHARED_THEME_CSS}
       }
     }
 
+    @media (min-width: 1081px) and (max-width: 1360px) {
+      thead th { padding: 11px 7px; }
+      td { padding: 0 7px; }
+      thead th:first-child, td:first-child { padding-left: 12px; }
+      thead th:last-child, td:last-child { padding-right: 12px; }
+      thead th.col-rank, td.col-rank { width: 32px; padding-right: 4px; }
+      thead th.col-name, td.col-name { width: 25%; min-width: 192px; padding-right: 4px; }
+      .row-spark-svg { width: 152px; }
+      .row-token-id { max-width: min(calc(100% - 44px), 170px); }
+      thead th.col-price, td.col-price { min-width: 78px; padding-left: 6px; }
+      thead th.col-change, td.col-change { min-width: 74px; }
+      thead th.col-mcap, td.col-mcap { min-width: 82px; }
+      thead th.col-vol, td.col-vol { min-width: 76px; }
+      thead th.col-liq, td.col-liq { min-width: 84px; }
+      thead th.col-holders, td.col-holders { min-width: 74px; }
+    }
+
     .row-token-id.over-spark::before {
       content: "";
       position: absolute;
