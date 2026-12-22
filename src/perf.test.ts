@@ -332,4 +332,21 @@ describe("tokens.pennysia.com performance optimizations", () => {
       expect(bareRes.status, path).toBe(404);
     }
   });
+
+  it("observes and hydrates lazy SSR sparklines on initial deferred load and pointer scrub", () => {
+    const tokens = Array.from({ length: 20 }, (_, i) => makeToken(i));
+    const html = renderShowcaseHtml({
+      tokens,
+      updatedAt: 1_797_000_000_000,
+      nonce: "nonce123",
+      tickToken: "tok123",
+    });
+
+    const deferredBranch = /if \(catalogDeferred && !userInteracted\) \{([\s\S]*?)\} else \{/.exec(
+      html,
+    );
+    expect(deferredBranch).not.toBeNull();
+    expect(deferredBranch?.[1]).toContain("observeDirectoryRowCharts();");
+    expect(html).toContain("hydrateLazySparkSvg(svg, token);\n          finishSparkReveal(svg);");
+  });
 });

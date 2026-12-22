@@ -4360,6 +4360,7 @@ ${rowsHtml}
         filteredTokens = allTokens.slice();
         syncSortIndicators();
         renderIssuerPills("");
+        observeDirectoryRowCharts();
       } else {
         recompute(true);
       }
@@ -4862,6 +4863,7 @@ ${rowsHtml}
             activeScrubOrigChangeCls = cEl ? cEl.className : "";
           }
           const frac = (event.clientX - rect.left) / rect.width;
+          hydrateLazySparkSvg(svg, token);
           finishSparkReveal(svg);
           const pt = sampleDotPoint(token.sp, frac, 60, 16);
           const baseColor = resolveSparkColor(token);
