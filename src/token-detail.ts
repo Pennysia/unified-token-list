@@ -1639,10 +1639,22 @@ export function renderTokenDetailHtml(input: TokenDetailRenderInput): string {
       : "";
 
   const paletteDups = computeDuplicateSymbolSet(paletteCatalog);
+  const catalogDeferred = paletteCatalog.length > 100 && Boolean(input.tickToken);
+  const inlinePaletteCatalog: RegistryToken[] = [];
+  if (catalogDeferred) {
+    inlinePaletteCatalog.push(token);
+    for (const item of paletteCatalog) {
+      if (item.mint === token.mint) continue;
+      inlinePaletteCatalog.push(item);
+      if (inlinePaletteCatalog.length >= 100) break;
+    }
+  }
+  const paletteList = catalogDeferred ? inlinePaletteCatalog : paletteCatalog;
   const detailClientData = safeJsonForScript({
     mint: token.mint,
     tickToken: input.tickToken ?? "",
-    paletteTokens: paletteCatalog.map((t, idx) =>
+    catalogDeferred,
+    paletteTokens: paletteList.map((t, idx) =>
       toCompactPaletteToken(t, paletteDups, idx < 36),
     ),
     updatedAt,
@@ -4158,7 +4170,32 @@ ${SHARED_THEME_CSS}
 ${THEME_TOGGLE_CLIENT_JS}
       initThemeToggle();
 ${COMMAND_PALETTE_CLIENT_JS}
-      initCommandPalette(paletteTokens);
+      const paletteHandle = initCommandPalette(paletteTokens);
+      if (detailPayload && detailPayload.catalogDeferred && detailPayload.tickToken && typeof fetch === "function") {
+        let paletteHydrated = false;
+        const hydratePalette = () => {
+          if (paletteHydrated) return;
+          paletteHydrated = true;
+          fetch("/_live/catalog", {
+            credentials: "same-origin",
+            headers: { "x-pennysia-tick-token": detailPayload.tickToken },
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (!data || !Array.isArray(data.tokens) || data.tokens.length === 0) return;
+              if (paletteHandle && paletteHandle.updateTokens) {
+                paletteHandle.updateTokens(data.tokens);
+              }
+            })
+            .catch(() => { paletteHydrated = false; });
+        };
+        const hInput = document.getElementById("header-search-input");
+        if (hInput) hInput.addEventListener("focus", hydratePalette, { once: true });
+        document.addEventListener("keydown", (e) => {
+          if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === "k") hydratePalette();
+        });
+        window.setTimeout(hydratePalette, 1500);
+      }
     })();
   </script>
 </body>

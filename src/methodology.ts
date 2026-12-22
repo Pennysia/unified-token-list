@@ -31,13 +31,14 @@ import {
 } from "./ui-shared.js";
 
 export function buildMethodologyCsp(nonce: string): string {
-  return buildStrictCsp(nonce);
+  return buildStrictCsp(nonce, { connectSrc: "'self'" });
 }
 
 export interface RenderMethodologyOptions {
   snapshot: PennysiaPrivateRegistryPayload;
   publicTokens: readonly RegistryToken[];
   nonce: string;
+  tickToken?: string;
   tradeBaseUrl?: string;
   siteOrigin?: string;
   initialTheme?: ThemePreference | null;
@@ -111,10 +112,16 @@ export function renderMethodologyHtml(
   const activeSet = new Set(snapshot.sourcesActive);
 
   const dupSymbols = computeDuplicateSymbolSet(publicTokens);
-  const paletteTokens = publicTokens.map((t, idx) =>
+  const paletteDeferred = publicTokens.length > 100 && Boolean(options.tickToken);
+  const inlinePalette = paletteDeferred ? publicTokens.slice(0, 100) : publicTokens;
+  const paletteTokens = inlinePalette.map((t, idx) =>
     toCompactPaletteToken(t, dupSymbols, idx < 36),
   );
-  const paletteJson = safeJsonForScript(paletteTokens);
+  const paletteJson = safeJsonForScript(
+    paletteDeferred
+      ? { tokens: paletteTokens, deferred: true, tickToken: options.tickToken ?? "" }
+      : { tokens: paletteTokens, deferred: false, tickToken: "" },
+  );
 
   const updatedLabel =
     snapshot.updatedAt > 0
@@ -1896,9 +1903,37 @@ pnpm run deploy</code></pre>
       ${THEME_TOGGLE_CLIENT_JS}
       initThemeToggle();
       const rawPalette = document.getElementById("palette-data");
-      const paletteTokens = rawPalette ? JSON.parse(rawPalette.textContent || "[]") : [];
+      const parsedPalette = rawPalette ? JSON.parse(rawPalette.textContent || "{}") : {};
+      const paletteTokens = Array.isArray(parsedPalette)
+        ? parsedPalette
+        : (Array.isArray(parsedPalette.tokens) ? parsedPalette.tokens : []);
       ${COMMAND_PALETTE_CLIENT_JS}
-      initCommandPalette(paletteTokens);
+      const paletteHandle = initCommandPalette(paletteTokens);
+      if (parsedPalette && parsedPalette.deferred && parsedPalette.tickToken && typeof fetch === "function") {
+        let paletteHydrated = false;
+        const hydratePalette = () => {
+          if (paletteHydrated) return;
+          paletteHydrated = true;
+          fetch("/_live/catalog", {
+            credentials: "same-origin",
+            headers: { "x-pennysia-tick-token": parsedPalette.tickToken },
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (!data || !Array.isArray(data.tokens) || data.tokens.length === 0) return;
+              if (paletteHandle && paletteHandle.updateTokens) {
+                paletteHandle.updateTokens(data.tokens);
+              }
+            })
+            .catch(() => { paletteHydrated = false; });
+        };
+        const hInput = document.getElementById("header-search-input");
+        if (hInput) hInput.addEventListener("focus", hydratePalette, { once: true });
+        document.addEventListener("keydown", (e) => {
+          if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === "k") hydratePalette();
+        });
+        window.setTimeout(hydratePalette, 1500);
+      }
 
       // Bind monogram fallback handlers for SSR brand / issuer / source logos
       for (const box of document.querySelectorAll("[data-filter-avatar]")) {

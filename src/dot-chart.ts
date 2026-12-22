@@ -44,10 +44,6 @@ export function scaledDotWidth(level: number, scale: number = DOT_SCALE): number
   return Math.round(dotSize(Math.max(0, level)) * scale * 100) / 100;
 }
 
-function round1(value: number): number {
-  return Math.round(value * 10) / 10;
-}
-
 /**
  * Computes 8-level LED dot-matrix SVG paths (`M x y h0`) inside a rectangular
  * box (`x`, `y`, `width`, `height`) from real observed values.
@@ -112,7 +108,7 @@ export function buildDotMatrixField(
   let end = { x: box.x, y: box.y + box.height / 2 };
 
   for (let c = 0; c < cols; c += 1) {
-    const x = round1(box.x + (c + 0.5) * pitchX);
+    const x = Math.round(box.x + (c + 0.5) * pitchX);
     const lineY = yOf(at(c / (cols - 1)));
     const first = Math.max(
       0,
@@ -120,7 +116,7 @@ export function buildDotMatrixField(
     );
 
     for (let r = first; r < rows; r += 1) {
-      const y = round1(box.y + (r + 0.5) * pitchY);
+      const y = Math.round(box.y + (r + 0.5) * pitchY);
       const depth = (r - first - 1) / Math.max(1, rows - 2 - first);
       const level =
         r === first
@@ -131,7 +127,7 @@ export function buildDotMatrixField(
     }
 
     if (c === cols - 1) {
-      end = { x, y: round1(box.y + (first + 0.5) * pitchY) };
+      end = { x, y: Math.round(box.y + (first + 0.5) * pitchY) };
     }
   }
 

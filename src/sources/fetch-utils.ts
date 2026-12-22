@@ -61,6 +61,13 @@ export interface FetchJsonOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  /** Optional Cloudflare PoP edge cache TTL in seconds (NEVER set on CoinGecko endpoints). */
+  edgeCacheTtlSeconds?: number;
+}
+
+function getWorkersEdgeCache(): Cache | null {
+  const storage = globalThis as unknown as { caches?: { default?: Cache } };
+  return storage.caches?.default ?? null;
 }
 
 /**
@@ -74,6 +81,31 @@ export async function fetchJsonWithTimeout(
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   if (typeof fetchImpl !== "function") {
     return null;
+  }
+
+  const edgeTtl =
+    options.fetchImpl === undefined &&
+    typeof options.edgeCacheTtlSeconds === "number" &&
+    options.edgeCacheTtlSeconds > 0
+      ? Math.trunc(options.edgeCacheTtlSeconds)
+      : 0;
+  const edgeCache = edgeTtl > 0 ? getWorkersEdgeCache() : null;
+  const cacheKey =
+    edgeCache !== null
+      ? new Request(
+          `https://edge-cache.pennysia-tokens.internal/v1?u=${encodeURIComponent(url)}`,
+        )
+      : null;
+
+  if (edgeCache !== null && cacheKey !== null) {
+    try {
+      const hit = await edgeCache.match(cacheKey);
+      if (hit && hit.ok) {
+        return await hit.json();
+      }
+    } catch {
+      // Ignore edge cache read failures and fetch upstream directly.
+    }
   }
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
@@ -94,7 +126,25 @@ export async function fetchJsonWithTimeout(
     if (!response.ok) {
       return null;
     }
-    return await response.json();
+    const text = await response.text();
+    const parsed: unknown = JSON.parse(text);
+    if (edgeCache !== null && cacheKey !== null) {
+      try {
+        await edgeCache.put(
+          cacheKey,
+          new Response(text, {
+            status: 200,
+            headers: {
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": `public, max-age=${edgeTtl}`,
+            },
+          }),
+        );
+      } catch {
+        // Ignore edge cache write failures.
+      }
+    }
+    return parsed;
   } catch {
     return null;
   } finally {

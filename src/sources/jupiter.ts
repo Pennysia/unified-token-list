@@ -353,12 +353,14 @@ export async function fetchJupiterVerifiedSource(
       headers,
       timeoutMs,
       fetchImpl: options.fetchImpl,
+      edgeCacheTtlSeconds: 180,
     }),
     lstEndpoint
       ? fetchJsonWithTimeout(lstEndpoint, {
           headers,
           timeoutMs,
           fetchImpl: options.fetchImpl,
+          edgeCacheTtlSeconds: 180,
         })
       : Promise.resolve(null),
     stocksEndpoint
@@ -366,6 +368,7 @@ export async function fetchJupiterVerifiedSource(
           headers,
           timeoutMs,
           fetchImpl: options.fetchImpl,
+          edgeCacheTtlSeconds: 180,
         })
       : Promise.resolve(null),
   ]);
@@ -459,8 +462,11 @@ export async function fetchJupiterTokensByMints(
   if (apiKey) headers["x-api-key"] = apiKey;
 
   const BATCH = 100;
+  const chunks: string[][] = [];
   for (let i = 0; i < toFetch.length; i += BATCH) {
-    const chunk = toFetch.slice(i, i + BATCH);
+    chunks.push(toFetch.slice(i, i + BATCH));
+  }
+  await runWithConcurrency(chunks, 4, async (chunk) => {
     const url = `${baseUrl}?query=${encodeURIComponent(chunk.join(","))}`;
     const payload = await fetchJsonWithTimeout(url, {
       headers,
@@ -497,7 +503,7 @@ export async function fetchJupiterTokensByMints(
         }
       }
     }
-  }
+  });
 
   return result;
 }

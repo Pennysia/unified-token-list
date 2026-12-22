@@ -52,6 +52,7 @@ export async function fetchSanctumLstSource(
   const payload = await fetchJsonWithTimeout(SANCTUM_LSTS_URL, {
     timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
     fetchImpl: options.fetchImpl,
+    edgeCacheTtlSeconds: 600,
   });
 
   if (!isRecord(payload) || !Array.isArray(payload.lsts)) {

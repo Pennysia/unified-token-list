@@ -626,6 +626,98 @@ export async function upsertOnChainSparklinesInD1(
   return written;
 }
 
+export const D1_COINGECKO_ID_MAP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const D1_COINGECKO_ID_MAP_REFRESH_MS = 6 * 60 * 60 * 1000;
+
+export interface CoingeckoIdMapPair {
+  idToMint: Map<string, string>;
+  mintToId: Map<string, string>;
+  oldestUpdatedAt: number | null;
+}
+
+/**
+ * Loads ONLY CoinGecko reference identifiers (mint <-> coingecko_id) from D1.
+ * Strictly zero market/price/volume data is stored or returned.
+ * Fails closed to empty maps if migration 0005 is not yet applied.
+ */
+export async function loadCoingeckoIdMapFromD1(
+  db: D1Database | undefined,
+  nowMs: number = Date.now(),
+): Promise<CoingeckoIdMapPair> {
+  const idToMint = new Map<string, string>();
+  const mintToId = new Map<string, string>();
+  if (!db) return { idToMint, mintToId, oldestUpdatedAt: null };
+  const minUpdatedAt = nowMs - D1_COINGECKO_ID_MAP_MAX_AGE_MS;
+  let oldestUpdatedAt: number | null = null;
+  try {
+    const res = await db
+      .prepare(
+        `SELECT mint, coingecko_id, updated_at FROM coingecko_id_map
+         WHERE updated_at >= ?
+         LIMIT 50000`,
+      )
+      .bind(minUpdatedAt)
+      .all<{ mint: string; coingecko_id: string; updated_at: number }>();
+    for (const row of res.results ?? []) {
+      if (!isValidSolanaMint(row.mint) || typeof row.coingecko_id !== "string" || !row.coingecko_id) {
+        continue;
+      }
+      mintToId.set(row.mint, row.coingecko_id);
+      if (!idToMint.has(row.coingecko_id)) {
+        idToMint.set(row.coingecko_id, row.mint);
+      }
+      if (oldestUpdatedAt === null || row.updated_at < oldestUpdatedAt) {
+        oldestUpdatedAt = row.updated_at;
+      }
+    }
+  } catch {
+    // Non-fatal if migration 0005 has not been applied yet.
+  }
+  return { idToMint, mintToId, oldestUpdatedAt };
+}
+
+/**
+ * Persists ONLY CoinGecko reference identifiers (mint <-> coingecko_id) in D1.
+ * Zero CoinGecko prices, volumes, sparklines, or market metrics are ever stored.
+ */
+export async function saveCoingeckoIdMapToD1(
+  db: D1Database | undefined,
+  mintToId: ReadonlyMap<string, string>,
+  nowMs: number = Date.now(),
+): Promise<number> {
+  if (!db || mintToId.size === 0) return 0;
+  const statements: D1PreparedStatement[] = [];
+  for (const [mint, cgId] of mintToId) {
+    if (!isValidSolanaMint(mint) || !cgId) continue;
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO coingecko_id_map (mint, coingecko_id, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(mint) DO UPDATE SET
+             coingecko_id = excluded.coingecko_id,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(mint, cgId, nowMs),
+    );
+  }
+  let written = 0;
+  try {
+    for (let i = 0; i < statements.length; i += 100) {
+      await db.batch(statements.slice(i, i + 100));
+      written += Math.min(100, statements.length - i);
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        message: "d1 saveCoingeckoIdMapToD1 failed",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+  return written;
+}
+
 /**
  * Loads freshly auto-verified tokens (verified within the last 72h) from Cloudflare D1.
  * Fails closed to an empty map if `REGISTRY_DB` is not bound or schema is uninitialized.
@@ -1227,12 +1319,21 @@ export async function runScheduledVerificationSweep(
   let cgDiscoveredPromoted = 0;
   const cgSparkMints = new Set<string>();
   try {
+    const existingIdMap = await loadCoingeckoIdMapFromD1(db, nowMs);
+    const shouldRefreshIdMap =
+      existingIdMap.mintToId.size === 0 ||
+      existingIdMap.oldestUpdatedAt === null ||
+      nowMs - existingIdMap.oldestUpdatedAt > D1_COINGECKO_ID_MAP_REFRESH_MS;
     const cgData = await fetchCoinGeckoSource({
       apiKey: env.COINGECKO_API_KEY,
       plan: env.COINGECKO_PLAN,
       fetchImpl: options.fetchImpl,
       nowMs,
+      ...(!shouldRefreshIdMap ? { preloadedIdMap: existingIdMap } : {}),
     });
+    if (shouldRefreshIdMap && cgData.mintToId && cgData.mintToId.size > 0) {
+      await saveCoingeckoIdMapToD1(db, cgData.mintToId, nowMs);
+    }
     for (const [m, rec] of cgData.byMint) {
       if (rec.sparkline7d && rec.sparkline7d.length >= 2) {
         cgSparkMints.add(m);

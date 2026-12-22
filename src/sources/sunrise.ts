@@ -161,6 +161,7 @@ export async function fetchSunriseSolanaSource(options: {
           headers,
           timeoutMs,
           fetchImpl: options.fetchImpl,
+          edgeCacheTtlSeconds: 300,
         });
         if (!isRecord(payload)) break;
         const list = Array.isArray(payload.data)

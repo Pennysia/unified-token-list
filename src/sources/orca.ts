@@ -51,6 +51,7 @@ export async function fetchOrcaWhitelistedSource(
   const payload = await fetchJsonWithTimeout(ORCA_TOKEN_LIST_URL, {
     timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
     fetchImpl: options.fetchImpl,
+    edgeCacheTtlSeconds: 600,
   });
 
   if (!isRecord(payload) || !Array.isArray(payload.tokens)) {

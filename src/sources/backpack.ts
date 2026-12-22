@@ -61,6 +61,7 @@ export async function fetchBackpackSolanaSource(options: {
     },
     timeoutMs: options.timeoutMs ?? Math.max(DEFAULT_UPSTREAM_TIMEOUT_MS, 6_000),
     fetchImpl: options.fetchImpl,
+    edgeCacheTtlSeconds: 300,
   });
 
   const result = new Map<string, BackpackTokenRecord>();

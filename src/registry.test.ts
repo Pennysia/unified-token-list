@@ -2350,7 +2350,7 @@ describe("automated filtration framework, new Solana sources, launchpad anti-rug
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
     const csp = res.headers.get("content-security-policy") ?? "";
-    expect(csp).toContain("connect-src 'none'");
+    expect(csp).toContain("connect-src 'self'");
     expect(csp).not.toContain("unsafe-inline");
     const html = await res.text();
     const htmlNoScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
@@ -5204,7 +5204,7 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     expect(html).toContain('svg.querySelector("[data-reveal-group]")');
     expect(html).toContain("slot.clientWidth || svg.clientWidth");
     expect(html).toContain("transition: grid-template-columns 1500ms cubic-bezier(0.37, 0.65, 0.25, 1), gap 1500ms cubic-bezier(0.37, 0.65, 0.25, 1);");
-    expect(html).toContain("animateDotSparkReveal(svg, token.sp, resolveSparkColor(token), 60, 16, 0.52, delay, 1350);");
+    expect(html).toContain("animateDotSparkReveal(svg, token.sp, resolveSparkColor(token), 60, 16, 0.52, delay, 950);");
 
     // Strict CSP guarantees: zero inline style/event attributes, zero innerHTML
     const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
@@ -5562,7 +5562,7 @@ describe("pre-publication security, UI, contrast, chart & launchpad regressions"
     );
     expect(methRes.status).toBe(200);
     const methCsp = methRes.headers.get("content-security-policy") ?? "";
-    expect(methCsp).toContain("connect-src 'none'");
+    expect(methCsp).toContain("connect-src 'self'");
     const methHtml = await methRes.text();
     expect(methHtml).toContain("Every 15 seconds");
     expect(methHtml).toContain("Live Price Ticks");

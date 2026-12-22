@@ -76,6 +76,11 @@ export interface FetchCoinGeckoOptions {
   timeoutMs?: number;
   nowMs?: number;
   bypassCache?: boolean;
+  /** Optional D1-loaded reference identifier map (`mint <-> coingeckoId`, zero market data). */
+  preloadedIdMap?: {
+    idToMint: Map<string, string>;
+    mintToId: Map<string, string>;
+  };
 }
 
 interface CoinGeckoCacheEntry {
@@ -579,12 +584,17 @@ async function fetchCoinGeckoUncached(
   const fetchImpl = options.fetchImpl;
   const now = options.nowMs ?? Date.now();
 
+  const hasPreloadedMap =
+    options.preloadedIdMap !== undefined &&
+    options.preloadedIdMap.mintToId.size > 0 &&
+    options.preloadedIdMap.idToMint.size > 0;
   const cachedListValid =
-    useCache &&
-    inMemoryCoinListCache &&
-    inMemoryCoinListCache.fingerprint === fingerprint &&
-    now - inMemoryCoinListCache.fetchedAt >= 0 &&
-    now - inMemoryCoinListCache.fetchedAt < COINGECKO_COIN_LIST_TTL_MS;
+    hasPreloadedMap ||
+    (useCache &&
+      inMemoryCoinListCache &&
+      inMemoryCoinListCache.fingerprint === fingerprint &&
+      now - inMemoryCoinListCache.fetchedAt >= 0 &&
+      now - inMemoryCoinListCache.fetchedAt < COINGECKO_COIN_LIST_TTL_MS);
 
   const listUrl = `${baseUrl}/coins/list?include_platform=true`;
   const marketPage1Url = `${baseUrl}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h,7d`;
@@ -603,12 +613,16 @@ async function fetchCoinGeckoUncached(
       fetchJsonWithTimeout(marketPage4Url, { headers, timeoutMs, fetchImpl }),
     ]);
 
-  // Extract coingeckoId <-> Solana mint mapping from coins/list?include_platform=true
-  // (reusing the 6-hour in-memory catalog cache when warm).
+  // Extract coingeckoId <-> Solana mint mapping from D1 preloaded IDs, warm 6h cache, or /coins/list.
   let idToMint: Map<string, string>;
   let mintToId: Map<string, string>;
 
-  if (cachedListValid && inMemoryCoinListCache) {
+  if (hasPreloadedMap && options.preloadedIdMap) {
+    idToMint = new Map(options.preloadedIdMap.idToMint);
+    mintToId = new Map(options.preloadedIdMap.mintToId);
+    idToMint.set("solana", SOL_NATIVE_MINT);
+    mintToId.set(SOL_NATIVE_MINT, "solana");
+  } else if (cachedListValid && inMemoryCoinListCache) {
     idToMint = inMemoryCoinListCache.idToMint;
     mintToId = inMemoryCoinListCache.mintToId;
   } else {
@@ -726,7 +740,7 @@ export async function enrichCoinGeckoMarketsByIds(
   const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
   const fetchedRecords: CoinGeckoMarketRecord[] = [];
 
-  await runWithConcurrency(batches, 3, async (batch) => {
+  await runWithConcurrency(batches, 6, async (batch) => {
     const url = `${baseUrl}/coins/markets?vs_currency=usd&ids=${encodeURIComponent(batch.join(","))}&per_page=${CG_IDS_BATCH_SIZE}&sparkline=true&price_change_percentage=1h,24h,7d`;
     const payload = await fetchJsonWithTimeout(url, {
       headers,

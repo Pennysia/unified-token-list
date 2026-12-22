@@ -34,6 +34,7 @@ import {
 } from "./ui-shared.js";
 
 const PAGE_SIZE = 50;
+const SSR_SPARKLINE_ROWS = 12;
 
 export interface ShowcaseRenderInput {
   tokens: readonly RegistryToken[];
@@ -680,14 +681,16 @@ function buildTokenRow(token: RegistryToken, rowIdx: number): string {
   const sparkPoints = sliceSparkline24h(token.market.sparkline7d);
   const hasSpark = sparkPoints !== null && sparkPoints.length >= 2;
   const sparkHtml = hasSpark
-    ? renderMiniSparklineSvg(sparkPoints, {
-        width: 255,
-        height: 44,
-        tone: change24.tone,
-        className: "row-spark-svg",
-        variant: "list",
-        gradId: `row-sp-${rowIdx}`,
-      })
+    ? rowIdx < SSR_SPARKLINE_ROWS
+      ? renderMiniSparklineSvg(sparkPoints, {
+          width: 255,
+          height: 44,
+          tone: change24.tone,
+          className: "row-spark-svg",
+          variant: "list",
+          gradId: `row-sp-${rowIdx}`,
+        })
+      : `<svg class="row-spark-svg" viewBox="0 0 300 100" width="255" height="44" preserveAspectRatio="none" fill="none" aria-hidden="true" data-lazy-spark="1"></svg>`
     : "";
 
   return `<tr class="dir-row" data-href="${detailHref}" data-mint="${escapeHtml(token.mint)}">
@@ -3301,18 +3304,18 @@ ${rowsHtml}
         let endX = 0;
         let endY = 50;
         for (let c = 0; c < cols; c += 1) {
-          const x = Math.round((((c + 0.5) / cols) * 300) * 10) / 10;
+          const x = Math.round(((c + 0.5) / cols) * 300);
           const lineY = 10 + (1 - (at(c / (cols - 1)) - lo) / span) * 62;
           const first = Math.max(0, Math.min(rows - 1, Math.ceil((lineY - pitchY / 2) / pitchY - 0.5)));
           for (let r = first; r < rows; r += 1) {
-            const y = Math.round(((r + 0.5) * pitchY) * 10) / 10;
+            const y = Math.round((r + 0.5) * pitchY);
             const depth = (r - first - 1) / Math.max(1, rows - 2 - first);
             const lvl = r === first ? 0 : 1 + Math.min(nLevels - 2, Math.floor(depth * (nLevels - 1)));
             levels[lvl] += "M" + x + " " + y + "h0";
           }
           if (c === cols - 1) {
             endX = x;
-            endY = Math.round(((first + 0.5) * pitchY) * 10) / 10;
+            endY = Math.round((first + 0.5) * pitchY);
           }
         }
         const color = tone === "neg" ? "var(--chart-down)" : "var(--chart-up)";
@@ -3670,18 +3673,45 @@ ${rowsHtml}
                   const token = tokenByMint.get(mint);
                   const svg = row.querySelector(".row-spark-svg");
                   if (!token || !svg || !Array.isArray(token.sp) || token.sp.length < 2) continue;
+                  hydrateLazySparkSvg(svg, token);
                   const delay = isInitialWindow
-                    ? 560 + Math.min(i, 8) * 75
-                    : Math.min(i, 6) * 65;
-                  animateDotSparkReveal(svg, token.sp, resolveSparkColor(token), 60, 16, 0.52, delay, 1350);
+                    ? 220 + Math.min(i, 6) * 55
+                    : Math.min(i, 6) * 45;
+                  animateDotSparkReveal(svg, token.sp, resolveSparkColor(token), 60, 16, 0.52, delay, 950);
                 }
               },
               { rootMargin: "0px 0px -16px 0px", threshold: 0.12 },
             )
           : null;
 
+      function hydrateLazySparkSvg(svg, token) {
+        if (!svg || svg.getAttribute("data-lazy-spark") !== "1") return;
+        svg.removeAttribute("data-lazy-spark");
+        const built = createSparklineNode(token.sp, fmtPct(token.c24).tone);
+        if (!built) return;
+        while (built.firstChild) svg.appendChild(built.firstChild);
+      }
+
+      function hydrateAllLazySparksIdle() {
+        if (!tbody) return;
+        for (const row of tbody.querySelectorAll("tr.dir-row[data-mint]")) {
+          const svg = row.querySelector('.row-spark-svg[data-lazy-spark="1"]');
+          if (!svg) continue;
+          const token = tokenByMint.get(row.getAttribute("data-mint"));
+          if (token) hydrateLazySparkSvg(svg, token);
+        }
+      }
+
       function observeDirectoryRowCharts() {
-        if (!tbody || prefersReducedMotion || !rowChartObserver) return;
+        if (!tbody) return;
+        if (prefersReducedMotion || !rowChartObserver) {
+          if (typeof requestIdleCallback === "function") {
+            requestIdleCallback(hydrateAllLazySparksIdle, { timeout: 600 });
+          } else {
+            window.setTimeout(hydrateAllLazySparksIdle, 60);
+          }
+          return;
+        }
         const rows = tbody.querySelectorAll("tr.dir-row[data-mint]");
         for (const row of rows) {
           const mint = row.getAttribute("data-mint");
@@ -3689,7 +3719,7 @@ ${rowsHtml}
           const svg = row.querySelector(".row-spark-svg");
           const token = tokenByMint.get(mint);
           if (!svg || !token || !Array.isArray(token.sp) || token.sp.length < 2) continue;
-          if (!activeSparkReveals.has(svg)) {
+          if (!activeSparkReveals.has(svg) && svg.getAttribute("data-lazy-spark") !== "1") {
             prepareSparkRevealDom(svg, resolveSparkColor(token), 0.52);
           }
           rowChartObserver.observe(row);
@@ -4832,55 +4862,68 @@ ${THEME_TOGGLE_CLIENT_JS}
 ${COMMAND_PALETTE_CLIENT_JS}
       paletteHandle = initCommandPalette(allTokens);
 
-      // Hydrate full directory catalog in background so initial SSR HTML stays compact for link previews
+      // Hydrate full directory catalog on idle so it never competes with above-the-fold images
       if (catalogDeferred && tickToken && typeof fetch === "function") {
-        fetch("/_live/catalog", {
-          credentials: "same-origin",
-          headers: { "x-pennysia-tick-token": tickToken },
-        })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (!data || !Array.isArray(data.tokens) || data.tokens.length === 0) return;
-            const incoming = data.tokens;
-            for (const tok of incoming) {
-              const prev = tokenByMint.get(tok.m);
-              if (prev) {
-                if (typeof prev.pr === "number") tok.pr = prev.pr;
-                if (typeof prev.c24 === "number") tok.c24 = prev.c24;
-              }
-            }
-            allTokens.length = 0;
-            for (const tok of incoming) allTokens.push(tok);
-            tokenByMint.clear();
-            for (const tok of allTokens) tokenByMint.set(tok.m, tok);
-            catalogDeferred = false;
-            if (paletteHandle && paletteHandle.updateTokens) {
-              paletteHandle.updateTokens(allTokens);
-            }
-            const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
-            if (userInteracted) {
-              recompute(false);
-            } else {
-              filteredTokens = allTokens.slice();
-              renderSidebarCounts(q);
-              renderIssuerPills(q);
-              const total = filteredTokens.length;
-              if (countTokensEl) {
-                countTokensEl.textContent =
-                  total.toLocaleString("en-US") + (total === 1 ? " token" : " tokens");
-              }
-              if (drawerApplyBtn) {
-                drawerApplyBtn.textContent =
-                  "View " + total.toLocaleString("en-US") + (total === 1 ? " token" : " tokens");
-              }
-              const remaining = Math.max(0, total - Math.min(visibleLimit, total));
-              if (pager) pager.hidden = remaining === 0;
-              if (showMoreBtn && remaining > 0) {
-                showMoreBtn.textContent = "Show " + Math.min(pageSize, remaining) + " more";
-              }
-            }
+        let catalogFetchStarted = false;
+        const loadDeferredCatalog = () => {
+          if (catalogFetchStarted || !catalogDeferred) return;
+          catalogFetchStarted = true;
+          fetch("/_live/catalog", {
+            credentials: "same-origin",
+            headers: { "x-pennysia-tick-token": tickToken },
           })
-          .catch(() => {});
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (!data || !Array.isArray(data.tokens) || data.tokens.length === 0) return;
+              const incoming = data.tokens;
+              for (const tok of incoming) {
+                const prev = tokenByMint.get(tok.m);
+                if (prev) {
+                  if (typeof prev.pr === "number") tok.pr = prev.pr;
+                  if (typeof prev.c24 === "number") tok.c24 = prev.c24;
+                }
+              }
+              allTokens.length = 0;
+              for (const tok of incoming) allTokens.push(tok);
+              tokenByMint.clear();
+              for (const tok of allTokens) tokenByMint.set(tok.m, tok);
+              catalogDeferred = false;
+              if (paletteHandle && paletteHandle.updateTokens) {
+                paletteHandle.updateTokens(allTokens);
+              }
+              const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
+              if (userInteracted) {
+                recompute(false);
+              } else {
+                filteredTokens = allTokens.slice();
+                renderSidebarCounts(q);
+                renderIssuerPills(q);
+                const total = filteredTokens.length;
+                if (countTokensEl) {
+                  countTokensEl.textContent =
+                    total.toLocaleString("en-US") + (total === 1 ? " token" : " tokens");
+                }
+                if (drawerApplyBtn) {
+                  drawerApplyBtn.textContent =
+                    "View " + total.toLocaleString("en-US") + (total === 1 ? " token" : " tokens");
+                }
+                const remaining = Math.max(0, total - Math.min(visibleLimit, total));
+                if (pager) pager.hidden = remaining === 0;
+                if (showMoreBtn && remaining > 0) {
+                  showMoreBtn.textContent = "Show " + Math.min(pageSize, remaining) + " more";
+                }
+              }
+            })
+            .catch(() => { catalogFetchStarted = false; });
+        };
+        if (searchInput) searchInput.addEventListener("focus", loadDeferredCatalog, { once: true });
+        const headerSearch = document.getElementById("header-search-input");
+        if (headerSearch) headerSearch.addEventListener("focus", loadDeferredCatalog, { once: true });
+        if (typeof requestIdleCallback === "function") {
+          requestIdleCallback(loadDeferredCatalog, { timeout: 600 });
+        } else {
+          window.setTimeout(loadDeferredCatalog, 250);
+        }
       }
     })();
   </script>

@@ -356,10 +356,15 @@ export async function handleRequest(
     const snapshot = await getPrivateRegistry(env, registryOptions);
     const publicTokens = selectShowcaseTokens(snapshot);
     const nonce = generateCspNonce();
+    const tickToken = await createLiveTickToken(
+      env.PENNYSIA_TOKENS_API_KEY,
+      registryOptions.nowMs,
+    );
     const html = renderMethodologyHtml({
       snapshot,
       publicTokens,
       nonce,
+      tickToken,
       tradeBaseUrl: env.UPB_APP_URL,
       siteOrigin,
       initialTheme,
@@ -1012,6 +1017,7 @@ export class PennysiaTokensWorker extends WorkerEntrypoint<WorkerEnv> {
   override async scheduled(_controller: ScheduledController): Promise<void> {
     const result = await runScheduledVerificationSweep(this.env);
     invalidateRegistryCache(this.env.OVERRIDES_KV);
+    await getPrivateRegistry(this.env).catch(() => {});
     console.log(
       JSON.stringify({
         message: "scheduled verification sweep complete",

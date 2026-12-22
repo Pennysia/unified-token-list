@@ -59,6 +59,7 @@ export async function fetchRaydiumMintListSource(
   const payload = await fetchJsonWithTimeout(RAYDIUM_MINT_LIST_URL, {
     timeoutMs: options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS,
     fetchImpl: options.fetchImpl,
+    edgeCacheTtlSeconds: 600,
   });
 
   if (!isRecord(payload) || !isRecord(payload.data)) {

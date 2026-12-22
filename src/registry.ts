@@ -70,6 +70,7 @@ import {
 } from "./sources/venues.js";
 import {
   loadAutoVerifiedFromD1,
+  loadCoingeckoIdMapFromD1,
   loadOnChainSparklinesFromD1,
   loadRegistryEnrichmentFromD1,
   loadTokenAuditsFromD1,
@@ -203,8 +204,8 @@ export function pickBestLogoUrl(
  * the aggregated multi-source registry snapshot.
  * Never persisted to KV or disk (CoinGecko compliance).
  */
-export const REGISTRY_CACHE_TTL_MS = 3 * 60 * 1000;
-export const REGISTRY_STALE_TTL_MS = 15 * 60 * 1000;
+export const REGISTRY_CACHE_TTL_MS = 5 * 60 * 1000;
+export const REGISTRY_STALE_TTL_MS = 30 * 60 * 1000;
 
 /**
  * Returns the validated canonical seed tokens from data/curated.json.
@@ -1867,6 +1868,7 @@ export function getRegistryCacheTelemetry(
 async function buildLiveRegistrySnapshot(
   env: WorkerEnv,
   options: GetPrivateRegistryOptions,
+  onBackgroundSnapshot?: (snapshot: PennysiaPrivateRegistryPayload) => void,
 ): Promise<PennysiaPrivateRegistryPayload> {
   const nowMs = options.nowMs ?? Date.now();
   // When D1 (REGISTRY_DB) is bound (production & local D1), multi-venue discovery
@@ -1880,6 +1882,20 @@ async function buildLiveRegistrySnapshot(
         nowMs,
         bypassCache: options.bypassCache,
       });
+
+  // Start CoinGecko immediately after the fast (~15ms) D1 reference-ID read so cold
+  // isolates never download the 3.8 MB /coins/list?include_platform=true payload.
+  const d1CgIdMapPromise = loadCoingeckoIdMapFromD1(env.REGISTRY_DB, nowMs);
+  const coingeckoPromise = d1CgIdMapPromise.then((idMap) =>
+    fetchCoinGeckoSource({
+      apiKey: env.COINGECKO_API_KEY,
+      plan: env.COINGECKO_PLAN,
+      fetchImpl: options.fetchImpl,
+      nowMs,
+      bypassCache: options.bypassCache,
+      ...(idMap.mintToId.size > 0 ? { preloadedIdMap: idMap } : {}),
+    }),
+  );
 
   const [
     overrides,
@@ -1931,13 +1947,7 @@ async function buildLiveRegistrySnapshot(
       nowMs,
     }),
     venueDiscoveryPromise,
-    fetchCoinGeckoSource({
-      apiKey: env.COINGECKO_API_KEY,
-      plan: env.COINGECKO_PLAN,
-      fetchImpl: options.fetchImpl,
-      nowMs,
-      bypassCache: options.bypassCache,
-    }),
+    coingeckoPromise,
   ]);
 
   // Overlay D1-cached Jupiter/DEX enrichment for Orca, Raydium Official, and Sanctum LST mints
@@ -1976,28 +1986,30 @@ async function buildLiveRegistrySnapshot(
     for (const ov of overrides) {
       if (ov.status !== "blocked") pushJupEnrich(ov.mint);
     }
-    // Also enrich unindexed Sunrise gateway mints, Backpack spot crypto, Sanctum LSTs,
-    // Raydium Official, and CoinGecko-backed Orca mints
-    for (const m of sunrise.keys()) {
-      if (missingCuratedForJup.length >= 200) break;
-      pushJupEnrich(m);
-    }
-    for (const [m, bpRec] of backpack) {
-      if (missingCuratedForJup.length >= 230) break;
-      if (!bpRec.isTokenizedEquity) pushJupEnrich(m);
-    }
-    for (const m of sanctum.keys()) {
-      if (missingCuratedForJup.length >= 260) break;
-      pushJupEnrich(m);
-    }
-    for (const m of raydium.mints.keys()) {
-      if (missingCuratedForJup.length >= 310) break;
-      pushJupEnrich(m);
-    }
-    for (const [m, orcRec] of orca) {
-      if (missingCuratedForJup.length >= 350) break;
-      if (orcRec.coingeckoId || coingecko.byMint.has(m)) {
+    // When D1 enrichment is already populated by the cron trigger, skip re-querying
+    // hundreds of non-core venue mints synchronously on cold HTTP requests.
+    if (!(hasD1Store && d1RegistryEnrichment.size > 0)) {
+      for (const m of sunrise.keys()) {
+        if (missingCuratedForJup.length >= 200) break;
         pushJupEnrich(m);
+      }
+      for (const [m, bpRec] of backpack) {
+        if (missingCuratedForJup.length >= 230) break;
+        if (!bpRec.isTokenizedEquity) pushJupEnrich(m);
+      }
+      for (const m of sanctum.keys()) {
+        if (missingCuratedForJup.length >= 260) break;
+        pushJupEnrich(m);
+      }
+      for (const m of raydium.mints.keys()) {
+        if (missingCuratedForJup.length >= 310) break;
+        pushJupEnrich(m);
+      }
+      for (const [m, orcRec] of orca) {
+        if (missingCuratedForJup.length >= 350) break;
+        if (orcRec.coingeckoId || coingecko.byMint.has(m)) {
+          pushJupEnrich(m);
+        }
       }
     }
   }
@@ -2110,39 +2122,95 @@ async function buildLiveRegistrySnapshot(
     return preliminary;
   }
 
-  const jupiterSparklines = await fetchJupiterSparklinesByMints(
-    missingSparkMints,
-    {
+  const runStage3Backfill = async (
+    targetMints: readonly string[],
+    baseMap?: Map<string, readonly number[]>,
+  ): Promise<PennysiaPrivateRegistryPayload | null> => {
+    const fetched = await fetchJupiterSparklinesByMints(targetMints, {
       fetchImpl: options.fetchImpl,
       nowMs,
-      maxMints: 80,
+      maxMints: targetMints.length,
       concurrency: 6,
       bypassCache: options.bypassCache,
-    },
-  );
+    });
+    if (fetched.size === 0) return null;
+    const merged = new Map<string, readonly number[]>(baseMap ?? []);
+    for (const [m, pts] of fetched) merged.set(m, pts);
+    return buildRegistrySnapshot({
+      overrides,
+      tokensXyz,
+      jupiter,
+      jupiterSparklines: merged,
+      sanctum,
+      raydium,
+      orca,
+      backpack,
+      sunrise,
+      launchpads,
+      d1AutoVerified,
+      d1TokenAudits,
+      d1OnChainSparklines,
+      venueDiscovery,
+      coingecko,
+      nowMs,
+    });
+  };
 
-  if (jupiterSparklines.size === 0) {
-    return preliminary;
+  // In production HTTP requests (waitUntil provided), never block TTFB on 14 sequential
+  // waves of Jupiter Datapi calls: serve preliminary immediately and backfill in background.
+  if (options.waitUntil) {
+    if (d1OnChainSparklines.size > 0) {
+      options.waitUntil(
+        runStage3Backfill(missingSparkMints)
+          .then((enriched) => {
+            if (enriched && onBackgroundSnapshot) onBackgroundSnapshot(enriched);
+          })
+          .catch(() => {}),
+      );
+      return preliminary;
+    }
+    const syncTop = missingSparkMints.slice(0, 12);
+    const asyncRest = missingSparkMints.slice(12);
+    const topSparklines = await fetchJupiterSparklinesByMints(syncTop, {
+      fetchImpl: options.fetchImpl,
+      nowMs,
+      maxMints: 12,
+      concurrency: 6,
+      bypassCache: options.bypassCache,
+    });
+    if (asyncRest.length > 0) {
+      options.waitUntil(
+        runStage3Backfill(asyncRest, topSparklines)
+          .then((enriched) => {
+            if (enriched && onBackgroundSnapshot) onBackgroundSnapshot(enriched);
+          })
+          .catch(() => {}),
+      );
+    }
+    if (topSparklines.size === 0) {
+      return preliminary;
+    }
+    return buildRegistrySnapshot({
+      overrides,
+      tokensXyz,
+      jupiter,
+      jupiterSparklines: topSparklines,
+      sanctum,
+      raydium,
+      orca,
+      backpack,
+      sunrise,
+      launchpads,
+      d1AutoVerified,
+      d1TokenAudits,
+      d1OnChainSparklines,
+      venueDiscovery,
+      coingecko,
+      nowMs,
+    });
   }
 
-  return buildRegistrySnapshot({
-    overrides,
-    tokensXyz,
-    jupiter,
-    jupiterSparklines,
-    sanctum,
-    raydium,
-    orca,
-    backpack,
-    sunrise,
-    launchpads,
-    d1AutoVerified,
-    d1TokenAudits,
-    d1OnChainSparklines,
-    venueDiscovery,
-    coingecko,
-    nowMs,
-  });
+  return (await runStage3Backfill(missingSparkMints)) ?? preliminary;
 }
 
 /**
@@ -2188,20 +2256,23 @@ export async function getPrivateRegistry(
       if (recovered) return recovered;
     }
 
-    const promise = buildLiveRegistrySnapshot(env, options)
+    const storeSnapshot = (snap: PennysiaPrivateRegistryPayload) => {
+      if (!useCache) return;
+      const entry: SnapshotCacheBucket = {
+        fingerprint,
+        fetchedAt: options.nowMs ?? Date.now(),
+        snapshot: snap,
+      };
+      if (kv) {
+        kvSnapshotCache.set(kv, entry);
+      } else {
+        noKvSnapshotCache = entry;
+      }
+    };
+
+    const promise = buildLiveRegistrySnapshot(env, options, storeSnapshot)
       .then((snapshot) => {
-        if (useCache) {
-          const entry: SnapshotCacheBucket = {
-            fingerprint,
-            fetchedAt: options.nowMs ?? Date.now(),
-            snapshot,
-          };
-          if (kv) {
-            kvSnapshotCache.set(kv, entry);
-          } else {
-            noKvSnapshotCache = entry;
-          }
-        }
+        storeSnapshot(snapshot);
         return snapshot;
       })
       .finally(() => {

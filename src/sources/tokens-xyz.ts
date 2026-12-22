@@ -498,6 +498,7 @@ async function fetchTokensXyzUncached(
       headers,
       timeoutMs,
       fetchImpl,
+      edgeCacheTtlSeconds: 600,
     });
     if (payload === null) {
       break;
@@ -572,6 +573,7 @@ async function fetchTokensXyzUncached(
         headers,
         timeoutMs,
         fetchImpl,
+        edgeCacheTtlSeconds: 600,
       });
       if (payload === null) return;
 
