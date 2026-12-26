@@ -35,9 +35,12 @@ import {
   type VenueDiscoveryRecord,
 } from "./sources/venues.js";
 import {
+  type CuratedSeedToken,
   isSafeHttpsUrl,
   isValidSolanaMint,
+  type TokenOverride,
   type TokenProgram,
+  validateOverrideInput,
   type WorkerEnv,
 } from "./types.js";
 
@@ -1963,4 +1966,131 @@ export async function runScheduledVerificationSweep(
       durationMs: Math.max(0, Date.now() - startMs),
     };
   }
+}
+
+export interface PipelineRunSummary {
+  runAt: number;
+  discoveredCount: number;
+  evaluatedCount: number;
+  promotedCount: number;
+  revokedCount: number;
+  rugcheckRejected: number;
+  durationMs: number;
+}
+
+/**
+ * Reads recent scheduled verification sweep runs from D1 `pipeline_runs` for the `/admin` console.
+ */
+export async function loadRecentPipelineRunsFromD1(
+  db: D1Database | undefined,
+  limit = 10,
+): Promise<PipelineRunSummary[]> {
+  if (!db) return [];
+  try {
+    const query = await db
+      .prepare(
+        `SELECT run_at, discovered_count, evaluated_count, promoted_count,
+                revoked_count, rugcheck_rejected, duration_ms
+         FROM pipeline_runs
+         ORDER BY run_at DESC
+         LIMIT ?`,
+      )
+      .bind(Math.max(1, Math.min(50, Math.trunc(limit))))
+      .all<{
+        run_at: number;
+        discovered_count: number;
+        evaluated_count: number;
+        promoted_count: number;
+        revoked_count: number;
+        rugcheck_rejected: number;
+        duration_ms: number;
+      }>();
+    return (query.results ?? []).map((row) => ({
+      runAt: row.run_at,
+      discoveredCount: row.discovered_count,
+      evaluatedCount: row.evaluated_count,
+      promotedCount: row.promoted_count,
+      revokedCount: row.revoked_count,
+      rugcheckRejected: row.rugcheck_rejected,
+      durationMs: row.duration_ms,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Reads all operator token overrides persisted in D1 `token_overrides` (migration 0007).
+ * Fails closed to an empty array if D1 is unbound or migration 0007 is not yet applied.
+ */
+export async function listOverridesFromD1(
+  db: D1Database | undefined,
+  seedMap: ReadonlyMap<string, CuratedSeedToken>,
+): Promise<TokenOverride[]> {
+  if (!db) return [];
+  try {
+    const query = await db
+      .prepare(
+        `SELECT mint, payload_json, updated_at
+         FROM token_overrides
+         ORDER BY mint ASC
+         LIMIT 5000`,
+      )
+      .all<{ mint: string; payload_json: string; updated_at: number }>();
+    const out: TokenOverride[] = [];
+    for (const row of query.results ?? []) {
+      if (!isValidSolanaMint(row.mint)) continue;
+      try {
+        const parsed: unknown = JSON.parse(row.payload_json);
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) continue;
+        const obj = parsed as Record<string, unknown>;
+        const { updatedAt: _ignored, ...rest } = obj;
+        const validated = validateOverrideInput(rest, seedMap.get(row.mint));
+        if (!validated.ok) continue;
+        const ts =
+          typeof row.updated_at === "number" && Number.isInteger(row.updated_at) && row.updated_at > 0
+            ? row.updated_at
+            : Date.now();
+        out.push({ ...validated.value, updatedAt: ts });
+      } catch {
+        // Ignore malformed JSON rows
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Upserts a validated operator override into D1 `token_overrides`.
+ */
+export async function upsertOverrideInD1(
+  db: D1Database,
+  override: TokenOverride,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO token_overrides (mint, payload_json, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(mint) DO UPDATE SET
+         payload_json = excluded.payload_json,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(override.mint, JSON.stringify(override), override.updatedAt)
+    .run();
+}
+
+/**
+ * Deletes an operator override from D1 `token_overrides`.
+ */
+export async function deleteOverrideInD1(
+  db: D1Database,
+  mint: string,
+): Promise<boolean> {
+  const res = await db
+    .prepare(`DELETE FROM token_overrides WHERE mint = ?`)
+    .bind(mint)
+    .run();
+  return (res.meta?.changes ?? 0) > 0;
 }

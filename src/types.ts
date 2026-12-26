@@ -398,6 +398,8 @@ export interface TokenOverride {
   discord?: string | null;
   github?: string | null;
   notes?: string | null;
+  /** Optional verified canonical launch/genesis timestamp override (Unix ms). */
+  genesisAt?: number | null;
   updatedAt: number;
 }
 
@@ -465,6 +467,7 @@ const OVERRIDE_ALLOWED_KEYS = new Set<string>([
   "discord",
   "github",
   "notes",
+  "genesisAt",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1161,6 +1164,22 @@ export function validateOverrideInput(
     notes = validateNullableString(raw.notes, "notes", 500, "", errors);
   }
 
+  let genesisAt: number | null | undefined;
+  if (raw.genesisAt !== undefined) {
+    if (raw.genesisAt === null) {
+      genesisAt = null;
+    } else if (
+      typeof raw.genesisAt === "number" &&
+      Number.isFinite(raw.genesisAt) &&
+      Number.isInteger(raw.genesisAt) &&
+      raw.genesisAt > 0
+    ) {
+      genesisAt = raw.genesisAt;
+    } else {
+      errors.push("genesisAt must be a positive integer epoch ms timestamp or null");
+    }
+  }
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -1182,6 +1201,7 @@ export function validateOverrideInput(
   if (discord !== undefined) result.discord = discord;
   if (github !== undefined) result.github = github;
   if (notes !== undefined) result.notes = notes;
+  if (genesisAt !== undefined) result.genesisAt = genesisAt;
 
   return { ok: true, value: result };
 }

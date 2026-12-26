@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { buildAdminCsp, renderAdminConsoleHtml } from "./admin-console.js";
 import {
   createLiveTickToken,
   generateCspNonce,
@@ -11,19 +12,22 @@ import {
   PENNYSIA_LOGO_DARK_SVG,
   PENNYSIA_LOGO_LIGHT_SVG,
 } from "./brand.js";
-import { runScheduledVerificationSweep } from "./d1-store.js";
+import {
+  loadRecentPipelineRunsFromD1,
+  runScheduledVerificationSweep,
+} from "./d1-store.js";
 import { classifyTokenOrigin, computeTokenRiskFlags } from "./filtration.js";
 import {
-  deleteKvOverride,
+  deleteLiveOverride,
   type GetPrivateRegistryOptions,
   getPrivateRegistry,
   getRegistryCacheTelemetry,
   invalidateRegistryCache,
-  listKvOverrides,
+  listEffectiveOverrides,
   selectShowcaseTokens,
   toPrivateApiSnapshot,
   toSsotApiSnapshot,
-  upsertKvOverride,
+  upsertLiveOverride,
 } from "./registry.js";
 import {
   fetchCoinGeckoMarketChartVolume,
@@ -288,6 +292,7 @@ export async function handleRequest(
       "User-agent: *",
       "Allow: /",
       "Disallow: /private/",
+      "Disallow: /admin",
       `Sitemap: ${siteOrigin}/sitemap.xml`,
       "",
     ].join("\n");
@@ -393,6 +398,23 @@ export async function handleRequest(
         buildMethodologyCsp(nonce),
         "private, no-store",
       ),
+    });
+  }
+
+  // 1c. Operator Token Management Console shell: GET /admin (zero sensitive data in SSR HTML)
+  if ((pathname === "/admin" || pathname === "/admin/") && (method === "GET" || method === "HEAD")) {
+    const nonce = generateCspNonce();
+    const html = renderAdminConsoleHtml({
+      nonce,
+      siteOrigin,
+      theme: initialTheme ?? "dark",
+    });
+    return new Response(method === "HEAD" ? null : html, {
+      status: 200,
+      headers: {
+        ...htmlSecurityHeaders(buildAdminCsp(nonce), "private, no-store"),
+        "x-robots-tag": "noindex, nofollow",
+      },
     });
   }
 
@@ -933,7 +955,139 @@ export async function handleRequest(
     });
   }
 
-  // 5. Strictly private admin override endpoints: /private/v1/overrides[/:mint]
+  // 5. Strictly private admin endpoints: overrides, overview, on-chain inspect, sweep
+  if (pathname === "/private/v1/admin/overview" && method === "GET") {
+    const authorized = await verifyBearerSecret(request, env.ADMIN_TOKEN);
+    if (!authorized) return opaqueNotFound();
+
+    const [snapshot, overrides, recentRuns] = await Promise.all([
+      getPrivateRegistry(env, registryOptions),
+      listEffectiveOverrides(env),
+      loadRecentPipelineRunsFromD1(env.REGISTRY_DB, 12),
+    ]);
+    const telemetry = getRegistryCacheTelemetry(env, registryOptions.nowMs);
+    const overrideMints = new Set(overrides.map((o) => o.mint));
+    const storageMode =
+      env.OVERRIDES_KV && env.REGISTRY_DB
+        ? "D1 + KV"
+        : env.REGISTRY_DB
+          ? "D1 Live"
+          : env.OVERRIDES_KV
+            ? "KV"
+            : "Read-only";
+
+    const tokens = snapshot.tokens.map((t) => ({
+      mint: t.mint,
+      symbol: t.symbol,
+      name: t.name,
+      decimals: t.decimals,
+      program: t.program,
+      status: t.status,
+      advisory: t.advisory,
+      trustTier: t.trustTier ?? null,
+      origin: t.origin?.category ?? null,
+      originLabel: t.origin?.label ?? null,
+      lists: t.lists,
+      sources: t.sources,
+      listedOn: t.listedOn ?? [],
+      logoUrl: t.logoUrl,
+      coingeckoId: t.coingeckoId,
+      website: t.website,
+      socials: t.socials ?? null,
+      notes: t.notes,
+      createdAtMs: t.risk.createdAtMs ?? null,
+      hasOverride: overrideMints.has(t.mint),
+      priceUsd: t.market.priceUsd,
+      marketCapUsd: t.market.marketCapUsd,
+      marketCapScope:
+        t.market.marketCapUsd === null
+          ? null
+          : t.market.provenance?.marketCap === "coingecko"
+            ? "global"
+            : "solana",
+      volume24hUsd: t.market.volume24hUsd,
+      volumeScope:
+        t.market.volume24hUsd === null
+          ? null
+          : t.market.provenance?.volume24h === "coingecko"
+            ? "global"
+            : "solana",
+      solanaVolume24hUsd: t.market.solanaVolume24hUsd ?? null,
+      liquidityUsd: t.market.liquidityUsd,
+      holders: t.market.holders,
+      provenance: t.market.provenance ?? null,
+      riskFlags: (t.risk.flags ?? []).map((f) => f.label),
+    }));
+
+    return jsonResponse(
+      {
+        updatedAt: snapshot.updatedAt,
+        cacheState: telemetry.cacheState,
+        cacheAgeMs: telemetry.cacheAgeMs,
+        storageMode,
+        totalCount: snapshot.totalCount,
+        verifiedCount: snapshot.verifiedCount,
+        sourcesActive: snapshot.sourcesActive,
+        lists: snapshot.lists,
+        pipeline: snapshot.pipeline ?? null,
+        overrides,
+        blockedMints: snapshot.blockedMints,
+        recentRuns,
+        tokens,
+      },
+      200,
+    );
+  }
+
+  if (pathname === "/private/v1/admin/inspect" && method === "GET") {
+    const authorized = await verifyBearerSecret(request, env.ADMIN_TOKEN);
+    if (!authorized) return opaqueNotFound();
+
+    const mint = url.searchParams.get("mint")?.trim() ?? "";
+    if (!isValidSolanaMint(mint)) {
+      return jsonResponse(
+        { error: "mint must be a valid 32-byte Base58 Solana address" },
+        400,
+      );
+    }
+
+    const [jupMap, rpcMap] = await Promise.all([
+      fetchJupiterTokensByMints([mint], {
+        apiKey: env.JUPITER_API_KEY,
+        fetchImpl: registryOptions.fetchImpl,
+      }),
+      inspectSolanaMintsOnChain([mint], {
+        rpcUrl: env.SOLANA_RPC_URL,
+        fetchImpl: registryOptions.fetchImpl,
+      }),
+    ]);
+    const jup = jupMap.get(mint);
+    const rpc = rpcMap.get(mint);
+    return jsonResponse(
+      {
+        mint,
+        existsOnChain: rpc?.exists ?? null,
+        symbol: jup?.symbol ?? null,
+        name: jup?.name ?? null,
+        decimals: rpc?.decimals ?? jup?.decimals ?? null,
+        program: rpc?.program ?? jup?.program ?? "spl-token",
+        logoUrl: jup?.logoUrl ?? null,
+        website: jup?.website ?? null,
+        twitter: jup?.twitter ?? null,
+        telegram: jup?.telegram ?? null,
+        priceUsd: jup?.priceUsd ?? null,
+        liquidityUsd: jup?.liquidityUsd ?? null,
+        holders: jup?.holders ?? null,
+        createdAtMs: jup?.createdAtMs ?? null,
+        mintAuthorityRevoked:
+          rpc?.exists ? rpc.mintAuthority === null : (jup?.mintAuthorityRevoked ?? null),
+        freezeAuthorityRevoked:
+          rpc?.exists ? rpc.freezeAuthority === null : (jup?.freezeAuthorityRevoked ?? null),
+      },
+      200,
+    );
+  }
+
   if (
     pathname === "/private/v1/overrides" ||
     pathname.startsWith("/private/v1/overrides/")
@@ -943,15 +1097,15 @@ export async function handleRequest(
       return opaqueNotFound();
     }
 
-    if (!env.OVERRIDES_KV) {
+    if (!env.OVERRIDES_KV && !env.REGISTRY_DB) {
       return jsonResponse(
-        { error: "OVERRIDES_KV binding is not configured" },
+        { error: "Neither OVERRIDES_KV nor REGISTRY_DB binding is configured" },
         503,
       );
     }
 
     if (pathname === "/private/v1/overrides" && method === "GET") {
-      const overrides = await listKvOverrides(env.OVERRIDES_KV);
+      const overrides = await listEffectiveOverrides(env);
       return jsonResponse({ overrides, count: overrides.length }, 200);
     }
 
@@ -961,7 +1115,7 @@ export async function handleRequest(
         return jsonResponse({ error: parsed.error }, parsed.status);
       }
 
-      const result = await upsertKvOverride(env.OVERRIDES_KV, parsed.data);
+      const result = await upsertLiveOverride(env, parsed.data);
       if (!result.ok) {
         return jsonResponse(
           { error: "Invalid override payload", details: result.errors },
@@ -995,7 +1149,7 @@ export async function handleRequest(
         );
       }
 
-      const deleted = await deleteKvOverride(env.OVERRIDES_KV, mint);
+      const deleted = await deleteLiveOverride(env, mint);
       console.log(
         JSON.stringify({
           message: "override deleted",

@@ -69,6 +69,8 @@ import {
   type MultiVenueDiscoveryResult,
 } from "./sources/venues.js";
 import {
+  deleteOverrideInD1,
+  listOverridesFromD1,
   loadAutoVerifiedFromD1,
   loadCoingeckoIdMapFromD1,
   loadOnChainSparklinesFromD1,
@@ -76,6 +78,7 @@ import {
   loadTokenAuditsFromD1,
   type PersistedTokenAudit,
   saveCoingeckoIdMapToD1,
+  upsertOverrideInD1,
 } from "./d1-store.js";
 import {
   clearTokensXyzCache,
@@ -438,6 +441,91 @@ export async function deleteKvOverride(
   await kv.delete(key);
   invalidateRegistryCache(kv);
   return existing !== null;
+}
+
+/**
+ * Lists all active operator overrides from `OVERRIDES_KV` and/or D1 `REGISTRY_DB`
+ * (`token_overrides` table), merging by mint with newer `updatedAt` winning.
+ */
+export async function listEffectiveOverrides(
+  env: WorkerEnv,
+): Promise<TokenOverride[]> {
+  const seedMap = getCuratedSeedMap();
+  const [kvList, d1List] = await Promise.all([
+    listKvOverrides(env.OVERRIDES_KV),
+    listOverridesFromD1(env.REGISTRY_DB, seedMap),
+  ]);
+  if (kvList.length === 0) return d1List;
+  if (d1List.length === 0) return kvList;
+  const byMint = new Map<string, TokenOverride>();
+  for (const ov of kvList) byMint.set(ov.mint, ov);
+  for (const ov of d1List) {
+    const prev = byMint.get(ov.mint);
+    if (!prev || ov.updatedAt >= prev.updatedAt) {
+      byMint.set(ov.mint, ov);
+    }
+  }
+  return Array.from(byMint.values()).sort((a, b) => a.mint.localeCompare(b.mint));
+}
+
+/**
+ * Validates and persists a live operator override to `OVERRIDES_KV` and/or D1 `REGISTRY_DB`.
+ */
+export async function upsertLiveOverride(
+  env: WorkerEnv,
+  input: unknown,
+  nowMs: number = Date.now(),
+): Promise<
+  { ok: true; override: TokenOverride } | { ok: false; errors: string[] }
+> {
+  const seedMap = getCuratedSeedMap();
+  const maybeMint =
+    typeof input === "object" &&
+    input !== null &&
+    "mint" in input &&
+    typeof (input as { mint: unknown }).mint === "string"
+      ? (input as { mint: string }).mint
+      : undefined;
+  const existingSeed = maybeMint ? seedMap.get(maybeMint) : undefined;
+  const validated = validateOverrideInput(input, existingSeed);
+  if (!validated.ok) return validated;
+
+  const override: TokenOverride = {
+    ...validated.value,
+    updatedAt: Math.trunc(nowMs),
+  };
+
+  const writes: Promise<unknown>[] = [];
+  if (env.OVERRIDES_KV) {
+    writes.push(env.OVERRIDES_KV.put(overrideStorageKey(override.mint), JSON.stringify(override)));
+  }
+  if (env.REGISTRY_DB) {
+    writes.push(upsertOverrideInD1(env.REGISTRY_DB, override));
+  }
+  await Promise.all(writes);
+  invalidateRegistryCache(env.OVERRIDES_KV);
+  invalidateRegistryCache();
+  return { ok: true, override };
+}
+
+/**
+ * Deletes an operator override from `OVERRIDES_KV` and/or D1 `REGISTRY_DB`.
+ */
+export async function deleteLiveOverride(
+  env: WorkerEnv,
+  mint: string,
+): Promise<boolean> {
+  if (!isValidSolanaMint(mint)) return false;
+  let deleted = false;
+  if (env.OVERRIDES_KV) {
+    if (await deleteKvOverride(env.OVERRIDES_KV, mint)) deleted = true;
+  }
+  if (env.REGISTRY_DB) {
+    if (await deleteOverrideInD1(env.REGISTRY_DB, mint)) deleted = true;
+  }
+  invalidateRegistryCache(env.OVERRIDES_KV);
+  invalidateRegistryCache();
+  return deleted;
 }
 
 export interface BuildRegistryOptions {
@@ -1015,7 +1103,7 @@ export function buildRegistrySnapshot(
       d1Audit?.metadataMutable ?? lp?.metadataMutable ?? null;
     const graduatedPool = lp?.graduatedPool ?? jup?.graduatedPool ?? null;
     const createdAtMs =
-      seedItem?.genesisAt ?? jup?.createdAtMs ?? lp?.createdAtMs ?? null;
+      override?.genesisAt ?? seedItem?.genesisAt ?? jup?.createdAtMs ?? lp?.createdAtMs ?? null;
     const rugcheckScore = d1Audit?.rugcheckScore ?? lp?.rugcheckScore ?? null;
     const lpLockedPct = d1Audit?.lpLockedPct ?? lp?.lpLockedPct ?? null;
     const roundtripSellable = d1Audit?.roundtripSellable ?? null;
@@ -2073,7 +2161,7 @@ async function buildLiveRegistrySnapshot(
     venueDiscovery,
     coingecko,
   ] = await Promise.all([
-    listKvOverrides(env.OVERRIDES_KV),
+    listEffectiveOverrides(env),
     loadAutoVerifiedFromD1(env.REGISTRY_DB, nowMs),
     loadTokenAuditsFromD1(env.REGISTRY_DB, nowMs),
     loadRegistryEnrichmentFromD1(env.REGISTRY_DB, nowMs),
