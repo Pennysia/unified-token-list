@@ -17,6 +17,7 @@
     "discord": "https://discord.com/invite/solana",
     "github": "https://github.com/solana-labs/solana",
     "notes": "Native gas and staking asset of the Solana network.",
+    "genesisAt": 1584316800000,
     "updatedAt": 1797724800000
   },
   {
@@ -35,6 +36,7 @@
     "website": "https://www.circle.com/en/usdc",
     "twitter": "https://x.com/circle",
     "notes": "Fiat-backed USD stablecoin issued by Circle on Solana.",
+    "genesisAt": 1602115200000,
     "updatedAt": 1797724800000
   },
   {
@@ -53,6 +55,7 @@
     "website": "https://tether.to/",
     "twitter": "https://x.com/Tether_to",
     "notes": "Fiat-backed USD stablecoin issued by Tether on Solana.",
+    "genesisAt": 1617157771000,
     "updatedAt": 1797724800000
   },
   {
@@ -71,6 +74,7 @@
     "coingeckoId": "jupiter-exchange-solana",
     "website": "https://jup.ag/",
     "notes": "Governance token of Jupiter, Solana’s leading liquidity aggregator and perps platform.",
+    "genesisAt": 1706549609000,
     "updatedAt": 1797724800000
   },
   {
@@ -89,6 +93,7 @@
     "coingeckoId": "bonk",
     "website": "https://www.bonkcoin.com/",
     "notes": "Community-driven Solana meme and ecosystem utility token.",
+    "genesisAt": 1671926400000,
     "updatedAt": 1797724800000
   },
   {
@@ -106,6 +111,7 @@
     "coingeckoId": "dogwifcoin",
     "website": "https://dogwifcoin.org",
     "notes": "High-liquidity Solana community meme token.",
+    "genesisAt": 1700438400000,
     "updatedAt": 1797724800000
   },
   {

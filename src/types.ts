@@ -164,6 +164,8 @@ export interface CuratedSeedToken {
   discord?: string | null;
   github?: string | null;
   notes: string | null;
+  /** Optional verified canonical launch/genesis timestamp (Unix ms, e.g. SOL mainnet genesis). */
+  genesisAt?: number | null;
   updatedAt: number;
 }
 
@@ -249,6 +251,11 @@ export interface TokenMarket {
   maxSupply: number | null;
   liquidityUsd: number | null;
   holders: number | null;
+  /** Solana on-chain 24h DEX volume (USD) separate from global multi-chain CEX+DEX volume. */
+  solanaVolume24hUsd?: number | null;
+  buyVolume24hUsd?: number | null;
+  sellVolume24hUsd?: number | null;
+  buySharePct?: number | null;
   /** UI-only fields stripped from /private/v1/tokens to keep UPB wire contract lean & exact. */
   volume1hUsd?: number | null;
   trades1h?: number | null;
@@ -318,6 +325,63 @@ export interface PennysiaPrivateRegistryPayload {
 
 export type PrivateRegistryResponse = PennysiaPrivateRegistryPayload;
 
+export type MetricScope = "global" | "solana" | null;
+
+export interface SsotTokenMarket {
+  priceUsd: number | null;
+  change1hPct: number | null;
+  change24hPct: number | null;
+  change7dPct: number | null;
+  marketCapUsd: number | null;
+  marketCapRank: number | null;
+  marketCapScope: MetricScope;
+  volume24hUsd: number | null;
+  volumeScope: MetricScope;
+  solanaVolume24hUsd: number | null;
+  liquidityUsd: number | null;
+  holders: number | null;
+  buyVolume24hUsd: number | null;
+  sellVolume24hUsd: number | null;
+  buySharePct: number | null;
+  sparkline7d: readonly number[] | null;
+}
+
+export interface SsotRegistryToken {
+  mint: string;
+  symbol: string;
+  name: string;
+  decimals: number | null;
+  program: TokenProgram;
+  status: TokenStatus;
+  lists: CuratedListId[];
+  sources: string[];
+  listedOn: string[];
+  logoUrl: string | null;
+  coingeckoId: string | null;
+  advisory: TokenAdvisory;
+  trustTier: TokenTrustTier;
+  origin: TokenOriginCategory;
+  originLabel: string;
+  issuer: TokenIssuer | null;
+  settlementMode: "amm" | "mint-redeem";
+  tradingHours: "24/7" | "weekdays";
+  createdAtMs: number | null;
+  market: SsotTokenMarket;
+}
+
+export interface PennysiaSsotRegistryPayload {
+  schemaVersion: 2;
+  etag: string;
+  updatedAt: number;
+  totalCount: number;
+  verifiedCount: number;
+  sourcesActive: string[];
+  lists: RegistryListInfo[];
+  tokens: SsotRegistryToken[];
+  verifiedMints: string[];
+  blockedMints: string[];
+}
+
 export interface TokenOverride {
   mint: string;
   symbol?: string;
@@ -381,6 +445,7 @@ const CURATED_SEED_ALLOWED_KEYS = new Set<string>([
   "discord",
   "github",
   "notes",
+  "genesisAt",
   "updatedAt",
 ]);
 
@@ -893,6 +958,22 @@ export function validateCuratedSeedToken(
 
   const notes = validateNullableString(raw.notes, "notes", 500, prefix, errors);
 
+  let genesisAt: number | null | undefined;
+  if (raw.genesisAt !== undefined) {
+    if (raw.genesisAt === null) {
+      genesisAt = null;
+    } else if (
+      typeof raw.genesisAt === "number" &&
+      Number.isFinite(raw.genesisAt) &&
+      Number.isInteger(raw.genesisAt) &&
+      raw.genesisAt > 0
+    ) {
+      genesisAt = raw.genesisAt;
+    } else {
+      errors.push(`${prefix}genesisAt must be a positive integer epoch ms timestamp or null`);
+    }
+  }
+
   if (
     typeof raw.updatedAt !== "number" ||
     !Number.isFinite(raw.updatedAt) ||
@@ -926,6 +1007,7 @@ export function validateCuratedSeedToken(
       ...(discord !== undefined ? { discord } : {}),
       ...(github !== undefined ? { github } : {}),
       notes,
+      ...(genesisAt !== undefined ? { genesisAt } : {}),
       updatedAt: raw.updatedAt as number,
     },
   };

@@ -189,6 +189,9 @@ interface RegistryEnrichmentRow {
   launchpad: string | null;
   graduated_pool: string | null;
   tags: string;
+  buy_volume_24h_usd?: number | null;
+  sell_volume_24h_usd?: number | null;
+  created_at_ms?: number | null;
   updated_at: number;
 }
 
@@ -445,6 +448,9 @@ export async function loadRegistryEnrichmentFromD1(
         organicScore: row.organic_score,
         change24hPct: row.change_24h_pct,
         volume24hUsd: row.volume_24h_usd,
+        buyVolume24hUsd: row.buy_volume_24h_usd ?? null,
+        sellVolume24hUsd: row.sell_volume_24h_usd ?? null,
+        createdAtMs: row.created_at_ms ?? null,
         mintAuthorityRevoked: boolFromInt(row.mint_authority_revoked),
         freezeAuthorityRevoked: boolFromInt(row.freeze_authority_revoked),
         launchpad: row.launchpad,
@@ -465,82 +471,161 @@ export async function upsertRegistryEnrichmentInD1(
   nowMs: number = Date.now(),
 ): Promise<number> {
   if (!db || records.size === 0) return 0;
-  const statements: D1PreparedStatement[] = [];
-  for (const r of records.values()) {
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO registry_enrichment (
-             mint, symbol, name, decimals, program, logo_url, website, twitter, telegram,
-             price_usd, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd,
-             change_24h_pct, holders, organic_score, mint_authority_revoked,
-             freeze_authority_revoked, launchpad, graduated_pool, tags, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(mint) DO UPDATE SET
-             symbol = excluded.symbol,
-             name = excluded.name,
-             decimals = excluded.decimals,
-             program = excluded.program,
-             logo_url = COALESCE(excluded.logo_url, registry_enrichment.logo_url),
-             website = COALESCE(excluded.website, registry_enrichment.website),
-             twitter = COALESCE(excluded.twitter, registry_enrichment.twitter),
-             telegram = COALESCE(excluded.telegram, registry_enrichment.telegram),
-             price_usd = excluded.price_usd,
-             market_cap_usd = excluded.market_cap_usd,
-             fdv_usd = excluded.fdv_usd,
-             liquidity_usd = excluded.liquidity_usd,
-             volume_24h_usd = excluded.volume_24h_usd,
-             change_24h_pct = excluded.change_24h_pct,
-             holders = excluded.holders,
-             organic_score = excluded.organic_score,
-             mint_authority_revoked = excluded.mint_authority_revoked,
-             freeze_authority_revoked = excluded.freeze_authority_revoked,
-             launchpad = COALESCE(excluded.launchpad, registry_enrichment.launchpad),
-             graduated_pool = COALESCE(excluded.graduated_pool, registry_enrichment.graduated_pool),
-             tags = excluded.tags,
-             updated_at = excluded.updated_at`,
-        )
-        .bind(
-          r.mint,
-          r.symbol,
-          r.name,
-          r.decimals,
-          r.program,
-          r.logoUrl,
-          r.website,
-          r.twitter ?? null,
-          r.telegram ?? null,
-          r.priceUsd,
-          r.marketCapUsd,
-          r.fdvUsd,
-          r.liquidityUsd,
-          r.volume24hUsd,
-          r.change24hPct,
-          r.holders,
-          r.organicScore,
-          intFromBool(r.mintAuthorityRevoked),
-          intFromBool(r.freezeAuthorityRevoked),
-          r.launchpad ?? null,
-          r.graduatedPool ?? null,
-          JSON.stringify(r.tags),
-          nowMs,
-        ),
-    );
-  }
+  const buildStatements = (withExtended: boolean): D1PreparedStatement[] => {
+    const stmts: D1PreparedStatement[] = [];
+    for (const r of records.values()) {
+      stmts.push(
+        withExtended
+          ? db
+              .prepare(
+                `INSERT INTO registry_enrichment (
+                   mint, symbol, name, decimals, program, logo_url, website, twitter, telegram,
+                   price_usd, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd,
+                   change_24h_pct, holders, organic_score, mint_authority_revoked,
+                   freeze_authority_revoked, launchpad, graduated_pool, tags,
+                   buy_volume_24h_usd, sell_volume_24h_usd, created_at_ms, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(mint) DO UPDATE SET
+                   symbol = excluded.symbol,
+                   name = excluded.name,
+                   decimals = excluded.decimals,
+                   program = excluded.program,
+                   logo_url = COALESCE(excluded.logo_url, registry_enrichment.logo_url),
+                   website = COALESCE(excluded.website, registry_enrichment.website),
+                   twitter = COALESCE(excluded.twitter, registry_enrichment.twitter),
+                   telegram = COALESCE(excluded.telegram, registry_enrichment.telegram),
+                   price_usd = excluded.price_usd,
+                   market_cap_usd = excluded.market_cap_usd,
+                   fdv_usd = excluded.fdv_usd,
+                   liquidity_usd = excluded.liquidity_usd,
+                   volume_24h_usd = excluded.volume_24h_usd,
+                   change_24h_pct = excluded.change_24h_pct,
+                   holders = excluded.holders,
+                   organic_score = excluded.organic_score,
+                   mint_authority_revoked = excluded.mint_authority_revoked,
+                   freeze_authority_revoked = excluded.freeze_authority_revoked,
+                   launchpad = COALESCE(excluded.launchpad, registry_enrichment.launchpad),
+                   graduated_pool = COALESCE(excluded.graduated_pool, registry_enrichment.graduated_pool),
+                   tags = excluded.tags,
+                   buy_volume_24h_usd = excluded.buy_volume_24h_usd,
+                   sell_volume_24h_usd = excluded.sell_volume_24h_usd,
+                   created_at_ms = COALESCE(excluded.created_at_ms, registry_enrichment.created_at_ms),
+                   updated_at = excluded.updated_at`,
+              )
+              .bind(
+                r.mint,
+                r.symbol,
+                r.name,
+                r.decimals,
+                r.program,
+                r.logoUrl,
+                r.website,
+                r.twitter ?? null,
+                r.telegram ?? null,
+                r.priceUsd,
+                r.marketCapUsd,
+                r.fdvUsd,
+                r.liquidityUsd,
+                r.volume24hUsd,
+                r.change24hPct,
+                r.holders,
+                r.organicScore,
+                intFromBool(r.mintAuthorityRevoked),
+                intFromBool(r.freezeAuthorityRevoked),
+                r.launchpad ?? null,
+                r.graduatedPool ?? null,
+                JSON.stringify(r.tags),
+                r.buyVolume24hUsd ?? null,
+                r.sellVolume24hUsd ?? null,
+                r.createdAtMs ?? null,
+                nowMs,
+              )
+          : db
+              .prepare(
+                `INSERT INTO registry_enrichment (
+                   mint, symbol, name, decimals, program, logo_url, website, twitter, telegram,
+                   price_usd, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd,
+                   change_24h_pct, holders, organic_score, mint_authority_revoked,
+                   freeze_authority_revoked, launchpad, graduated_pool, tags, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(mint) DO UPDATE SET
+                   symbol = excluded.symbol,
+                   name = excluded.name,
+                   decimals = excluded.decimals,
+                   program = excluded.program,
+                   logo_url = COALESCE(excluded.logo_url, registry_enrichment.logo_url),
+                   website = COALESCE(excluded.website, registry_enrichment.website),
+                   twitter = COALESCE(excluded.twitter, registry_enrichment.twitter),
+                   telegram = COALESCE(excluded.telegram, registry_enrichment.telegram),
+                   price_usd = excluded.price_usd,
+                   market_cap_usd = excluded.market_cap_usd,
+                   fdv_usd = excluded.fdv_usd,
+                   liquidity_usd = excluded.liquidity_usd,
+                   volume_24h_usd = excluded.volume_24h_usd,
+                   change_24h_pct = excluded.change_24h_pct,
+                   holders = excluded.holders,
+                   organic_score = excluded.organic_score,
+                   mint_authority_revoked = excluded.mint_authority_revoked,
+                   freeze_authority_revoked = excluded.freeze_authority_revoked,
+                   launchpad = COALESCE(excluded.launchpad, registry_enrichment.launchpad),
+                   graduated_pool = COALESCE(excluded.graduated_pool, registry_enrichment.graduated_pool),
+                   tags = excluded.tags,
+                   updated_at = excluded.updated_at`,
+              )
+              .bind(
+                r.mint,
+                r.symbol,
+                r.name,
+                r.decimals,
+                r.program,
+                r.logoUrl,
+                r.website,
+                r.twitter ?? null,
+                r.telegram ?? null,
+                r.priceUsd,
+                r.marketCapUsd,
+                r.fdvUsd,
+                r.liquidityUsd,
+                r.volume24hUsd,
+                r.change24hPct,
+                r.holders,
+                r.organicScore,
+                intFromBool(r.mintAuthorityRevoked),
+                intFromBool(r.freezeAuthorityRevoked),
+                r.launchpad ?? null,
+                r.graduatedPool ?? null,
+                JSON.stringify(r.tags),
+                nowMs,
+              ),
+      );
+    }
+    return stmts;
+  };
   let written = 0;
   try {
+    const statements = buildStatements(true);
     // D1 batch limit safety: chunk writes in groups of 80 statements
     for (let i = 0; i < statements.length; i += 80) {
       await db.batch(statements.slice(i, i + 80));
       written += Math.min(80, statements.length - i);
     }
-  } catch (err) {
-    console.error(
-      JSON.stringify({
-        message: "d1 upsertRegistryEnrichmentInD1 failed",
-        error: err instanceof Error ? err.message : String(err),
-      }),
-    );
+  } catch {
+    // Graceful fallback when migration 0006 has not yet been applied
+    written = 0;
+    try {
+      const legacy = buildStatements(false);
+      for (let i = 0; i < legacy.length; i += 80) {
+        await db.batch(legacy.slice(i, i + 80));
+        written += Math.min(80, legacy.length - i);
+      }
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          message: "d1 upsertRegistryEnrichmentInD1 failed",
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    }
   }
   return written;
 }

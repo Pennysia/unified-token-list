@@ -90,14 +90,17 @@ import {
   isSafeWebsiteUrl,
   isValidSolanaMint,
   type MarketProvenance,
+  type MetricScope,
   normalizeOfficialDiscordUrl,
   normalizeOfficialGithubUrl,
   normalizeOfficialTelegramUrl,
   normalizeOfficialTwitterUrl,
   type PennysiaPrivateRegistryPayload,
+  type PennysiaSsotRegistryPayload,
   type RegistryListInfo,
   type RegistryToken,
   SOL_NATIVE_MINT,
+  type SsotRegistryToken,
   type TokenAdvisory,
   type TokenMarket,
   type TokenOverride,
@@ -1000,6 +1003,7 @@ export function buildRegistrySnapshot(
     const devBalancePct = lp?.devBalancePct ?? jup?.devBalancePct ?? null;
     const organicVolume24hUsd =
       lp?.organicVolume24hUsd ?? jup?.organicVolume24hUsd ?? null;
+    const buyVolume24hUsd = jup?.buyVolume24hUsd ?? null;
     const sellVolume24hUsd =
       lp?.sellVolume24hUsd ?? jup?.sellVolume24hUsd ?? null;
     const numSells24h = lp?.numSells24h ?? jup?.numSells24h ?? null;
@@ -1010,7 +1014,8 @@ export function buildRegistrySnapshot(
     const metadataMutable =
       d1Audit?.metadataMutable ?? lp?.metadataMutable ?? null;
     const graduatedPool = lp?.graduatedPool ?? jup?.graduatedPool ?? null;
-    const createdAtMs = lp?.createdAtMs ?? null;
+    const createdAtMs =
+      seedItem?.genesisAt ?? jup?.createdAtMs ?? lp?.createdAtMs ?? null;
     const rugcheckScore = d1Audit?.rugcheckScore ?? lp?.rugcheckScore ?? null;
     const lpLockedPct = d1Audit?.lpLockedPct ?? lp?.lpLockedPct ?? null;
     const roundtripSellable = d1Audit?.roundtripSellable ?? null;
@@ -1204,6 +1209,17 @@ export function buildRegistrySnapshot(
       maxSupply: cg?.maxSupply ?? null,
       liquidityUsd: observedLiquidityUsd,
       holders: observedHolders,
+      solanaVolume24hUsd: safeJup.volume24hUsd,
+      buyVolume24hUsd,
+      sellVolume24hUsd,
+      buySharePct:
+        buyVolume24hUsd !== null &&
+        sellVolume24hUsd !== null &&
+        buyVolume24hUsd + sellVolume24hUsd > 0
+          ? Math.round(
+              (buyVolume24hUsd / (buyVolume24hUsd + sellVolume24hUsd)) * 1000,
+            ) / 10
+          : null,
       volume1hUsd: safeJup.volume1hUsd ?? txyz?.volume1hUsd ?? null,
       trades1h: jup?.trades1h ?? lp?.trades1h ?? txyz?.trades1h ?? null,
       traders1h: jup?.traders1h ?? lp?.traders1h ?? txyz?.traders1h ?? null,
@@ -1251,6 +1267,12 @@ export function buildRegistrySnapshot(
       (market.liquidityUsd ?? 0) < 1_000 &&
       !cg?.priceUsd &&
       !txyz?.priceUsd;
+
+    const hasUncorroboratedExtremePrice =
+      market.priceUsd !== null &&
+      market.priceUsd > 250_000 &&
+      (market.volume24hUsd ?? 0) < 10_000 &&
+      (market.liquidityUsd ?? 0) < 10_000;
 
     const hasDustPoolOnly =
       market.liquidityUsd !== null &&
@@ -1303,7 +1325,7 @@ export function buildRegistrySnapshot(
         pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
-      if (hasUncorroboratedDistortedStockPrice) {
+      if (hasUncorroboratedDistortedStockPrice || hasUncorroboratedExtremePrice) {
         pipeline.dustOrUnpricedPruned += 1;
         continue;
       }
@@ -1735,6 +1757,10 @@ export function toPrivateApiSnapshot(
     ...compactSnapshot,
     tokens: snapshot.tokens.map((token) => {
       const {
+        solanaVolume24hUsd: _sv24,
+        buyVolume24hUsd: _bv24,
+        sellVolume24hUsd: _selv24,
+        buySharePct: _bsp,
         sparkline7d: _s,
         volume1hUsd: _v1,
         trades1h: _t1,
@@ -1781,6 +1807,127 @@ export function toPrivateApiSnapshot(
         market: compactMarket,
       };
     }),
+  };
+}
+
+function downsampleSparkline(
+  points: readonly number[] | null | undefined,
+  maxPoints = 36,
+): readonly number[] | null {
+  if (!points || points.length < 2) return null;
+  if (points.length <= maxPoints) return points;
+  const out: number[] = [];
+  const lastIdx = points.length - 1;
+  for (let i = 0; i < maxPoints; i += 1) {
+    const idx = Math.round((i * lastIdx) / (maxPoints - 1));
+    const v = points[idx];
+    if (typeof v === "number" && Number.isFinite(v)) {
+      out.push(v);
+    }
+  }
+  return out.length >= 2 ? out : null;
+}
+
+function computeSsotEtag(snapshot: PennysiaPrivateRegistryPayload): string {
+  // Dual 32-bit FNV-1a hashes yield a deterministic 64-bit weak ETag without async crypto overhead.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const feed = (str: string) => {
+    for (let i = 0; i < str.length; i += 1) {
+      const c = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ ((c + i) & 0xff), 0x01000193) >>> 0;
+    }
+  };
+  feed(
+    `${snapshot.updatedAt}|${snapshot.totalCount}|${snapshot.verifiedCount}|${snapshot.blockedMints.length}`,
+  );
+  for (const t of snapshot.tokens) {
+    feed(
+      `|${t.mint}:${t.status}:${t.market.priceUsd ?? ""}:${t.market.volume24hUsd ?? ""}:${t.market.liquidityUsd ?? ""}:${t.risk.createdAtMs ?? ""}`,
+    );
+  }
+  const hex =
+    h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+  return `W/"v2-${hex}"`;
+}
+
+function resolveMetricScope(
+  value: number | null,
+  provenance: string | null | undefined,
+): MetricScope {
+  if (value === null) return null;
+  if (provenance === "coingecko") return "global";
+  return "solana";
+}
+
+/**
+ * Produces the canonical SSOT v2 payload for downstream Pennysia apps (UPB, APIs,
+ * Workers) via `/private/v2/tokens` and `getSsotRegistry()` RPC.
+ * Preserves origin, issuer, venue listings, trust tier, genesis/createdAtMs,
+ * scope-separated global vs. Solana metrics, buy/sell flow, and compact 7D sparklines.
+ */
+export function toSsotApiSnapshot(
+  snapshot: PennysiaPrivateRegistryPayload,
+): PennysiaSsotRegistryPayload {
+  const etag = computeSsotEtag(snapshot);
+  const tokens: SsotRegistryToken[] = snapshot.tokens.map((token) => ({
+    mint: token.mint,
+    symbol: token.symbol,
+    name: token.name,
+    decimals: token.decimals,
+    program: token.program,
+    status: token.status,
+    lists: token.lists,
+    sources: token.sources,
+    listedOn: token.listedOn ?? [],
+    logoUrl: token.logoUrl,
+    coingeckoId: token.coingeckoId,
+    advisory: token.advisory,
+    trustTier: token.trustTier ?? "active-verified",
+    origin: token.origin?.category ?? "solana-protocol",
+    originLabel: token.origin?.label ?? "Solana protocol",
+    issuer: token.issuer ?? null,
+    settlementMode: token.settlementMode ?? "amm",
+    tradingHours: token.tradingHours ?? "24/7",
+    createdAtMs: token.risk.createdAtMs ?? null,
+    market: {
+      priceUsd: token.market.priceUsd,
+      change1hPct: token.market.change1hPct,
+      change24hPct: token.market.change24hPct,
+      change7dPct: token.market.change7dPct,
+      marketCapUsd: token.market.marketCapUsd,
+      marketCapRank: token.market.marketCapRank,
+      marketCapScope: resolveMetricScope(
+        token.market.marketCapUsd,
+        token.market.provenance?.marketCap,
+      ),
+      volume24hUsd: token.market.volume24hUsd,
+      volumeScope: resolveMetricScope(
+        token.market.volume24hUsd,
+        token.market.provenance?.volume24h,
+      ),
+      solanaVolume24hUsd: token.market.solanaVolume24hUsd ?? null,
+      liquidityUsd: token.market.liquidityUsd,
+      holders: token.market.holders,
+      buyVolume24hUsd: token.market.buyVolume24hUsd ?? null,
+      sellVolume24hUsd: token.market.sellVolume24hUsd ?? null,
+      buySharePct: token.market.buySharePct ?? null,
+      sparkline7d: downsampleSparkline(token.market.sparkline7d, 36),
+    },
+  }));
+
+  return {
+    schemaVersion: 2,
+    etag,
+    updatedAt: snapshot.updatedAt,
+    totalCount: snapshot.totalCount,
+    verifiedCount: snapshot.verifiedCount,
+    sourcesActive: snapshot.sourcesActive,
+    lists: snapshot.lists,
+    tokens,
+    verifiedMints: snapshot.verifiedMints,
+    blockedMints: snapshot.blockedMints,
   };
 }
 

@@ -129,8 +129,10 @@ export interface JupiterTokenRecord {
   topHoldersPct?: number | null;
   devBalancePct?: number | null;
   organicVolume24hUsd?: number | null;
+  buyVolume24hUsd?: number | null;
   sellVolume24hUsd?: number | null;
   numSells24h?: number | null;
+  createdAtMs?: number | null;
   launchpad?: string | null;
   graduatedPool?: string | null;
   change1hPct?: number | null;
@@ -155,6 +157,28 @@ export interface FetchJupiterOptions {
   endpoint?: string;
   nowMs?: number;
   bypassCache?: boolean;
+}
+
+/** Jupiter v2 catalog backfill window (2024-06-05..2024-06-09 UTC). */
+const JUP_BACKFILL_START_MS = Date.UTC(2024, 5, 4, 0, 0, 0);
+const JUP_BACKFILL_END_MS = Date.UTC(2024, 5, 10, 0, 0, 0);
+
+function parseIsoMs(v: unknown): number | null {
+  if (typeof v !== "string" || v.trim().length === 0) return null;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
+function resolveJupiterOnchainCreatedAt(item: Record<string, unknown>): number | null {
+  const firstPool = isRecord(item.firstPool) ? item.firstPool : null;
+  const firstPoolMs = parseIsoMs(firstPool?.createdAt);
+  const mintMs = parseIsoMs(item.createdAt);
+  if (firstPoolMs !== null && mintMs !== null) return Math.min(firstPoolMs, mintMs);
+  if (firstPoolMs !== null) return firstPoolMs;
+  if (mintMs !== null && (mintMs < JUP_BACKFILL_START_MS || mintMs > JUP_BACKFILL_END_MS)) {
+    return mintMs;
+  }
+  return null;
 }
 
 function parseJupiterRecord(
@@ -285,8 +309,10 @@ function parseJupiterRecord(
     devBalancePct:
       devBalancePct !== null && devBalancePct <= 100 ? devBalancePct : null,
     organicVolume24hUsd,
+    buyVolume24hUsd: buyVol,
     sellVolume24hUsd: sellVol,
     numSells24h: sells24h,
+    createdAtMs: resolveJupiterOnchainCreatedAt(item),
     launchpad,
     graduatedPool,
     change1hPct,

@@ -22,6 +22,7 @@ import {
   listKvOverrides,
   selectShowcaseTokens,
   toPrivateApiSnapshot,
+  toSsotApiSnapshot,
   upsertKvOverride,
 } from "./registry.js";
 import {
@@ -49,6 +50,7 @@ import {
 import {
   isValidSolanaMint,
   type PennysiaPrivateRegistryPayload,
+  type PennysiaSsotRegistryPayload,
   type WorkerEnv,
 } from "./types.js";
 import { buildStrictCsp, escapeHtml, parseThemeFromCookieHeader } from "./ui-shared.js";
@@ -880,7 +882,7 @@ export async function handleRequest(
     );
   }
 
-  // 4. Strictly private token registry endpoint: GET /private/v1/tokens
+  // 4. Strictly private token registry endpoints: GET /private/v1/tokens & GET /private/v2/tokens
   if (pathname === "/private/v1/tokens" && method === "GET") {
     const authorized = await verifyBearerSecret(
       request,
@@ -892,6 +894,43 @@ export async function handleRequest(
 
     const snapshot = await getPrivateRegistry(env, registryOptions);
     return jsonResponse(toPrivateApiSnapshot(snapshot), 200);
+  }
+
+  if (pathname === "/private/v2/tokens" && method === "GET") {
+    const authorized = await verifyBearerSecret(
+      request,
+      env.PENNYSIA_TOKENS_API_KEY,
+    );
+    if (!authorized) {
+      return opaqueNotFound();
+    }
+
+    const snapshot = await getPrivateRegistry(env, registryOptions);
+    const ssot = toSsotApiSnapshot(snapshot);
+    const ifNoneMatch = request.headers.get("if-none-match")?.trim();
+    if (
+      ifNoneMatch &&
+      ifNoneMatch
+        .split(",")
+        .map((tag) => tag.trim())
+        .some((tag) => tag === ssot.etag || tag === "*")
+    ) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          etag: ssot.etag,
+          "cache-control": "private, no-cache",
+          "strict-transport-security": "max-age=31536000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-robots-tag": "noindex, nofollow",
+        },
+      });
+    }
+
+    return jsonResponse(ssot, 200, {
+      etag: ssot.etag,
+      "cache-control": "private, no-cache",
+    });
   }
 
   // 5. Strictly private admin override endpoints: /private/v1/overrides[/:mint]
@@ -1043,6 +1082,17 @@ export class PennysiaTokensWorker extends WorkerEntrypoint<WorkerEnv> {
       waitUntil: (promise) => this.ctx.waitUntil(promise),
     });
     return toPrivateApiSnapshot(snapshot);
+  }
+
+  /**
+   * Service Binding RPC method returning the full SSOT v2 payload (origin, issuer,
+   * venue listings, genesis/createdAtMs, scope-separated metrics, buy/sell flow, sparklines).
+   */
+  async getSsotRegistry(): Promise<PennysiaSsotRegistryPayload> {
+    const snapshot = await getPrivateRegistry(this.env, {
+      waitUntil: (promise) => this.ctx.waitUntil(promise),
+    });
+    return toSsotApiSnapshot(snapshot);
   }
 }
 
