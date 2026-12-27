@@ -1648,7 +1648,7 @@
       "majors",
       "defi"
     ],
-    "logoUrl": "https://static.datapi.jup.ag/token-icons/9eccb0fc53e764ca9b879561093ea9bbb014b45e5b1c37b225204c3b6fe86889.webp",
+    "logoUrl": "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0x514910771AF9Ca656af840dff83E8264EcF986CA/logo.png",
     "coingeckoId": "chainlink",
     "website": "https://chain.link",
     "notes": "Canonical Chainlink (CCIP) oracle network token on Solana.",
