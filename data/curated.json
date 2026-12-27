@@ -2684,5 +2684,36 @@
     "website": "https://takenos.com/",
     "notes": "U.S. dollar stablecoin issued on Solana via Bridge Open Issuance for Takenos.",
     "updatedAt": 1797852480000
+  },
+  {
+    "mint": "star9agSpjiFe3M49B3RniVU4CMBBEK3Qnaqn3RGiFM",
+    "symbol": "USD*",
+    "name": "USD Star",
+    "decimals": 6,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": ["stablecoins", "defi"],
+    "logoUrl": "https://static.datapi.jup.ag/token-icons/3ce8ac8349ffb1b59773f4c50bdeccc30dbc7c974007f47ee9ecc482a9604803.webp",
+    "coingeckoId": null,
+    "website": "https://perena.org/",
+    "notes": "Yield-bearing stablecoin LP index token (USD*) issued by Perena on Solana.",
+    "genesisAt": 1757918064000,
+    "updatedAt": 1798377600000
+  },
+  {
+    "mint": "idrxZcP8xiKkYk6XGD4uz1dxEYCWSgKDHqgjsBbwDur",
+    "symbol": "IDRX",
+    "name": "IDRX",
+    "decimals": 2,
+    "program": "spl-token",
+    "status": "verified",
+    "lists": ["stablecoins", "rwas"],
+    "logoUrl": "https://coin-images.coingecko.com/coins/images/34883/large/IDRX_BLUE_COIN_200x200.png",
+    "coingeckoId": "idrx",
+    "website": "https://idrx.co/",
+    "twitter": "https://x.com/idrx_co",
+    "notes": "Indonesian Rupiah (IDR) pegged fiat-backed FX stablecoin on Solana.",
+    "genesisAt": 1769665887000,
+    "updatedAt": 1798377600000
   }
 ]

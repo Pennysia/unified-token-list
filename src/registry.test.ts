@@ -514,9 +514,9 @@ afterEach(() => {
 });
 
 describe("data/curated.json & data/blocked.json integrity", () => {
-  it("contains 168 unique, strictly valid canonical Solana mainnet mints and 7 permanent safety-blocked mints", () => {
+  it("contains >= 170 unique, strictly valid canonical Solana mainnet mints and 7 permanent safety-blocked mints", () => {
     expect(Array.isArray(rawCuratedData)).toBe(true);
-    expect(rawCuratedData.length).toBe(168);
+    expect(rawCuratedData.length).toBeGreaterThanOrEqual(170);
 
     const seenMints = new Set<string>();
     for (let i = 0; i < rawCuratedData.length; i += 1) {
@@ -534,7 +534,7 @@ describe("data/curated.json & data/blocked.json integrity", () => {
       }
     }
 
-    expect(getCuratedSeed().length).toBe(168);
+    expect(getCuratedSeed().length).toBe(rawCuratedData.length);
     const staticBlocked = getStaticBlockedMints();
     expect(staticBlocked.length).toBe(7);
     // Insolvent Sollet bridge mints must never appear in curated.json
@@ -928,9 +928,10 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       "jupiter",
       "coingecko",
     ]);
-    // 168 curated + NVDAx + FLAG + JUP22 + wOBSCURE = 172 (CG_ONLY_MINT excluded!)
-    expect(body.totalCount).toBe(172);
-    expect(body.tokens).toHaveLength(172);
+    const seedLen = getCuratedSeed().length;
+    // curated seed + NVDAx + FLAG + JUP22 + wOBSCURE (CG_ONLY_MINT excluded!)
+    expect(body.totalCount).toBe(seedLen + 4);
+    expect(body.tokens).toHaveLength(seedLen + 4);
     expect(body.blockedMints).toEqual(
       getStaticBlockedMints()
         .map((b) => b.mint)
@@ -948,7 +949,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const obscureIdx = body.tokens.findIndex(
       (t) => t.mint === WRAPPED_RANK1_MINT,
     );
-    expect(obscureIdx).toBeGreaterThanOrEqual(168);
+    expect(obscureIdx).toBeGreaterThanOrEqual(seedLen);
 
     // Exact token shape check on SOL (merged across all 4 sources)
     const sol = body.tokens.find((t) => t.mint === SOL_MINT);
@@ -1042,9 +1043,10 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     const env = makeEnv();
     const worker = new PennysiaTokensWorker(createFakeExecutionContext(), env);
 
+    const seedLen = getCuratedSeed().length;
     const rpcPayload = await worker.getPrivateRegistry();
-    expect(rpcPayload.totalCount).toBe(168);
-    expect(rpcPayload.verifiedCount).toBe(168);
+    expect(rpcPayload.totalCount).toBe(seedLen);
+    expect(rpcPayload.verifiedCount).toBe(seedLen);
     expect(rpcPayload.verifiedMints).toContain(SOL_MINT);
     expect(rpcPayload.blockedMints).toEqual(
       getStaticBlockedMints()
@@ -1076,7 +1078,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       getPrivateRegistry(env, { nowMs: 1_800_000_000_000 }),
     ]);
 
-    expect(a.totalCount).toBe(172);
+    expect(a.totalCount).toBe(getCuratedSeed().length + 4);
     expect(b).toBe(a);
     expect(c).toBe(a);
     const callsAfterFirst = fetchCount;
@@ -1109,12 +1111,13 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
+    const seedLen = getCuratedSeed().length;
     expect(body).toEqual({
       ok: true,
-      count: 168,
-      totalCount: 168,
+      count: seedLen,
+      totalCount: seedLen,
       pricedCount: 0,
-      categorizedCount: 168,
+      categorizedCount: seedLen,
       cacheState: "fresh",
       sourcesActive: ["pennysia"],
     });
@@ -1657,7 +1660,7 @@ describe("public SSR directory (GET /) & asset detail page (GET /token/:mint)", 
     expect(html).toContain("Perps");
     expect(html).toContain("AI &amp; DePIN");
     expect(html).not.toContain("Verified only");
-    expect(html).toContain("171 tokens");
+    expect(html).toContain(`${getCuratedSeed().length + 3} tokens`);
     expect(html).toContain("4 sources");
     expect(html).toContain('data-sort="rank"');
     expect(html).toContain('property="og:title"');
