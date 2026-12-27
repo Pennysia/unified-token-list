@@ -302,7 +302,7 @@ export const PENNYSIA_BRAND_HEAD_LINKS = `<link rel="shortcut icon" href="/favic
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" type="image/png" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
-  <meta name="theme-color" content="#e4eaee" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0f0f0f" media="(prefers-color-scheme: dark)" />`;
 
 export interface SeoHeadMetaOptions {
@@ -1980,8 +1980,8 @@ export const THEME_TOGGLE_CLIENT_JS = `
           const ctx = canvas.getContext("2d");
           const isDark = next === "dark";
           const accents = isDark
-            ? ["#16c784", "#6d5ce7", "#3b82f6", "#f1f1f1"]
-            : ["#01754b", "#5b4ec4", "#2563c9", "#121212"];
+            ? ["#16c784", "#5b4ec4", "#2563c9", "#f1f1f1"]
+            : ["#0b7a4d", "#5b4ec4", "#2563c9", "#1d1d1d"];
           const cell = w < 768 ? 14 : 16;
           const ringW = Math.max(100, Math.min(165, maxR * 0.12));
           const sprites = ctx ? buildDotAtlas(accents, cell) : null;
@@ -2201,42 +2201,47 @@ export const SHARED_THEME_CSS = `
     :root {
       color-scheme: light dark;
       /* Pennysia main-app light canvas (apps/web/styles/tokens.css) */
-      --bg: #e4eaee;
-      --card: #f4f7f8;
-      --surface: #edf1f4;
-      --surface-hover: #dde4e9;
-      --well: #ffffff;
+      --bg: #ffffff;
+      --card: #ffffff;
+      --surface: #f5f5f5;
+      --surface-hover: #eaeaea;
+      --well: #f5f5f5;
       --selected: #ffffff;
-      --header-bg: rgba(228, 234, 238, 0.88);
-      --thead-bg: rgba(228, 234, 238, 0.94);
-      --row-hover: #edf1f4;
-      --overlay: rgba(10, 10, 10, 0.22);
-      --border-light: #c2cfd8;
-      --border-medium: #aab8c4;
-      --text-extra-high: #121212;
-      --brand-ink: #121212;
-      --brand-ink-hover: #2e2e2e;
-      --primary: #121212;
-      --primary-hover: #2e2e2e;
+      --header-bg: rgba(255, 255, 255, 0.88);
+      --thead-bg: rgba(255, 255, 255, 0.94);
+      --row-hover: #f5f5f5;
+      --overlay: rgba(10, 10, 10, 0.2);
+      --border-light: #dedede;
+      --border-medium: #c4c4c4;
+      --text-extra-high: #000000;
+      --brand-ink: #1d1d1d;
+      --brand-ink-hover: #333333;
+      --primary: #1d1d1d;
+      --primary-hover: #333333;
       --on-primary: #ffffff;
-      --text-high: #3b3b3b;
-      --text-medium: #5a656e;
-      --text-low: #5a656e;
-      --text-extra-low: #5c6872;
-      --price-ink: #121212;
-      --muted-head: #5a656e;
-      --pos: #01754b;
-      --pos-bright: #16c784;
+      --accent: #1d1d1d;
+      --accent-soft: #eaeaea;
+      --text-high: #313131;
+      --text-medium: #626262;
+      --text-low: #626262;
+      --text-extra-low: #767676;
+      --price-ink: #000000;
+      --muted-head: #626262;
+      --pos: #0b7a4d;
+      --pos-bright: #019e64;
       --pos-bg: rgba(22, 199, 132, 0.12);
       --pos-badge: rgba(22, 199, 132, 0.16);
-      --neg: #c5242e;
-      --neg-bright: #ea3943;
+      --neg: #c62831;
+      --neg-bright: #c62831;
       --neg-bg: rgba(234, 57, 67, 0.12);
       --neg-badge: rgba(234, 57, 67, 0.16);
+      --safe: #0f6e66;
+      --safe-bg: #eaf5f3;
       --warn: #8a4b00;
       --warn-bg: #fdf3e1;
       --warn-border: #deb866;
       --warn-badge: #fdf3e1;
+      --bookmark: #f59e0b;
       /* Institutional jewel hero wrappers (apps/web/styles/tokens.css) */
       --promo-blue: #2563c9;
       --promo-blue-end: #1b4999;
@@ -2252,12 +2257,12 @@ export const SHARED_THEME_CSS = `
       --promo-orange-end: #913b15;
       --promo-amber: #ab6912;
       --promo-amber-end: #844f0d;
-      --chart-up: #01754b;
-      --chart-down: #c5242e;
+      --chart-up: #019e64;
+      --chart-down: #c62831;
       --chart-axis: #8d8d8d;
       --chart-cursor: #bdbdbb;
-      --chart-grid: #c2cfd8;
-      --gauge-track: #dde4e9;
+      --chart-grid: #dedede;
+      --gauge-track: #eaeaea;
       --shadow-1: 0 1px 2px rgba(18, 18, 18, 0.05);
       --shadow-2: 0 1px 2px rgba(18, 18, 18, 0.04), 0 8px 32px rgba(18, 18, 18, 0.06);
       --shadow-3: 0 4px 12px rgba(18, 18, 18, 0.06), 0 24px 64px rgba(18, 18, 18, 0.14);
@@ -2281,7 +2286,7 @@ export const SHARED_THEME_CSS = `
         --header-bg: rgba(15, 15, 15, 0.88);
         --thead-bg: rgba(15, 15, 15, 0.94);
         --row-hover: #1c1c1c;
-        --overlay: rgba(0, 0, 0, 0.45);
+        --overlay: rgba(0, 0, 0, 0.3);
         --border-light: #2a2a2a;
         --border-medium: #3f3f3f;
         --text-extra-high: #f1f1f1;
@@ -2290,30 +2295,35 @@ export const SHARED_THEME_CSS = `
         --primary: #f1f1f1;
         --primary-hover: #d9d9d9;
         --on-primary: #0f0f0f;
+        --accent: #f1f1f1;
+        --accent-soft: rgba(255, 255, 255, 0.1);
         --text-high: #d4d4d4;
         --text-medium: #aaaaaa;
         --text-low: #aaaaaa;
-        --text-extra-low: #8e8e8e;
+        --text-extra-low: #969696;
         --price-ink: #f1f1f1;
         --muted-head: #aaaaaa;
         --pos: #16c784;
         --pos-bright: #16c784;
         --pos-bg: rgba(22, 199, 132, 0.16);
         --pos-badge: rgba(22, 199, 132, 0.18);
-        --neg: #f25b63;
-        --neg-bright: #f25b63;
+        --neg: #f25c64;
+        --neg-bright: #f25c64;
         --neg-bg: rgba(234, 57, 67, 0.16);
         --neg-badge: rgba(234, 57, 67, 0.18);
+        --safe: #55c2b5;
+        --safe-bg: rgba(85, 194, 181, 0.12);
         --warn: #f0b45a;
         --warn-bg: rgba(240, 180, 90, 0.12);
         --warn-border: rgba(240, 180, 90, 0.45);
         --warn-badge: rgba(240, 180, 90, 0.16);
+        --bookmark: #f59e0b;
         --chart-up: #16c784;
-        --chart-down: #f25b63;
+        --chart-down: #f25c64;
         --chart-axis: #717171;
         --chart-cursor: #4a4a4a;
         --chart-grid: #2a2a2a;
-        --gauge-track: #2a2a2a;
+        --gauge-track: #272727;
         --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
         --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 32px rgba(0, 0, 0, 0.35);
         --shadow-3: 0 4px 12px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.55);
@@ -2331,7 +2341,7 @@ export const SHARED_THEME_CSS = `
       --header-bg: rgba(15, 15, 15, 0.88);
       --thead-bg: rgba(15, 15, 15, 0.94);
       --row-hover: #1c1c1c;
-      --overlay: rgba(0, 0, 0, 0.45);
+      --overlay: rgba(0, 0, 0, 0.3);
       --border-light: #2a2a2a;
       --border-medium: #3f3f3f;
       --text-extra-high: #f1f1f1;
@@ -2340,30 +2350,35 @@ export const SHARED_THEME_CSS = `
       --primary: #f1f1f1;
       --primary-hover: #d9d9d9;
       --on-primary: #0f0f0f;
+      --accent: #f1f1f1;
+      --accent-soft: rgba(255, 255, 255, 0.1);
       --text-high: #d4d4d4;
       --text-medium: #aaaaaa;
       --text-low: #aaaaaa;
-      --text-extra-low: #8e8e8e;
+      --text-extra-low: #969696;
       --price-ink: #f1f1f1;
       --muted-head: #aaaaaa;
       --pos: #16c784;
       --pos-bright: #16c784;
       --pos-bg: rgba(22, 199, 132, 0.16);
       --pos-badge: rgba(22, 199, 132, 0.18);
-      --neg: #f25b63;
-      --neg-bright: #f25b63;
+      --neg: #f25c64;
+      --neg-bright: #f25c64;
       --neg-bg: rgba(234, 57, 67, 0.16);
       --neg-badge: rgba(234, 57, 67, 0.18);
+      --safe: #55c2b5;
+      --safe-bg: rgba(85, 194, 181, 0.12);
       --warn: #f0b45a;
       --warn-bg: rgba(240, 180, 90, 0.12);
       --warn-border: rgba(240, 180, 90, 0.45);
       --warn-badge: rgba(240, 180, 90, 0.16);
+      --bookmark: #f59e0b;
       --chart-up: #16c784;
-      --chart-down: #f25b63;
+      --chart-down: #f25c64;
       --chart-axis: #717171;
       --chart-cursor: #4a4a4a;
       --chart-grid: #2a2a2a;
-      --gauge-track: #2a2a2a;
+      --gauge-track: #272727;
       --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
       --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 32px rgba(0, 0, 0, 0.35);
       --shadow-3: 0 4px 12px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.55);

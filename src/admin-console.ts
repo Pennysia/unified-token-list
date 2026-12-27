@@ -104,31 +104,46 @@ export function renderAdminConsoleHtml(params: {
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <style nonce="${escapeHtml(nonce)}">
     :root {
-      --bg: #0b0c0e;
-      --bg-2: #121418;
-      --bg-3: #191c22;
-      --fg: #f3f5f8;
-      --muted: #8c95a3;
-      --line: rgba(255, 255, 255, 0.09);
-      --line-strong: rgba(255, 255, 255, 0.16);
-      --accent: #ffffff;
-      --accent-fg: #0b0c0e;
-      --pos: #22c55e;
-      --neg: #ef4444;
-      --warn: #f59e0b;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      color-scheme: dark;
+      /* Matched 1:1 to Pennysia web app dark palette (apps/web/styles/tokens.css) */
+      --bg: #0f0f0f;
+      --bg-2: #1c1c1c;
+      --bg-3: #272727;
+      --fg: #f1f1f1;
+      --fg-2: #d4d4d4;
+      --muted: #aaaaaa;
+      --faint: #969696;
+      --line: #2a2a2a;
+      --line-strong: #3f3f3f;
+      --accent: #f1f1f1;
+      --accent-hover: #d9d9d9;
+      --accent-fg: #0f0f0f;
+      --pos: #16c784;
+      --neg: #f25c64;
+      --safe: #55c2b5;
+      --warn: #f0b45a;
+      --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
     }
     html[data-theme="light"] {
+      color-scheme: light;
+      /* Matched 1:1 to Pennysia web app light palette (apps/web/styles/tokens.css) */
       --bg: #ffffff;
-      --bg-2: #f7f8fa;
-      --bg-3: #eef0f4;
-      --fg: #0d1117;
-      --muted: #5d6675;
-      --line: rgba(13, 17, 23, 0.09);
-      --line-strong: rgba(13, 17, 23, 0.18);
-      --accent: #0d1117;
+      --bg-2: #f5f5f5;
+      --bg-3: #eaeaea;
+      --fg: #000000;
+      --fg-2: #313131;
+      --muted: #626262;
+      --faint: #767676;
+      --line: #dedede;
+      --line-strong: #c4c4c4;
+      --accent: #1d1d1d;
+      --accent-hover: #333333;
       --accent-fg: #ffffff;
+      --pos: #0b7a4d;
+      --neg: #c62831;
+      --safe: #0f6e66;
+      --warn: #8a4b00;
     }
     * { box-sizing: border-box; }
     body {

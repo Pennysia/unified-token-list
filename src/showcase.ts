@@ -904,14 +904,14 @@ ${SHARED_THEME_CSS}
     :root {
       --globe-wire: rgba(17, 17, 17, 0.11);
       --globe-wire-strong: rgba(17, 17, 17, 0.18);
-      --globe-dot: #1f2937;
+      --globe-dot: var(--text-high);
       --globe-rim: rgba(17, 17, 17, 0.24);
-      --globe-glow-core: #7c3aed;
-      --globe-glow-mid: #2563eb;
-      --globe-sweep-bright: #4f46e5;
-      --globe-aurora-violet: #7c3aed;
-      --globe-aurora-blue: #2563eb;
-      --globe-aurora-green: #059669;
+      --globe-glow-core: var(--promo-violet);
+      --globe-glow-mid: var(--promo-blue);
+      --globe-sweep-bright: var(--promo-violet);
+      --globe-aurora-violet: var(--promo-violet);
+      --globe-aurora-blue: var(--promo-blue);
+      --globe-aurora-green: var(--chart-up);
       --globe-aurora-opacity: 0.3;
       --globe-rim-halo-opacity: 0.62;
       --globe-rim-stroke-w: 14;
