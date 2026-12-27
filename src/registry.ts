@@ -1971,6 +1971,8 @@ export function toSsotApiSnapshot(
     listedOn: token.listedOn ?? [],
     logoUrl: token.logoUrl,
     coingeckoId: token.coingeckoId,
+    website: token.website,
+    socials: token.socials ?? null,
     advisory: token.advisory,
     trustTier: token.trustTier ?? "active-verified",
     origin: token.origin?.category ?? "solana-protocol",

@@ -358,6 +358,8 @@ export interface SsotRegistryToken {
   listedOn: string[];
   logoUrl: string | null;
   coingeckoId: string | null;
+  website: string | null;
+  socials: TokenSocials | null;
   advisory: TokenAdvisory;
   trustTier: TokenTrustTier;
   origin: TokenOriginCategory;

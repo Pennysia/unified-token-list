@@ -84,9 +84,12 @@ describe("Pennysia Tokens SSOT v2 (/private/v2/tokens)", () => {
     expect(body.schemaVersion).toBe(2);
     expect(body.etag).toBe(etag);
 
-    const sol = body.tokens.find((t) => t.mint === SOL_NATIVE_MINT);
+    const sol = body.tokens.find((t) => t.mint === SOL_NATIVE_MINT) as
+      | (typeof body.tokens)[number] & { website?: string | null }
+      | undefined;
     expect(sol).toBeDefined();
     expect(sol?.origin).toBe("native");
+    expect(sol?.website).toBe("https://solana.com/");
     // Curated canonical Solana Mainnet Beta genesis (2020-03-16) takes precedence over 2021 wSOL pool
     expect(sol?.createdAtMs).toBe(Date.UTC(2020, 2, 16, 0, 0, 0));
     expect(sol?.market.solanaVolume24hUsd).toBe(1_000_000);
