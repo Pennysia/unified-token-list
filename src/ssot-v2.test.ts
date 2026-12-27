@@ -46,6 +46,22 @@ describe("Pennysia Tokens SSOT v2 (/private/v2/tokens)", () => {
               stats24h: { buyVolume: 600_000, sellVolume: 400_000, priceChange: 2.4 },
               tags: ["verified"],
             },
+            {
+              id: "Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk",
+              symbol: "USELESS",
+              name: "Useless Coin",
+              decimals: 6,
+              icon: "https://static.datapi.jup.ag/useless.png",
+              website: "https://useless.example.com",
+              twitter: "https://x.com/uselesscoin",
+              telegram: "https://t.me/uselesscoin",
+              usdPrice: 0.123456789,
+              mcap: 123_456_789.123456,
+              liquidity: 450_000.98765,
+              holderCount: 12_000,
+              stats24h: { buyVolume: 120_000.4567, sellVolume: 80_000.1234, priceChange: 5.1234567 },
+              tags: ["verified"],
+            },
           ]),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -98,6 +114,89 @@ describe("Pennysia Tokens SSOT v2 (/private/v2/tokens)", () => {
     expect(sol?.market.buySharePct).toBe(60);
     expect(sol?.market.volumeScope).toBe("solana");
     expect(sol?.listedOn).toContain("jupiter");
+
+    // Non-curated Jupiter tokens round SSOT metrics cleanly and never inherit untrusted Jupiter socials
+    const useless = body.tokens.find(
+      (t) => t.mint === "Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk",
+    ) as
+      | (typeof body.tokens)[number] & {
+          website?: string | null;
+          socials?: { twitter: string | null; telegram: string | null } | null;
+          market: {
+            marketCapUsd: number | null;
+            liquidityUsd: number | null;
+            change24hPct: number | null;
+          };
+        }
+      | undefined;
+    expect(useless?.socials).toBeNull();
+    expect(useless?.market.marketCapUsd).toBe(123_456_789.12);
+    expect(useless?.market.liquidityUsd).toBe(450_000.99);
+    expect(useless?.market.change24hPct).toBe(5.1235);
+
+    // Compact sparkline rounding to 5 significant digits
+    const rounded = toSsotApiSnapshot({
+      updatedAt: 1_798_000_000_000,
+      totalCount: 1,
+      verifiedCount: 1,
+      sourcesActive: ["coingecko"],
+      lists: [],
+      verifiedMints: [SOL_NATIVE_MINT],
+      blockedMints: [],
+      tokens: [
+        {
+          mint: SOL_NATIVE_MINT,
+          symbol: "SOL",
+          name: "Solana",
+          decimals: 9,
+          program: "spl-token",
+          status: "verified",
+          lists: ["majors"],
+          sources: ["coingecko"],
+          logoUrl: null,
+          coingeckoId: "solana",
+          website: "https://solana.com/",
+          notes: null,
+          advisory: "none",
+          market: {
+            priceUsd: 150.123456789,
+            change1hPct: null,
+            change24hPct: null,
+            change7dPct: null,
+            marketCapUsd: null,
+            fdvUsd: null,
+            marketCapRank: null,
+            volume24hUsd: null,
+            liquidityUsd: null,
+            circulatingSupply: null,
+            totalSupply: null,
+            maxSupply: null,
+            holders: null,
+            sparkline7d: [148.12345678912345, 0.000123456789123, 150.987654321],
+          },
+          risk: {
+            mintAuthorityRevoked: null,
+            freezeAuthorityRevoked: null,
+            organicScore: null,
+            topHoldersPct: null,
+            devBalancePct: null,
+            organicVolume24hUsd: null,
+            sellVolume24hUsd: null,
+            numSells24h: null,
+            rpcVerified: null,
+            metadataMutable: null,
+            graduatedPool: null,
+            createdAtMs: null,
+            rugcheckScore: null,
+            lpLockedPct: null,
+            roundtripSellable: null,
+            roundtripLossBps: null,
+            flags: [],
+          },
+        },
+      ],
+    });
+    expect(rounded.tokens[0]?.market.sparkline7d).toEqual([148.12, 0.00012346, 150.99]);
 
     // Conditional If-None-Match returns 304 Not Modified with empty body
     const notModified = await handleRequest(

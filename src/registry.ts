@@ -123,6 +123,11 @@ const RELIABLE_LOGO_HOSTS = new Set([
   "static.datapi.jup.ag",
   "coin-images.coingecko.com",
   "assets.coingecko.com",
+  "assets.geckoterminal.com",
+  "assets.tokens.xyz",
+  "xstocks-metadata.backed.fi",
+  "cdn.ondo.finance",
+  "tokens-data.shiftrwa.xyz",
   "imagedelivery.net",
   "raw.githubusercontent.com",
   "cdn.jsdelivr.net",
@@ -1898,19 +1903,41 @@ export function toPrivateApiSnapshot(
   };
 }
 
+function roundSig(value: number, sigDigits = 5): number {
+  if (!Number.isFinite(value) || value === 0) return 0;
+  return Number(value.toPrecision(sigDigits));
+}
+
+function roundFixed(
+  value: number | null | undefined,
+  decimals = 2,
+): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
 function downsampleSparkline(
   points: readonly number[] | null | undefined,
   maxPoints = 36,
 ): readonly number[] | null {
   if (!points || points.length < 2) return null;
-  if (points.length <= maxPoints) return points;
+  if (points.length <= maxPoints) {
+    const out: number[] = [];
+    for (const v of points) {
+      if (typeof v === "number" && Number.isFinite(v)) {
+        out.push(roundSig(v));
+      }
+    }
+    return out.length >= 2 ? out : null;
+  }
   const out: number[] = [];
   const lastIdx = points.length - 1;
   for (let i = 0; i < maxPoints; i += 1) {
     const idx = Math.round((i * lastIdx) / (maxPoints - 1));
     const v = points[idx];
     if (typeof v === "number" && Number.isFinite(v)) {
-      out.push(v);
+      out.push(roundSig(v));
     }
   }
   return out.length >= 2 ? out : null;
@@ -1983,26 +2010,26 @@ export function toSsotApiSnapshot(
     createdAtMs: token.risk.createdAtMs ?? null,
     market: {
       priceUsd: token.market.priceUsd,
-      change1hPct: token.market.change1hPct,
-      change24hPct: token.market.change24hPct,
-      change7dPct: token.market.change7dPct,
-      marketCapUsd: token.market.marketCapUsd,
+      change1hPct: roundFixed(token.market.change1hPct, 4),
+      change24hPct: roundFixed(token.market.change24hPct, 4),
+      change7dPct: roundFixed(token.market.change7dPct, 4),
+      marketCapUsd: roundFixed(token.market.marketCapUsd, 2),
       marketCapRank: token.market.marketCapRank,
       marketCapScope: resolveMetricScope(
         token.market.marketCapUsd,
         token.market.provenance?.marketCap,
       ),
-      volume24hUsd: token.market.volume24hUsd,
+      volume24hUsd: roundFixed(token.market.volume24hUsd, 2),
       volumeScope: resolveMetricScope(
         token.market.volume24hUsd,
         token.market.provenance?.volume24h,
       ),
-      solanaVolume24hUsd: token.market.solanaVolume24hUsd ?? null,
-      liquidityUsd: token.market.liquidityUsd,
+      solanaVolume24hUsd: roundFixed(token.market.solanaVolume24hUsd, 2),
+      liquidityUsd: roundFixed(token.market.liquidityUsd, 2),
       holders: token.market.holders,
-      buyVolume24hUsd: token.market.buyVolume24hUsd ?? null,
-      sellVolume24hUsd: token.market.sellVolume24hUsd ?? null,
-      buySharePct: token.market.buySharePct ?? null,
+      buyVolume24hUsd: roundFixed(token.market.buyVolume24hUsd, 2),
+      sellVolume24hUsd: roundFixed(token.market.sellVolume24hUsd, 2),
+      buySharePct: roundFixed(token.market.buySharePct, 2),
       sparkline7d: downsampleSparkline(token.market.sparkline7d, 36),
     },
   }));
