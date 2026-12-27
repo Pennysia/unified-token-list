@@ -1410,9 +1410,13 @@ export async function runScheduledVerificationSweep(
     const toEnrich: string[] = [];
     const seenEnrich = new Set<string>();
     const queue = (mint: string) => {
+      const prev = existingEnrichment.get(mint);
+      const needsBackfill =
+        prev === undefined ||
+        (prev.buyVolume24hUsd === null && (prev.volume24hUsd ?? 0) > 0);
       if (
         !jupVerified.has(mint) &&
-        !existingEnrichment.has(mint) &&
+        needsBackfill &&
         !seenEnrich.has(mint) &&
         toEnrich.length < D1_ENRICHMENT_BATCH_SIZE
       ) {

@@ -333,6 +333,7 @@ export interface SsotTokenMarket {
   change24hPct: number | null;
   change7dPct: number | null;
   marketCapUsd: number | null;
+  fdvUsd: number | null;
   marketCapRank: number | null;
   marketCapScope: MetricScope;
   volume24hUsd: number | null;
@@ -340,10 +341,19 @@ export interface SsotTokenMarket {
   solanaVolume24hUsd: number | null;
   liquidityUsd: number | null;
   holders: number | null;
+  circulatingSupply: number | null;
+  totalSupply: number | null;
+  maxSupply: number | null;
   buyVolume24hUsd: number | null;
   sellVolume24hUsd: number | null;
   buySharePct: number | null;
   sparkline7d: readonly number[] | null;
+}
+
+export interface SsotTokenRisk {
+  mintAuthorityRevoked: boolean | null;
+  freezeAuthorityRevoked: boolean | null;
+  organicScore: number | null;
 }
 
 export interface SsotRegistryToken {
@@ -368,6 +378,7 @@ export interface SsotRegistryToken {
   settlementMode: "amm" | "mint-redeem";
   tradingHours: "24/7" | "weekdays";
   createdAtMs: number | null;
+  risk: SsotTokenRisk;
   market: SsotTokenMarket;
 }
 

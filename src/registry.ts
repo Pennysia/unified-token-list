@@ -2039,12 +2039,18 @@ export function toSsotApiSnapshot(
     settlementMode: token.settlementMode ?? "amm",
     tradingHours: token.tradingHours ?? "24/7",
     createdAtMs: token.risk.createdAtMs ?? null,
+    risk: {
+      mintAuthorityRevoked: token.risk.mintAuthorityRevoked,
+      freezeAuthorityRevoked: token.risk.freezeAuthorityRevoked,
+      organicScore: roundFixed(token.risk.organicScore, 1),
+    },
     market: {
       priceUsd: token.market.priceUsd,
       change1hPct: roundFixed(token.market.change1hPct, 4),
       change24hPct: roundFixed(token.market.change24hPct, 4),
       change7dPct: roundFixed(token.market.change7dPct, 4),
       marketCapUsd: roundFixed(token.market.marketCapUsd, 2),
+      fdvUsd: roundFixed(token.market.fdvUsd, 2),
       marketCapRank: token.market.marketCapRank,
       marketCapScope: resolveMetricScope(
         token.market.marketCapUsd,
@@ -2058,6 +2064,9 @@ export function toSsotApiSnapshot(
       solanaVolume24hUsd: roundFixed(token.market.solanaVolume24hUsd, 2),
       liquidityUsd: roundFixed(token.market.liquidityUsd, 2),
       holders: token.market.holders,
+      circulatingSupply: roundFixed(token.market.circulatingSupply, 2),
+      totalSupply: roundFixed(token.market.totalSupply, 2),
+      maxSupply: roundFixed(token.market.maxSupply, 2),
       buyVolume24hUsd: roundFixed(token.market.buyVolume24hUsd, 2),
       sellVolume24hUsd: roundFixed(token.market.sellVolume24hUsd, 2),
       buySharePct: roundFixed(token.market.buySharePct, 2),

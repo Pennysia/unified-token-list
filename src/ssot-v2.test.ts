@@ -88,7 +88,16 @@ describe("Pennysia Tokens SSOT v2 (/private/v2/tokens)", () => {
         origin: string;
         listedOn: string[];
         createdAtMs: number | null;
+        risk: {
+          mintAuthorityRevoked: boolean | null;
+          freezeAuthorityRevoked: boolean | null;
+          organicScore: number | null;
+        };
         market: {
+          fdvUsd: number | null;
+          circulatingSupply: number | null;
+          totalSupply: number | null;
+          maxSupply: number | null;
           solanaVolume24hUsd: number | null;
           buyVolume24hUsd: number | null;
           sellVolume24hUsd: number | null;
@@ -114,6 +123,13 @@ describe("Pennysia Tokens SSOT v2 (/private/v2/tokens)", () => {
     expect(sol?.market.buySharePct).toBe(60);
     expect(sol?.market.volumeScope).toBe("solana");
     expect(sol?.listedOn).toContain("jupiter");
+    expect(sol?.risk).toEqual({
+      mintAuthorityRevoked: null,
+      freezeAuthorityRevoked: null,
+      organicScore: null,
+    });
+    expect("fdvUsd" in (sol?.market ?? {})).toBe(true);
+    expect("circulatingSupply" in (sol?.market ?? {})).toBe(true);
 
     // Non-curated Jupiter tokens round SSOT metrics cleanly and never inherit untrusted Jupiter socials
     const useless = body.tokens.find(
