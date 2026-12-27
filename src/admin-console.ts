@@ -570,6 +570,7 @@ export function renderAdminConsoleHtml(params: {
             <select id="edStatus" class="select">
               <option value="verified">verified</option>
               <option value="listed">listed</option>
+              <option value="unverified">unverified</option>
               <option value="blocked">blocked (kill-switch)</option>
             </select>
           </div>
@@ -758,8 +759,8 @@ export function renderAdminConsoleHtml(params: {
         ).join("");
       }
 
-      async function loadOverview() {
-        const data = await api("/private/v1/admin/overview");
+      async function loadOverview(forceRefresh) {
+        const data = await api(forceRefresh ? "/private/v1/admin/overview?refresh=1" : "/private/v1/admin/overview");
         state.data = data;
         $("storageBadge").textContent = "Store: " + data.storageMode;
         $("cacheBadge").textContent = "Cache: " + data.cacheState;
@@ -919,15 +920,20 @@ export function renderAdminConsoleHtml(params: {
         $("edGenesis").value = genesisMs ? new Date(genesisMs).toISOString().slice(0, 10) : "";
         const defaultLists = (ov && ov.lists) || (tok && tok.lists) || (mint ? [] : ["defi"]);
         setListsChecked(defaultLists);
-        $("edCoingeckoId").value = (ov && ov.coingeckoId != null ? ov.coingeckoId : tok && tok.coingeckoId != null ? tok.coingeckoId : "") || "";
-        $("edLogoUrl").value = (ov && ov.logoUrl != null ? ov.logoUrl : tok && tok.logoUrl != null ? tok.logoUrl : "") || "";
-        $("edWebsite").value = (ov && ov.website != null ? ov.website : tok && tok.website != null ? tok.website : "") || "";
+        const isCgLogo = (u) => typeof u === "string" && /^https:\/\/(?:coin-images|assets)\.coingecko\.com\//i.test(u);
+        const pickField = (ovKey, fallbackVal) => (ov && Object.prototype.hasOwnProperty.call(ov, ovKey) ? (ov[ovKey] ?? "") : (fallbackVal ?? ""));
+        $("edCoingeckoId").value = pickField("coingeckoId", tok && tok.coingeckoId);
+        const rawLogo = pickField("logoUrl", tok && tok.logoUrl);
+        $("edLogoUrl").value = isCgLogo(rawLogo) ? "" : rawLogo;
+        $("edLogoUrl").placeholder = isCgLogo(rawLogo) ? "Live CoinGecko CDN logo (do not persist)" : "https://...";
+        $("edWebsite").value = pickField("website", tok && tok.website);
         const soc = (tok && tok.socials) || {};
-        $("edTwitter").value = (ov && ov.twitter != null ? ov.twitter : soc.twitter) || "";
-        $("edTelegram").value = (ov && ov.telegram != null ? ov.telegram : soc.telegram) || "";
-        $("edDiscord").value = (ov && ov.discord != null ? ov.discord : soc.discord) || "";
-        $("edGithub").value = (ov && ov.github != null ? ov.github : soc.github) || "";
-        $("edNotes").value = (ov && ov.notes != null ? ov.notes : tok && tok.notes) || "";
+        $("edTwitter").value = pickField("twitter", soc.twitter);
+        $("edTelegram").value = pickField("telegram", soc.telegram);
+        $("edDiscord").value = pickField("discord", soc.discord);
+        $("edGithub").value = pickField("github", soc.github);
+        $("edNotes").value = pickField("notes", tok && tok.notes);
+        state.editOverride = ov || null;
         $("revertOverrideBtn").classList.toggle("hidden", !ov);
 
         if (tok) {
@@ -958,37 +964,45 @@ export function renderAdminConsoleHtml(params: {
         const mint = $("edMint").value.trim();
         const status = $("edStatus").value;
         const payload = { mint, status };
+        const existingOv = state.editOverride || null;
+        const notesVal = $("edNotes").value.trim();
+        // Emergency kill-switch: submit minimal payload so pre-filled URLs never block a block!
+        if (status === "blocked") {
+          if (notesVal !== "") payload.notes = notesVal;
+          return payload;
+        }
         const symbol = $("edSymbol").value.trim();
         const name = $("edName").value.trim();
         const decRaw = $("edDecimals").value.trim();
         const lists = Array.from(document.querySelectorAll('#edLists input[name="lists"]:checked')).map((el) => el.value);
-        if (status !== "blocked" || symbol) payload.symbol = symbol;
-        if (status !== "blocked" || name) payload.name = name;
+        if (symbol) payload.symbol = symbol;
+        if (name) payload.name = name;
         if (decRaw !== "") payload.decimals = parseInt(decRaw, 10);
-        if (status !== "blocked") {
-          payload.program = $("edProgram").value;
-          if (lists.length > 0) {
-            payload.lists = lists;
-          } else if (!state.editingMint) {
-            payload.lists = ["defi"];
-          }
-        }
-        const optUrl = (id) => {
+        payload.program = $("edProgram").value;
+        payload.lists = lists.length > 0 ? lists : ["defi"];
+        // Only send explicit null when clearing an existing override; never destructively pin blank fields to null!
+        const setOpt = (key, id) => {
           const v = $(id).value.trim();
-          return v === "" ? null : v;
+          if (v !== "") {
+            payload[key] = v;
+          } else if (existingOv && existingOv[key] != null) {
+            payload[key] = null;
+          }
         };
-        payload.coingeckoId = optUrl("edCoingeckoId");
-        payload.logoUrl = optUrl("edLogoUrl");
-        payload.website = optUrl("edWebsite");
-        payload.twitter = optUrl("edTwitter");
-        payload.telegram = optUrl("edTelegram");
-        payload.discord = optUrl("edDiscord");
-        payload.github = optUrl("edGithub");
-        payload.notes = optUrl("edNotes");
+        setOpt("coingeckoId", "edCoingeckoId");
+        setOpt("logoUrl", "edLogoUrl");
+        setOpt("website", "edWebsite");
+        setOpt("twitter", "edTwitter");
+        setOpt("telegram", "edTelegram");
+        setOpt("discord", "edDiscord");
+        setOpt("github", "edGithub");
+        setOpt("notes", "edNotes");
         const gen = $("edGenesis").value.trim();
         if (gen) {
           const parsed = Date.parse(gen + "T00:00:00Z");
           if (isFinite(parsed) && parsed > 0) payload.genesisAt = Math.trunc(parsed);
+        } else if (existingOv && existingOv.genesisAt != null) {
+          payload.genesisAt = null;
         }
         return payload;
       }
@@ -1028,7 +1042,7 @@ export function renderAdminConsoleHtml(params: {
       });
 
       $("refreshBtn").addEventListener("click", async () => {
-        try { await loadOverview(); toast("Refreshed snapshot"); } catch (e) { toast(String(e.message || e)); }
+        try { await loadOverview(true); toast("Refreshed live snapshot"); } catch (e) { toast(String(e.message || e)); }
       });
 
       $("sweepBtn").addEventListener("click", async () => {

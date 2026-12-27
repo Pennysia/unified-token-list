@@ -721,6 +721,7 @@ export interface CoingeckoIdMapPair {
   idToMint: Map<string, string>;
   mintToId: Map<string, string>;
   oldestUpdatedAt: number | null;
+  newestUpdatedAt: number | null;
 }
 
 /**
@@ -734,14 +735,16 @@ export async function loadCoingeckoIdMapFromD1(
 ): Promise<CoingeckoIdMapPair> {
   const idToMint = new Map<string, string>();
   const mintToId = new Map<string, string>();
-  if (!db) return { idToMint, mintToId, oldestUpdatedAt: null };
+  if (!db) return { idToMint, mintToId, oldestUpdatedAt: null, newestUpdatedAt: null };
   const minUpdatedAt = nowMs - D1_COINGECKO_ID_MAP_MAX_AGE_MS;
   let oldestUpdatedAt: number | null = null;
+  let newestUpdatedAt: number | null = null;
   try {
     const res = await db
       .prepare(
         `SELECT mint, coingecko_id, updated_at FROM coingecko_id_map
          WHERE updated_at >= ?
+         ORDER BY updated_at DESC
          LIMIT 50000`,
       )
       .bind(minUpdatedAt)
@@ -757,11 +760,14 @@ export async function loadCoingeckoIdMapFromD1(
       if (oldestUpdatedAt === null || row.updated_at < oldestUpdatedAt) {
         oldestUpdatedAt = row.updated_at;
       }
+      if (newestUpdatedAt === null || row.updated_at > newestUpdatedAt) {
+        newestUpdatedAt = row.updated_at;
+      }
     }
   } catch {
     // Non-fatal if migration 0005 has not been applied yet.
   }
-  return { idToMint, mintToId, oldestUpdatedAt };
+  return { idToMint, mintToId, oldestUpdatedAt, newestUpdatedAt };
 }
 
 /**
@@ -795,6 +801,11 @@ export async function saveCoingeckoIdMapToD1(
       await db.batch(statements.slice(i, i + 100));
       written += Math.min(100, statements.length - i);
     }
+    // Prune delisted rows older than 24h so coingecko_id_map never grows unbounded
+    await db
+      .prepare(`DELETE FROM coingecko_id_map WHERE updated_at < ?`)
+      .bind(nowMs - D1_COINGECKO_ID_MAP_MAX_AGE_MS)
+      .run();
   } catch (err) {
     console.error(
       JSON.stringify({
@@ -1124,6 +1135,7 @@ export async function runScheduledVerificationSweep(
 
   let sellabilityRejected = 0;
   const sellableAdmitted = new Map<string, LaunchpadTokenRecord>();
+  const honeypotRejected: Array<{ mint: string; rec: LaunchpadTokenRecord; lossBps: number | null }> = [];
   for (const [mint, rec] of launchpads.admitted) {
     // Defer D1 promotion until RugCheck explicitly scored the mint
     if (rec.rugcheckScore === null) {
@@ -1138,6 +1150,9 @@ export async function runScheduledVerificationSweep(
     const isSellable = probe ? probe.sellable : prevFreshSellable;
     if (isSellable === false) {
       sellabilityRejected += 1;
+      if (probe?.sellable === false) {
+        honeypotRejected.push({ mint, rec, lossBps: probe.roundtripLossBps ?? null });
+      }
       continue;
     }
     if (isSellable !== true) {
@@ -1214,8 +1229,46 @@ export async function runScheduledVerificationSweep(
           ),
       );
     }
-    if (lpAuditStmts.length > 0) {
-      await db.batch(lpAuditStmts);
+    for (const { mint, rec, lossBps } of honeypotRejected) {
+      const { origin } = classifyTokenOrigin({
+        mint,
+        symbol: rec.symbol,
+        name: rec.name,
+        lists: [],
+        sources: ["launchpads"],
+        launchpad: rec.launchpad,
+      });
+      lpAuditStmts.push(
+        db
+          .prepare(
+            `INSERT INTO token_audits (
+               mint, program, decimals, rpc_verified, mint_authority, freeze_authority,
+               metadata_mutable, critical_flags, rugcheck_score, lp_locked_pct,
+               rugcheck_danger, roundtrip_sellable, roundtrip_loss_bps,
+               origin_category, origin_label, audited_at
+             ) VALUES (?, ?, ?, ?, NULL, NULL, ?, '[]', ?, ?, 0, 0, ?, ?, ?, ?)
+             ON CONFLICT(mint) DO UPDATE SET
+               roundtrip_sellable = 0,
+               roundtrip_loss_bps = COALESCE(excluded.roundtrip_loss_bps, token_audits.roundtrip_loss_bps),
+               audited_at = excluded.audited_at`,
+          )
+          .bind(
+            mint,
+            rec.program,
+            rec.decimals,
+            rec.rpcVerified ? 1 : 0,
+            intFromBool(rec.metadataMutable),
+            rec.rugcheckScore,
+            rec.lpLockedPct,
+            lossBps,
+            origin.category,
+            origin.label,
+            nowMs,
+          ),
+      );
+    }
+    for (let i = 0; i < lpAuditStmts.length; i += 80) {
+      await db.batch(lpAuditStmts.slice(i, i + 80));
     }
   } catch {
     // Non-fatal if migration 0002 is not yet applied
@@ -1408,10 +1461,11 @@ export async function runScheduledVerificationSweep(
   const cgSparkMints = new Set<string>();
   try {
     const existingIdMap = await loadCoingeckoIdMapFromD1(db, nowMs);
+    const lastSyncAt = existingIdMap.newestUpdatedAt ?? existingIdMap.oldestUpdatedAt;
     const shouldRefreshIdMap =
       existingIdMap.mintToId.size === 0 ||
-      existingIdMap.oldestUpdatedAt === null ||
-      nowMs - existingIdMap.oldestUpdatedAt > D1_COINGECKO_ID_MAP_REFRESH_MS;
+      lastSyncAt === null ||
+      nowMs - lastSyncAt > D1_COINGECKO_ID_MAP_REFRESH_MS;
     const cgData = await fetchCoinGeckoSource({
       apiKey: env.COINGECKO_API_KEY,
       plan: env.COINGECKO_PLAN,
@@ -1844,6 +1898,7 @@ export async function runScheduledVerificationSweep(
         }),
       ]);
 
+      const dexResponded = dsByMint.size > 0;
       const revokeStmts: D1PreparedStatement[] = [];
       for (const row of staleRows) {
         const baseRec = rowToLaunchpadRecord(row);
@@ -1852,18 +1907,53 @@ export async function runScheduledVerificationSweep(
         const rpcInfo = rpcMap.get(row.mint) ?? null;
         const rcInfo = rcMap.get(row.mint) ?? null;
 
-        const candidate: RawLaunchpadCandidate = {
-          ...baseRec,
-          program: rpcInfo && rpcInfo.exists ? rpcInfo.program : baseRec.program,
-          priceUsd: freshDex?.priceUsd ?? baseRec.priceUsd,
-          liquidityUsd: freshDex?.liquidityUsd ?? baseRec.liquidityUsd,
-          volume24hUsd: freshDex?.volume24hUsd ?? baseRec.volume24hUsd,
-          numBuys24h: freshDex?.buys24h ?? baseRec.numBuys24h,
-          numSells24h: freshDex?.sells24h ?? baseRec.numSells24h,
-          organicScore: null, // Re-verify via independent RPC + RugCheck + live DEX liquidity/sellability
-          organicVolume24hUsd: null,
-        };
-        const verdict = evaluateLaunchpadCandidate(candidate, rpcInfo, nowMs, rcInfo);
+        // Fail safe on transient RPC / RugCheck outages: never mass-revoke healthy tokens on 429/timeout
+        if (rpcInfo === null || rcInfo === null) {
+          continue;
+        }
+
+        // CG-ref promoted tokens do not require launchpad Path-B graduatedPool/24h launchpad age;
+        // verify their live on-chain authorities, RugCheck danger, and live DEX liquidity directly.
+        const isCgRefPromoted = row.verification_path === "coingecko-ref+rpc+rugcheck";
+        const liveLiq =
+          freshDex?.liquidityUsd !== undefined
+            ? freshDex.liquidityUsd
+            : dexResponded
+              ? 0
+              : baseRec.liquidityUsd;
+        const liveVol =
+          freshDex?.volume24hUsd !== undefined
+            ? freshDex.volume24hUsd
+            : dexResponded
+              ? 0
+              : baseRec.volume24hUsd;
+
+        let verdict: { admitted: boolean; reasons: string[] };
+        if (isCgRefPromoted) {
+          const reasons: string[] = [];
+          if (!rpcInfo.exists) reasons.push("mint_not_found");
+          if (rpcInfo.mintAuthority !== null) reasons.push("mint_authority_active");
+          if (rpcInfo.freezeAuthority !== null) reasons.push("freeze_authority_active");
+          if (rcInfo.hasDangerRisk || rcInfo.hardRejectReasons.length > 0) {
+            reasons.push("rugcheck_critical_danger");
+          }
+          if ((liveLiq ?? 0) < 2_500) reasons.push("low_liquidity");
+          verdict = { admitted: reasons.length === 0, reasons };
+        } else {
+          const candidate: RawLaunchpadCandidate = {
+            ...baseRec,
+            program: rpcInfo.exists ? rpcInfo.program : baseRec.program,
+            priceUsd: freshDex?.priceUsd ?? baseRec.priceUsd,
+            liquidityUsd: liveLiq,
+            volume24hUsd: liveVol,
+            numBuys24h: freshDex?.buys24h ?? baseRec.numBuys24h,
+            numSells24h: freshDex?.sells24h ?? baseRec.numSells24h,
+            createdAtMs: baseRec.createdAtMs ?? row.created_at_ms ?? null,
+            organicScore: null, // Re-verify via independent RPC + RugCheck + live DEX liquidity/sellability
+            organicVolume24hUsd: null,
+          };
+          verdict = evaluateLaunchpadCandidate(candidate, rpcInfo, nowMs, rcInfo);
+        }
 
         if (verdict.admitted) {
           revokeStmts.push(
@@ -1875,11 +1965,11 @@ export async function runScheduledVerificationSweep(
                  WHERE mint = ?`,
               )
               .bind(
-                candidate.liquidityUsd,
-                candidate.volume24hUsd,
-                candidate.priceUsd,
-                rcInfo?.riskScoreNormalized ?? baseRec.rugcheckScore,
-                rcInfo?.lpLockedPct ?? baseRec.lpLockedPct,
+                liveLiq,
+                liveVol,
+                freshDex?.priceUsd ?? baseRec.priceUsd,
+                rcInfo.riskScoreNormalized ?? baseRec.rugcheckScore,
+                rcInfo.lpLockedPct ?? baseRec.lpLockedPct,
                 nowMs,
                 row.mint,
               ),
@@ -1896,7 +1986,7 @@ export async function runScheduledVerificationSweep(
               )
               .bind(
                 JSON.stringify(verdict.reasons),
-                rcInfo?.riskScoreNormalized ?? baseRec.rugcheckScore,
+                rcInfo.riskScoreNormalized ?? baseRec.rugcheckScore,
                 nowMs,
                 nowMs,
                 row.mint,
@@ -1904,8 +1994,8 @@ export async function runScheduledVerificationSweep(
           );
         }
       }
-      if (revokeStmts.length > 0) {
-        await db.batch(revokeStmts);
+      for (let i = 0; i < revokeStmts.length; i += 80) {
+        await db.batch(revokeStmts.slice(i, i + 80));
       }
     }
 
@@ -2079,6 +2169,27 @@ export async function upsertOverrideInD1(
     )
     .bind(override.mint, JSON.stringify(override), override.updatedAt)
     .run();
+}
+
+/**
+ * Lightweight 1ms D1 version probe for cross-isolate override coherence.
+ * Returns `"count:maxUpdatedAt"` so any Worker isolate detects D1 override edits immediately.
+ */
+export async function getOverridesVersionFromD1(
+  db: D1Database | undefined,
+): Promise<string> {
+  if (!db) return "no-d1";
+  try {
+    const row = await db
+      .prepare(
+        `SELECT COUNT(*) AS cnt, COALESCE(MAX(updated_at), 0) AS max_updated_at
+         FROM token_overrides`,
+      )
+      .first<{ cnt: number; max_updated_at: number }>();
+    return `${row?.cnt ?? 0}:${row?.max_updated_at ?? 0}`;
+  } catch {
+    return "0:0";
+  }
 }
 
 /**

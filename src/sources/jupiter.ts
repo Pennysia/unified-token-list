@@ -172,13 +172,15 @@ function parseIsoMs(v: unknown): number | null {
 function resolveJupiterOnchainCreatedAt(item: Record<string, unknown>): number | null {
   const firstPool = isRecord(item.firstPool) ? item.firstPool : null;
   const firstPoolMs = parseIsoMs(firstPool?.createdAt);
-  const mintMs = parseIsoMs(item.createdAt);
+  const rawMintMs = parseIsoMs(item.createdAt);
+  const mintMs =
+    rawMintMs !== null &&
+    (rawMintMs < JUP_BACKFILL_START_MS || rawMintMs > JUP_BACKFILL_END_MS)
+      ? rawMintMs
+      : null;
   if (firstPoolMs !== null && mintMs !== null) return Math.min(firstPoolMs, mintMs);
   if (firstPoolMs !== null) return firstPoolMs;
-  if (mintMs !== null && (mintMs < JUP_BACKFILL_START_MS || mintMs > JUP_BACKFILL_END_MS)) {
-    return mintMs;
-  }
-  return null;
+  return mintMs;
 }
 
 function parseJupiterRecord(

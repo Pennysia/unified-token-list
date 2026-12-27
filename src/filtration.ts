@@ -128,7 +128,9 @@ export function computeTrustTier(input: {
       s === "jupiter" ||
       s === "sanctum" ||
       s === "raydium" ||
-      s === "orca"
+      s === "orca" ||
+      s === "backpack" ||
+      s === "sunrise"
     ) {
       externalAdmissionCount += 1;
     }
@@ -471,19 +473,31 @@ export function classifyTokenOrigin(input: {
     };
   }
 
-  for (const matcher of REGULATED_ISSUER_MATCHERS) {
-    if (matcher.re.test(combined)) {
-      return {
-        origin: {
-          category: "regulated-issuer",
-          label: matcher.label,
-          detail: "Issuer-managed settlement, RWA, or tokenized equity mint",
-        },
-        issuer: { id: matcher.id, name: matcher.name, kind: "issuer" },
-        expectedIssuerAuthority: true,
-        authorityContext: "Regulated Issuer",
-        isMintRedeemRwa: Boolean(matcher.isMintRedeem),
-      };
+  // Never classify pure launchpad/memecoin tokens as regulated institutional issuers
+  // on generic English substrings (e.g. "prime", "nest", "sky", "circle", "shift", "on$").
+  const isPureLaunchpad =
+    Boolean(input.launchpad) &&
+    !input.sources.includes("pennysia") &&
+    !input.sources.includes("tokens.xyz") &&
+    !input.lists.includes("rwas") &&
+    !input.lists.includes("stocks") &&
+    !input.lists.includes("stablecoins");
+
+  if (!isPureLaunchpad) {
+    for (const matcher of REGULATED_ISSUER_MATCHERS) {
+      if (matcher.re.test(combined)) {
+        return {
+          origin: {
+            category: "regulated-issuer",
+            label: matcher.label,
+            detail: "Issuer-managed settlement, RWA, or tokenized equity mint",
+          },
+          issuer: { id: matcher.id, name: matcher.name, kind: "issuer" },
+          expectedIssuerAuthority: true,
+          authorityContext: "Regulated Issuer",
+          isMintRedeemRwa: Boolean(matcher.isMintRedeem),
+        };
+      }
     }
   }
 

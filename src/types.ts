@@ -1115,11 +1115,24 @@ export function validateOverrideInput(
   let logoUrl: string | null | undefined;
   if (raw.logoUrl !== undefined) {
     logoUrl = validateNullableHttpsUrl(raw.logoUrl, "logoUrl", "", errors);
+    if (logoUrl !== null && logoUrl !== undefined) {
+      try {
+        const host = new URL(logoUrl).hostname.toLowerCase();
+        if (host === "coin-images.coingecko.com" || host === "assets.coingecko.com") {
+          errors.push("logoUrl must not persist CoinGecko-hosted image URLs");
+        }
+      } catch {
+        // Already caught by validateNullableHttpsUrl
+      }
+    }
   }
 
   let website: string | null | undefined;
   if (raw.website !== undefined) {
     website = validateNullableHttpsUrl(raw.website, "website", "", errors);
+    if (website !== null && website !== undefined && !isSafeWebsiteUrl(website)) {
+      errors.push("website must be an official project site (not a social/DEX/explorer link)");
+    }
   }
   const twitter = validateOptionalOfficialSocial(
     raw.twitter,

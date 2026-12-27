@@ -52,7 +52,10 @@ import {
   renderTokenNotFoundHtml,
 } from "./token-detail.js";
 import {
+  isSafeWebsiteUrl,
   isValidSolanaMint,
+  normalizeOfficialTelegramUrl,
+  normalizeOfficialTwitterUrl,
   type PennysiaPrivateRegistryPayload,
   type PennysiaSsotRegistryPayload,
   type WorkerEnv,
@@ -960,8 +963,16 @@ export async function handleRequest(
     const authorized = await verifyBearerSecret(request, env.ADMIN_TOKEN);
     if (!authorized) return opaqueNotFound();
 
+    const forceRefresh = url.searchParams.get("refresh") === "1";
+    if (forceRefresh) {
+      invalidateRegistryCache(env.OVERRIDES_KV);
+      invalidateRegistryCache();
+    }
     const [snapshot, overrides, recentRuns] = await Promise.all([
-      getPrivateRegistry(env, registryOptions),
+      getPrivateRegistry(env, {
+        ...registryOptions,
+        ...(forceRefresh ? { bypassCache: true } : {}),
+      }),
       listEffectiveOverrides(env),
       loadRecentPipelineRunsFromD1(env.REGISTRY_DB, 12),
     ]);
@@ -1072,9 +1083,9 @@ export async function handleRequest(
         decimals: rpc?.decimals ?? jup?.decimals ?? null,
         program: rpc?.program ?? jup?.program ?? "spl-token",
         logoUrl: jup?.logoUrl ?? null,
-        website: jup?.website ?? null,
-        twitter: jup?.twitter ?? null,
-        telegram: jup?.telegram ?? null,
+        website: jup?.website && isSafeWebsiteUrl(jup.website) ? jup.website : null,
+        twitter: normalizeOfficialTwitterUrl(jup?.twitter),
+        telegram: normalizeOfficialTelegramUrl(jup?.telegram),
         priceUsd: jup?.priceUsd ?? null,
         liquidityUsd: jup?.liquidityUsd ?? null,
         holders: jup?.holders ?? null,

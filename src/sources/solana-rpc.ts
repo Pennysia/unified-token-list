@@ -291,6 +291,14 @@ export async function inspectSolanaMintsOnChain(
       : [primaryRpcUrl, FALLBACK_SOLANA_MAINNET_RPC];
   const timeoutMs = options.timeoutMs ?? RPC_TIMEOUT_MS;
 
+function safeUrlHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname;
+  } catch {
+    return "invalid-rpc-url";
+  }
+}
+
   const BATCH = 10;
   for (let i = 0; i < toFetch.length; i += BATCH) {
     const chunk = toFetch.slice(i, i + BATCH);
@@ -317,7 +325,7 @@ export async function inspectSolanaMintsOnChain(
           console.warn(
             JSON.stringify({
               message: "solana rpc non-ok",
-              host: new URL(rpcUrl).hostname,
+              host: safeUrlHost(rpcUrl),
               status: res.status,
               mints: chunk.length,
             }),
@@ -329,7 +337,7 @@ export async function inspectSolanaMintsOnChain(
           console.warn(
             JSON.stringify({
               message: "solana rpc invalid body",
-              host: new URL(rpcUrl).hostname,
+              host: safeUrlHost(rpcUrl),
               hasError: isRecord(json) && "error" in json,
             }),
           );
@@ -354,7 +362,7 @@ export async function inspectSolanaMintsOnChain(
         console.warn(
           JSON.stringify({
             message: "solana rpc fetch error",
-            host: new URL(rpcUrl).hostname,
+            host: safeUrlHost(rpcUrl),
             error: redactRpcUrls(
               err instanceof Error ? err.message : String(err),
               rpcUrl,

@@ -70,6 +70,7 @@ import {
 } from "./sources/venues.js";
 import {
   deleteOverrideInD1,
+  getOverridesVersionFromD1,
   listOverridesFromD1,
   loadAutoVerifiedFromD1,
   loadCoingeckoIdMapFromD1,
@@ -217,7 +218,7 @@ export function pickBestLogoUrl(
  * Never persisted to KV or disk (CoinGecko compliance).
  */
 export const REGISTRY_CACHE_TTL_MS = 5 * 60 * 1000;
-export const REGISTRY_STALE_TTL_MS = 30 * 60 * 1000;
+export const REGISTRY_STALE_TTL_MS = 15 * 60 * 1000;
 
 /**
  * Returns the validated canonical seed tokens from data/curated.json.
@@ -779,7 +780,9 @@ export function buildRegistrySnapshot(
   for (const mint of allMints) {
     const override = overrideByMint.get(mint);
     const seedItem = seedByMint.get(mint);
-    const isCoreCurated = Boolean(override || seedItem);
+    const isCoreCurated = Boolean(
+      (override && override.status === "verified") || seedItem,
+    );
 
     // Stage 1: Hard Blocklist & Kill-Switch (KV override > static data/blocked.json > Raydium blacklist)
     if (
@@ -813,32 +816,34 @@ export function buildRegistrySnapshot(
       coingecko,
     );
 
-    // Resolve core identity fields with strict precedence
+    // Resolve core identity fields with strict precedence (ignore empty strings from partial search records)
+    const nonEmpty = (v: string | null | undefined): string | null =>
+      typeof v === "string" && v.trim().length > 0 ? v.trim() : null;
     const symbol =
-      override?.symbol ??
-      seedItem?.symbol ??
-      txyz?.symbol ??
-      sanc?.symbol ??
-      jup?.symbol ??
-      ray?.symbol ??
-      sun?.symbol ??
-      bp?.symbol ??
-      orc?.symbol ??
-      lp?.symbol ??
-      cg?.symbol ??
+      nonEmpty(override?.symbol) ??
+      nonEmpty(seedItem?.symbol) ??
+      nonEmpty(txyz?.symbol) ??
+      nonEmpty(sanc?.symbol) ??
+      nonEmpty(jup?.symbol) ??
+      nonEmpty(ray?.symbol) ??
+      nonEmpty(sun?.symbol) ??
+      nonEmpty(bp?.symbol) ??
+      nonEmpty(orc?.symbol) ??
+      nonEmpty(lp?.symbol) ??
+      nonEmpty(cg?.symbol) ??
       null;
     const name =
-      override?.name ??
-      seedItem?.name ??
-      txyz?.name ??
-      sanc?.name ??
-      jup?.name ??
-      ray?.name ??
-      bp?.name ??
-      sun?.name ??
-      orc?.name ??
-      lp?.name ??
-      cg?.name ??
+      nonEmpty(override?.name) ??
+      nonEmpty(seedItem?.name) ??
+      nonEmpty(txyz?.name) ??
+      nonEmpty(sanc?.name) ??
+      nonEmpty(jup?.name) ??
+      nonEmpty(ray?.name) ??
+      nonEmpty(bp?.name) ??
+      nonEmpty(sun?.name) ??
+      nonEmpty(orc?.name) ??
+      nonEmpty(lp?.name) ??
+      nonEmpty(cg?.name) ??
       null;
 
     if (!symbol || !name) {
@@ -857,6 +862,7 @@ export function buildRegistrySnapshot(
       sun?.decimals ??
       orc?.decimals ??
       lp?.decimals ??
+      d1Audit?.decimals ??
       null;
 
     const program: TokenProgram =
@@ -868,6 +874,7 @@ export function buildRegistrySnapshot(
       txyz?.program ??
       orc?.program ??
       lp?.program ??
+      d1Audit?.program ??
       "spl-token";
 
     const advisory: TokenAdvisory =
@@ -1098,7 +1105,9 @@ export function buildRegistrySnapshot(
       lp?.organicVolume24hUsd ?? jup?.organicVolume24hUsd ?? null;
     const buyVolume24hUsd = jup?.buyVolume24hUsd ?? null;
     const sellVolume24hUsd =
-      lp?.sellVolume24hUsd ?? jup?.sellVolume24hUsd ?? null;
+      buyVolume24hUsd !== null
+        ? (jup?.sellVolume24hUsd ?? null)
+        : (jup?.sellVolume24hUsd ?? lp?.sellVolume24hUsd ?? null);
     const numSells24h = lp?.numSells24h ?? jup?.numSells24h ?? null;
     const rpcVerified =
       d1Audit?.rpcVerified === true
@@ -1108,7 +1117,9 @@ export function buildRegistrySnapshot(
       d1Audit?.metadataMutable ?? lp?.metadataMutable ?? null;
     const graduatedPool = lp?.graduatedPool ?? jup?.graduatedPool ?? null;
     const createdAtMs =
-      override?.genesisAt ?? seedItem?.genesisAt ?? jup?.createdAtMs ?? lp?.createdAtMs ?? null;
+      override?.genesisAt !== undefined
+        ? override.genesisAt
+        : (seedItem?.genesisAt ?? jup?.createdAtMs ?? lp?.createdAtMs ?? null);
     const rugcheckScore = d1Audit?.rugcheckScore ?? lp?.rugcheckScore ?? null;
     const lpLockedPct = d1Audit?.lpLockedPct ?? lp?.lpLockedPct ?? null;
     const roundtripSellable = d1Audit?.roundtripSellable ?? null;
@@ -1201,6 +1212,19 @@ export function buildRegistrySnapshot(
       jupiterSparklines?.get(mint) ??
       d1OnChainSparklines?.get(mint) ??
       null;
+    // Reject impossible thin-pool 24h spikes (e.g. +1,475,314% on a $32 pool) before sparkline fallback
+    if (
+      derivedChange24hPct !== null &&
+      (!Number.isFinite(derivedChange24hPct) ||
+        derivedChange24hPct > 5_000 ||
+        derivedChange24hPct < -99.99 ||
+        ((change24hProvenance === "jupiter" || change24hProvenance === "launchpad") &&
+          (observedLiquidityUsd ?? 0) < 10_000 &&
+          Math.abs(derivedChange24hPct) > 500))
+    ) {
+      derivedChange24hPct = null;
+      change24hProvenance = null;
+    }
     if (derivedChange24hPct === null && realSpark7d && realSpark7d.length >= 12) {
       const sliceCount =
         realSpark7d.length >= 140
@@ -1943,8 +1967,12 @@ function downsampleSparkline(
   return out.length >= 2 ? out : null;
 }
 
-function computeSsotEtag(snapshot: PennysiaPrivateRegistryPayload): string {
-  // Dual 32-bit FNV-1a hashes yield a deterministic 64-bit weak ETag without async crypto overhead.
+function computeSsotEtag(
+  tokens: readonly SsotRegistryToken[],
+  blockedMints: readonly string[],
+): string {
+  // Dual 32-bit FNV-1a content hashes over all SSOT token fields + sorted blocked mints
+  // (never hashes wall-clock updatedAt, so unchanged refreshes keep 304 and any metadata/sparkline edit busts ETag).
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   const feed = (str: string) => {
@@ -1954,12 +1982,16 @@ function computeSsotEtag(snapshot: PennysiaPrivateRegistryPayload): string {
       h2 = Math.imul(h2 ^ ((c + i) & 0xff), 0x01000193) >>> 0;
     }
   };
-  feed(
-    `${snapshot.updatedAt}|${snapshot.totalCount}|${snapshot.verifiedCount}|${snapshot.blockedMints.length}`,
-  );
-  for (const t of snapshot.tokens) {
+  feed(`v2|${tokens.length}|${blockedMints.length}`);
+  for (const bm of blockedMints) feed(`|b:${bm}`);
+  for (const t of tokens) {
+    const sp = t.market.sparkline7d;
+    const spTag = sp && sp.length >= 2 ? `${sp.length}:${sp[0]}:${sp[sp.length - 1]}` : "";
+    const soc = t.socials
+      ? `${t.socials.twitter ?? ""},${t.socials.telegram ?? ""},${t.socials.discord ?? ""},${t.socials.github ?? ""}`
+      : "";
     feed(
-      `|${t.mint}:${t.status}:${t.market.priceUsd ?? ""}:${t.market.volume24hUsd ?? ""}:${t.market.liquidityUsd ?? ""}:${t.risk.createdAtMs ?? ""}`,
+      `|${t.mint}:${t.status}:${t.symbol}:${t.name}:${t.decimals ?? ""}:${t.program}:${t.advisory}:${t.logoUrl ?? ""}:${t.coingeckoId ?? ""}:${t.website ?? ""}:${soc}:${t.lists.join(",")}:${t.listedOn.join(",")}:${t.origin}:${t.issuer?.id ?? ""}:${t.settlementMode}:${t.tradingHours}:${t.createdAtMs ?? ""}:${t.market.priceUsd ?? ""}:${t.market.change24hPct ?? ""}:${t.market.marketCapUsd ?? ""}:${t.market.volume24hUsd ?? ""}:${t.market.liquidityUsd ?? ""}:${t.market.holders ?? ""}:${t.market.buySharePct ?? ""}:${spTag}`,
     );
   }
   const hex =
@@ -1985,7 +2017,6 @@ function resolveMetricScope(
 export function toSsotApiSnapshot(
   snapshot: PennysiaPrivateRegistryPayload,
 ): PennysiaSsotRegistryPayload {
-  const etag = computeSsotEtag(snapshot);
   const tokens: SsotRegistryToken[] = snapshot.tokens.map((token) => ({
     mint: token.mint,
     symbol: token.symbol,
@@ -2033,6 +2064,7 @@ export function toSsotApiSnapshot(
       sparkline7d: downsampleSparkline(token.market.sparkline7d, 36),
     },
   }));
+  const etag = computeSsotEtag(tokens, snapshot.blockedMints);
 
   return {
     schemaVersion: 2,
@@ -2065,8 +2097,9 @@ const kvSnapshotCache = new WeakMap<KVNamespace, SnapshotCacheBucket>();
 const kvInFlight = new WeakMap<KVNamespace, InFlightBucket>();
 let noKvSnapshotCache: SnapshotCacheBucket | null = null;
 let noKvInFlight: InFlightBucket | null = null;
+let snapshotCacheEpoch = 0;
 
-function envCacheFingerprint(env: WorkerEnv): string {
+function envCacheFingerprint(env: WorkerEnv, overrideVersion = ""): string {
   // Never include raw secret values in cache keys
   const hasTxyz = Boolean(env.TOKENS_XYZ_API_KEY?.trim());
   const hasJup = Boolean(env.JUPITER_API_KEY?.trim());
@@ -2074,10 +2107,11 @@ function envCacheFingerprint(env: WorkerEnv): string {
   const hasSunrise = Boolean(env.SUNRISE_API_KEY?.trim());
   const hasRpc = Boolean(env.SOLANA_RPC_URL?.trim());
   const cgPlan = env.COINGECKO_PLAN?.trim().toLowerCase() ?? "";
-  return `txyz:${hasTxyz}|jup:${hasJup}|cg:${hasCg}:${cgPlan}|sun:${hasSunrise}|rpc:${hasRpc}`;
+  return `txyz:${hasTxyz}|jup:${hasJup}|cg:${hasCg}:${cgPlan}|sun:${hasSunrise}|rpc:${hasRpc}|ov:${overrideVersion}`;
 }
 
 export function invalidateRegistryCache(kv?: KVNamespace): void {
+  snapshotCacheEpoch += 1;
   if (kv) {
     kvSnapshotCache.delete(kv);
     kvInFlight.delete(kv);
@@ -2088,6 +2122,7 @@ export function invalidateRegistryCache(kv?: KVNamespace): void {
 }
 
 export function clearAllRegistryCaches(): void {
+  snapshotCacheEpoch += 1;
   noKvSnapshotCache = null;
   noKvInFlight = null;
   clearCoinGeckoCache();
@@ -2117,7 +2152,7 @@ export function getRegistryCacheTelemetry(
 ): { cacheState: "fresh" | "stale" | "cold"; cacheAgeMs: number | null } {
   const kv = env.OVERRIDES_KV;
   const cached = kv ? kvSnapshotCache.get(kv) : noKvSnapshotCache;
-  if (!cached || cached.fingerprint !== envCacheFingerprint(env)) {
+  if (!cached || !cached.fingerprint.startsWith(envCacheFingerprint(env))) {
     return { cacheState: "cold", cacheAgeMs: null };
   }
   const ageMs = Math.max(0, nowMs - cached.fetchedAt);
@@ -2505,7 +2540,12 @@ export async function getPrivateRegistry(
   const useCache = !options.bypassCache && options.fetchImpl === undefined;
   const now = options.nowMs ?? Date.now();
   const kv = env.OVERRIDES_KV;
-  const fingerprint = envCacheFingerprint(env);
+  // Cross-isolate D1 override coherence (~1ms query): any isolate sees admin edits/kill-switches immediately
+  const d1OverrideVersion =
+    useCache && env.REGISTRY_DB
+      ? await getOverridesVersionFromD1(env.REGISTRY_DB)
+      : "";
+  const fingerprint = envCacheFingerprint(env, d1OverrideVersion);
 
   const awaitExistingInFlight = async (
     bucket: InFlightBucket,
@@ -2533,8 +2573,10 @@ export async function getPrivateRegistry(
       if (recovered) return recovered;
     }
 
+    const startEpoch = snapshotCacheEpoch;
     const storeSnapshot = (snap: PennysiaPrivateRegistryPayload) => {
-      if (!useCache) return;
+      // Never let a pre-invalidation in-flight refresh or Stage-3 backfill overwrite a newer cache
+      if (!useCache || snapshotCacheEpoch !== startEpoch) return;
       const entry: SnapshotCacheBucket = {
         fingerprint,
         fetchedAt: options.nowMs ?? Date.now(),
