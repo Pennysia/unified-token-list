@@ -255,6 +255,7 @@ const KNOWN_RWA_FUND_OR_METAL_SYMBOLS = new Set([
   "DGLD",
   "VNXAU",
   "BUIDL",
+  "USYC",
   "OUSG",
   "USTB",
   "JAAA",

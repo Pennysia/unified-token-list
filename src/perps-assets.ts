@@ -68,7 +68,7 @@ export interface PennysiaPerpsAssetsPayload {
   readonly assets: Readonly<Record<string, PerpAssetEntry>>;
 }
 
-export const PERPS_ASSETS_VERSION = "2026-12-29.3";
+export const PERPS_ASSETS_VERSION = "2026-12-29.4";
 const SELF_PERP_ICON_BASE = "https://tokens.pennysia.com/perps";
 const perpSvg = (slug: string): string => `${SELF_PERP_ICON_BASE}/${slug}.svg`;
 
@@ -230,6 +230,7 @@ const CRYPTO_LOGOS: Readonly<Record<string, [string, string, string?]>> = {
   LIT: ["Lighter", "https://coin-images.coingecko.com/coins/images/71121/large/lighter.png"],
   MON: ["Monad", "https://coin-images.coingecko.com/coins/images/38927/large/mon.png"],
   VVV: ["Venice Token", "https://coin-images.coingecko.com/coins/images/54023/large/VVV_Token_Transparent.png"],
+  CTR: ["Citrea", "https://coin-images.coingecko.com/coins/images/102173169/large/CTR.png"],
 };
 
 const CURATED_EXTRA_ASSETS: readonly PerpAssetEntry[] = [
@@ -241,7 +242,6 @@ const CURATED_EXTRA_ASSETS: readonly PerpAssetEntry[] = [
   { symbol: "CHIP", name: "USD.AI", category: "crypto", logoUrl: null, emblem: null },
   { symbol: "BP", name: "Backpack", category: "crypto", logoUrl: null, emblem: null },
   { symbol: "SKR", name: "Seeker", category: "crypto", logoUrl: null, emblem: null },
-  { symbol: "SHAZ", name: "Shaz", category: "crypto", logoUrl: null, emblem: { glyph: "SH", kind: "equity" } },
   // FX pairs with stacked base + quote country flags
   { symbol: "EURUSD", name: "Euro / US Dollar", category: "fx", logoUrl: null, emblem: { glyph: "€", kind: "fx", flag: "eu", quoteFlag: "us" } },
   { symbol: "GBPUSD", name: "British Pound / USD", category: "fx", logoUrl: null, emblem: { glyph: "£", kind: "fx", flag: "gb", quoteFlag: "us" } },
@@ -274,8 +274,8 @@ const CURATED_EXTRA_ASSETS: readonly PerpAssetEntry[] = [
   { symbol: "SMH", name: "VanEck Semiconductor ETF", category: "indices", logoUrl: perpSvg("smh"), emblem: { glyph: "SMH", kind: "index" } },
   { symbol: "XBI", name: "SPDR S&P Biotech ETF", category: "indices", logoUrl: perpSvg("xbi"), emblem: { glyph: "XBI", kind: "index" } },
   { symbol: "SOXL", name: "Semiconductor Bull 3× ETF", category: "indices", logoUrl: null, emblem: { glyph: "3×", kind: "index" } },
-  { symbol: "SOXS", name: "Semiconductor Bear 3× ETF", category: "indices", logoUrl: perpSvg("koru"), emblem: { glyph: "-3×", kind: "index" } },
-  { symbol: "KRE", name: "SPDR Regional Banking ETF", category: "indices", logoUrl: perpSvg("xbi"), emblem: { glyph: "KRE", kind: "index" } },
+  { symbol: "SOXS", name: "Semiconductor Bear 3× ETF", category: "indices", logoUrl: perpSvg("soxs"), emblem: { glyph: "-3×", kind: "index" } },
+  { symbol: "KRE", name: "SPDR Regional Banking ETF", category: "indices", logoUrl: perpSvg("kre"), emblem: { glyph: "KRE", kind: "index" } },
   { symbol: "KORU", name: "MSCI South Korea Bull 3×", category: "indices", logoUrl: perpSvg("koru"), emblem: { glyph: "KR", kind: "index", flag: "kr" } },
   { symbol: "KSTR", name: "STAR 50 China Tech ETF", category: "indices", logoUrl: perpSvg("kstr"), emblem: { glyph: "KST", kind: "index" } },
   { symbol: "EWY", name: "iShares MSCI South Korea ETF", category: "indices", logoUrl: null, emblem: { glyph: "EWY", kind: "index", flag: "kr" } },
@@ -377,6 +377,10 @@ const CURATED_EXTRA_ASSETS: readonly PerpAssetEntry[] = [
   { symbol: "WEN", name: "Wendy's", category: "stocks", logoUrl: null, emblem: null },
   { symbol: "MUU", name: "Micron 2× Long ETF", category: "indices", logoUrl: null, emblem: null },
   { symbol: "SNXX", name: "SanDisk 2× Long ETF", category: "indices", logoUrl: null, emblem: null },
+  { symbol: "SHAZ", name: "SharonAI", category: "stocks", logoUrl: "https://coin-images.coingecko.com/coins/images/102176345/large/SHAZx.png", emblem: { glyph: "SH", kind: "equity" } },
+  { symbol: "STABLECOINX", name: "StablecoinX", category: "stocks", logoUrl: "https://coin-images.coingecko.com/coins/images/102179262/large/USDEc-icon-200.png", emblem: { glyph: "SX", kind: "equity" } },
+  { symbol: "GIGADEV", name: "GigaDevice Semiconductor", category: "stocks", logoUrl: "https://coin-images.coingecko.com/coins/images/102180722/large/gigadev.png", emblem: { glyph: "GD", kind: "equity" } },
+  { symbol: "PURRDAT", name: "Hyperliquid Strategies", category: "stocks", logoUrl: `${SELF_PERP_ICON_BASE}/purrdat.webp`, emblem: { glyph: "PR", kind: "equity" } },
 ];
 
 let cachedPayload: PennysiaPerpsAssetsPayload | null = null;
