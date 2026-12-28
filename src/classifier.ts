@@ -68,21 +68,34 @@ function isFiatLikeNameOrSymbol(symbol: string, name: string): boolean {
 }
 
 const WRAPPED_MAJOR_SYMBOL_RE =
-  /^(w|cb|t|z|s|l|f|st|wst|re|we|uni|solv|gt|21|x|so)?(btc|eth)$/i;
+  /^(w|cb|t|z|s|l|f|uni|solv|gt|21|x|so)?(btc|eth)$/i;
+const KNOWN_ETH_LST_SYMBOLS = new Set([
+  "STETH",
+  "WSTETH",
+  "CBETH",
+  "RETH",
+  "WEETH",
+  "EZETH",
+  "METH",
+  "RSETH",
+  "SFRXETH",
+  "SWETH",
+  "OSETH",
+]);
 const LEVERAGED_DERIVATIVE_NAME_RE =
   /\b(leveraged|2x|3x|short|inverse|bull|bear)\b/i;
 const LEVERAGED_DERIVATIVE_SYM_RE = /(2l|2s|3l|3s)$/i;
 
+/** Pure Layer-1, Layer-2 & canonical blue-chip network majors (no DeFi/AI/DePIN mixing). */
 const KNOWN_MAJOR_SYMBOLS = new Set([
   "SOL",
   "WSOL",
+  "BTC",
+  "ETH",
   "AVAX",
   "WAVAX",
   "BNB",
   "WBNB",
-  "LINK",
-  "AAVE",
-  "UNI",
   "ARB",
   "OP",
   "SUI",
@@ -109,30 +122,147 @@ const KNOWN_MAJOR_SYMBOLS = new Set([
   "GT",
   "KCS",
   "BGB",
-  "ENA",
-  "LDO",
-  "MKR",
-  "SKY",
-  "ONDO",
-  "BAT",
-  "CAKE",
-  "WLFI",
-  "CC",
-  "SOON",
-  "BORG",
-  "CHZ",
-  "RNDR",
-  "RENDER",
-  "TAO",
-  "FET",
-  "FIL",
-  "GRT",
+  "ZEC",
+  "HYPE",
   "ICP",
   "STX",
   "IMX",
   "VET",
   "ALGO",
   "XLM",
+  "CC",
+  "SOON",
+  "CHZ",
+]);
+
+/** DeFi blue-chip & protocol tokens (DEXs, lending, oracles, yield, perps). */
+const KNOWN_DEFI_SYMBOLS = new Set([
+  "LINK",
+  "AAVE",
+  "UNI",
+  "ENA",
+  "LDO",
+  "MKR",
+  "SKY",
+  "ONDO",
+  "CAKE",
+  "CRV",
+  "COMP",
+  "SNX",
+  "SUSHI",
+  "PENDLE",
+  "GMX",
+  "DYDX",
+  "JUP",
+  "RAY",
+  "ORCA",
+  "KMNO",
+  "MET",
+  "PYTH",
+  "JLP",
+  "DRIFT",
+  "JTO",
+  "MPLX",
+  "DBR",
+  "ORE",
+  "WLFI",
+  "BORG",
+  "BAT",
+  "MORPHO",
+  "EIGEN",
+  "ETHFI",
+  "SPK",
+  "SYRUP",
+  "USUAL",
+  "AERO",
+  "FLUID",
+]);
+
+/** AI compute, model, data & agent ecosystem tokens. */
+const KNOWN_AI_SYMBOLS = new Set([
+  "RNDR",
+  "RENDER",
+  "TAO",
+  "FET",
+  "VIRTUAL",
+  "AI16Z",
+  "ARC",
+  "ZEREBRO",
+  "GRIFFAIN",
+  "SWARMS",
+  "PIPPIN",
+  "ACT",
+  "NOS",
+  "GRASS",
+  "IO",
+  "AIXBT",
+  "OLAS",
+  "ARKM",
+  "WLD",
+  "ASI",
+  "AGIX",
+  "OCEAN",
+  "NMR",
+  "TRAC",
+  "PHA",
+]);
+
+/** Decentralized physical infrastructure (DePIN) tokens. */
+const KNOWN_DEPIN_SYMBOLS = new Set([
+  "FIL",
+  "GRT",
+  "HNT",
+  "MOBILE",
+  "IOT",
+  "AKT",
+  "AR",
+  "SHDW",
+  "HONEY",
+  "SKR",
+  "DIMO",
+  "GEOD",
+  "ANKR",
+  "LPT",
+  "POKT",
+  "STORJ",
+  "FLUX",
+  "THETA",
+]);
+
+/** Tokenized ETFs, treasury funds, and precious metals that belong in RWAs (Funds & Gold), not individual Stocks. */
+const KNOWN_RWA_FUND_OR_METAL_SYMBOLS = new Set([
+  "SPYX",
+  "QQQX",
+  "SPY",
+  "QQQ",
+  "SPYON",
+  "QQQON",
+  "IVVON",
+  "TLTON",
+  "SGOVON",
+  "AGGON",
+  "IEFAON",
+  "MAG7XON",
+  "BLKGRWON",
+  "BRAINON",
+  "GLDX",
+  "SLVX",
+  "SLVON",
+  "PAXG",
+  "XAUT",
+  "XAUT0",
+  "XAUM",
+  "DGLD",
+  "VNXAU",
+  "BUIDL",
+  "OUSG",
+  "USTB",
+  "JAAA",
+  "DEJAAA",
+  "VBILL",
+  "ACRED",
+  "HINC",
+  "SMB",
 ]);
 
 const KNOWN_MEME_SYMBOLS = new Set([
@@ -142,6 +272,8 @@ const KNOWN_MEME_SYMBOLS = new Set([
   "FLOKI",
   "BONK",
   "WIF",
+  "PUMP",
+  "JELLYJELLY",
   "POPCAT",
   "MEW",
   "PNUT",
@@ -194,6 +326,69 @@ const KNOWN_MEME_SYMBOLS = new Set([
 const ONDO_STOCK_SYMBOL_RE = /^[A-Z0-9]{2,8}on$/;
 const XSTOCK_SYMBOL_RE = /^[A-Z0-9]{2,6}x$/;
 
+/** Canonical 8-category primary market taxonomy shared across Pennysia products. */
+export const PRIMARY_MARKET_CATEGORIES = [
+  "majors",
+  "defi",
+  "stable",
+  "stock",
+  "rwa",
+  "staking",
+  "ai",
+  "meme",
+] as const;
+
+export type PrimaryMarketCategory = (typeof PRIMARY_MARKET_CATEGORIES)[number];
+
+/**
+ * Resolves a token's single primary market category from its curated `lists` and identity.
+ * Ensures exchange-grade separation: Majors (L1/blue-chip), DeFi, Stablecoins, Stocks,
+ * Funds & Gold (RWAs/ETFs/metals), Staking (LSTs), AI & DePIN, and Memes.
+ */
+export function resolvePrimaryCategory(input: {
+  symbol: string;
+  name?: string;
+  lists?: readonly CuratedListId[];
+}): PrimaryMarketCategory {
+  const upperSym = input.symbol.trim().toUpperCase();
+  const nm = (input.name ?? "").trim();
+  const lists = new Set<CuratedListId>(input.lists ?? []);
+
+  if (lists.has("stablecoins")) return "stable";
+  if (lists.has("lsts") || KNOWN_ETH_LST_SYMBOLS.has(upperSym)) return "staking";
+
+  const isRwaFundOrMetal =
+    KNOWN_RWA_FUND_OR_METAL_SYMBOLS.has(upperSym) ||
+    /\b(etf|index fund|treasury|t-bill|money market|reinsurance|bond|credit|gold|silver)\b/i.test(
+      nm,
+    );
+
+  if (lists.has("stocks")) {
+    return isRwaFundOrMetal ? "rwa" : "stock";
+  }
+  if (lists.has("rwas") || isRwaFundOrMetal) return "rwa";
+  if (lists.has("memes") || KNOWN_MEME_SYMBOLS.has(upperSym)) return "meme";
+  if (
+    lists.has("ai") ||
+    lists.has("depin") ||
+    KNOWN_AI_SYMBOLS.has(upperSym) ||
+    KNOWN_DEPIN_SYMBOLS.has(upperSym)
+  ) {
+    return "ai";
+  }
+  if (lists.has("defi") || KNOWN_DEFI_SYMBOLS.has(upperSym)) {
+    return upperSym === "HYPE" ? "majors" : "defi";
+  }
+  if (
+    lists.has("majors") ||
+    WRAPPED_MAJOR_SYMBOL_RE.test(input.symbol.trim()) ||
+    KNOWN_MAJOR_SYMBOLS.has(upperSym)
+  ) {
+    return "majors";
+  }
+  return "defi";
+}
+
 /**
  * High-precision secondary classifier that ONLY runs when a verified token has
  * zero explicit curated lists from Pennysia seed, KV overrides, tokens.xyz, or
@@ -212,7 +407,12 @@ export function inferSecondaryLists(input: {
   const nm = name.trim();
   const lowerTags = new Set((jupTags ?? []).map((t) => t.toLowerCase()));
 
-  // 1. Wrapped BTC / ETH & well-known L1 / blue-chip bridged majors (exclude leveraged derivatives)
+  // 1. Liquid-staked ETH / canonical ETH LSTs before wrapped major check
+  if (KNOWN_ETH_LST_SYMBOLS.has(upperSym)) {
+    return ["lsts"];
+  }
+
+  // 2. Wrapped BTC / ETH & well-known L1 / blue-chip network majors (exclude leveraged derivatives)
   const isLeveraged =
     LEVERAGED_DERIVATIVE_NAME_RE.test(nm) ||
     LEVERAGED_DERIVATIVE_SYM_RE.test(sym);
@@ -223,7 +423,18 @@ export function inferSecondaryLists(input: {
     return ["majors"];
   }
 
-  // 2. Yield-bearing / fiat-referenced stablecoins trading near fiat par
+  // 3. Explicit blue-chip DeFi, AI & DePIN sector registries
+  if (KNOWN_DEFI_SYMBOLS.has(upperSym)) {
+    return ["defi"];
+  }
+  if (KNOWN_AI_SYMBOLS.has(upperSym)) {
+    return ["ai"];
+  }
+  if (KNOWN_DEPIN_SYMBOLS.has(upperSym)) {
+    return ["depin"];
+  }
+
+  // 4. Yield-bearing / fiat-referenced stablecoins trading near fiat par
   if (
     priceUsd !== null &&
     priceUsd >= 0.7 &&
@@ -233,7 +444,7 @@ export function inferSecondaryLists(input: {
     return ["stablecoins"];
   }
 
-  // 3. Liquid staked SOL tokens (verified *SOL symbols with realistic SOL price)
+  // 5. Liquid staked SOL tokens (verified *SOL symbols with realistic SOL price)
   if (
     sym.length >= 4 &&
     /sol$/i.test(sym) &&
@@ -244,35 +455,30 @@ export function inferSecondaryLists(input: {
     return ["lsts"];
   }
 
-  // 4. Tokenized equities / ETFs (xStocks, Ondo *on, Backed) & RWAs
-  if (
-    ONDO_STOCK_SYMBOL_RE.test(sym) ||
-    /\b(xstock|ondo|prestock|tokenized\s+(stock|equity|etf)|etf\s*\(ondo\)|equity)\b/i.test(
+  // 6. Tokenized ETFs, treasury funds, commodities (RWAs) vs individual equities (Stocks)
+  const isFundOrCommodity =
+    KNOWN_RWA_FUND_OR_METAL_SYMBOLS.has(upperSym) ||
+    /\b(etf|index fund|reinsurance|treasury|t-bill|bond|gold|silver|credit|money market|liquidstone|blackrock|apollo|vaneck|superstate|centrifuge|spiko|matrixdock|pax gold|tether gold|hastra|vnxau|digital gold)\b/i.test(
       nm,
-    ) ||
-    (XSTOCK_SYMBOL_RE.test(sym) && /\b(stock|etf|inc\.?|corp\.?|holdings)\b/i.test(nm))
-  ) {
-    return /\b(reinsurance|treasury|bond|gold|silver|credit|money market)\b/i.test(nm)
-      ? ["rwas"]
-      : ["stocks"];
-  }
+    );
 
-  if (
-    /\b(securitize|secz)\b/i.test(`${sym} ${nm}`)
-  ) {
-    return ["rwas", "stocks"];
-  }
-
-  if (
-    /\b(treasury|t-bill|tokenized\s+(reinsurance|gold|silver|bond|credit)|liquidstone|money market|blackrock|apollo|vaneck|superstate|centrifuge|securitize|spiko|matrixdock|pax gold|tether gold|hastra|vnxau|digital gold)\b/i.test(
-      nm,
-    ) ||
-    /^(XAUM|DGLD|VNXAU|XAUT0?|PAXG|SMB)$/i.test(sym)
-  ) {
+  if (isFundOrCommodity) {
     return ["rwas"];
   }
 
-  // 5. AI & DePIN infrastructure / agent tokens
+  if (
+    ONDO_STOCK_SYMBOL_RE.test(sym) ||
+    /\b(xstock|ondo|prestock|tokenized\s+(stock|equity)|equity)\b/i.test(nm) ||
+    (XSTOCK_SYMBOL_RE.test(sym) && /\b(stock|inc\.?|corp\.?|holdings)\b/i.test(nm))
+  ) {
+    return ["stocks"];
+  }
+
+  if (/\b(securitize|secz)\b/i.test(`${sym} ${nm}`)) {
+    return ["rwas", "stocks"];
+  }
+
+  // 7. AI & DePIN infrastructure / agent tokens
   if (
     /\b(ai|a\.i\.|artificial intelligence|neural|agent|agents|llm|compute|gpu|inference|robotics|model)\b/i.test(
       nm,
@@ -289,12 +495,12 @@ export function inferSecondaryLists(input: {
     return ["depin"];
   }
 
-  // 6. Perpetuals & derivatives tokens
+  // 8. Perpetuals & derivatives tokens
   if (/\b(perp|perps|perpetual|derivatives|futures|leverage)\b/i.test(nm)) {
     return ["perps"];
   }
 
-  // 7. Canonical memes & Pump.fun / Bonk / Moonshot launchpad community memes
+  // 9. Canonical memes & Pump.fun / Bonk / Moonshot launchpad community memes
   const isMemeLaunchpad =
     mint.endsWith("pump") ||
     mint.endsWith("bonk") ||
@@ -308,7 +514,7 @@ export function inferSecondaryLists(input: {
     return ["memes"];
   }
 
-  // 8. DeFi / protocol / infrastructure tokens
+  // 10. DeFi / protocol / infrastructure tokens
   if (
     /\b(swap|dex|finance|protocol|lend|lending|yield|vault|bridge|oracle|network|chain|layer|rollup|liquidity|stake|staking|dao|governance|exchange|capital|labs|game|gaming|pay|payments|wallet|studio|world|meta|cloud|data)\b/i.test(
       nm,

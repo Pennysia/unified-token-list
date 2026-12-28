@@ -100,8 +100,8 @@ export function mapTokensXyzListSlug(slug: string): CuratedListId | null {
       return "lsts";
     case "rwas":
     case "metals":
-      return "rwas";
     case "etfs":
+      return "rwas";
     case "stocks":
     case "pre-ipo-t-tokens":
       return "stocks";

@@ -764,13 +764,12 @@
     "program": "token-2022",
     "status": "verified",
     "lists": [
-      "rwas",
-      "stocks"
+      "rwas"
     ],
     "logoUrl": "https://static.datapi.jup.ag/token-icons/4d04cfdd8396f0c9274d49f135a458b7d4726cc098e3fc69bb3b4124eb24a2f2.webp",
     "coingeckoId": "sp500-xstock",
     "website": "https://xstocks.com/",
-    "notes": "Backed Finance tokenized equity (SPYx) on Solana Token-2022.",
+    "notes": "Backed Finance tokenized S&P 500 ETF (SPYx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {
@@ -781,13 +780,12 @@
     "program": "token-2022",
     "status": "verified",
     "lists": [
-      "rwas",
-      "stocks"
+      "rwas"
     ],
     "logoUrl": "https://static.datapi.jup.ag/token-icons/187b77f0c508707d3842db094b5190868180bdd555ed84805abb477c1c76c341.webp",
     "coingeckoId": "nasdaq-xstock",
     "website": "https://xstocks.com/",
-    "notes": "Backed Finance tokenized equity (QQQx) on Solana Token-2022.",
+    "notes": "Backed Finance tokenized Nasdaq-100 ETF (QQQx) on Solana Token-2022.",
     "updatedAt": 1797724800000
   },
   {

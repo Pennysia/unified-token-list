@@ -108,12 +108,12 @@ export const CURATED_LIST_SPECS = [
   {
     id: "rwas",
     label: "RWAs",
-    description: "Tokenized real-world assets and commodities",
+    description: "Tokenized ETFs, treasury funds, real-world assets, and commodities",
   },
   {
     id: "stocks",
     label: "Stocks",
-    description: "Tokenized public equities, ETFs, and pre-IPO assets on Solana",
+    description: "Tokenized public equities and pre-IPO stocks on Solana",
   },
   {
     id: "memes",

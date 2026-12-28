@@ -4,6 +4,7 @@ import { createLiveTickToken } from "./auth.js";
 import {
   classifyJupiterTags,
   inferSecondaryLists,
+  resolvePrimaryCategory,
   sanitizeJupiterMarketMetrics,
 } from "./classifier.js";
 import {
@@ -651,7 +652,7 @@ describe("upstream source fetchers & fail-closed behavior", () => {
     expect(mapTokensXyzListSlug("lsts")).toBe("lsts");
     expect(mapTokensXyzListSlug("rwas")).toBe("rwas");
     expect(mapTokensXyzListSlug("metals")).toBe("rwas");
-    expect(mapTokensXyzListSlug("etfs")).toBe("stocks");
+    expect(mapTokensXyzListSlug("etfs")).toBe("rwas");
     expect(mapTokensXyzListSlug("stocks")).toBe("stocks");
     expect(mapTokensXyzListSlug("pre-ipo-t-tokens")).toBe("stocks");
 
@@ -1146,6 +1147,41 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
         priceUsd: 0.01,
       }),
     ).toEqual(["memes"]);
+
+    // Sector-accurate secondary classification (DeFi blue-chips, AI, DePIN, ETH LSTs, ETFs)
+    expect(
+      inferSecondaryLists({ mint: SOL_MINT, symbol: "AAVE", name: "Aave", priceUsd: 160 }),
+    ).toEqual(["defi"]);
+    expect(
+      inferSecondaryLists({ mint: SOL_MINT, symbol: "LINK", name: "Chainlink", priceUsd: 15 }),
+    ).toEqual(["defi"]);
+    expect(
+      inferSecondaryLists({ mint: SOL_MINT, symbol: "RENDER", name: "Render", priceUsd: 4.5 }),
+    ).toEqual(["ai"]);
+    expect(
+      inferSecondaryLists({ mint: SOL_MINT, symbol: "FIL", name: "Filecoin", priceUsd: 3.2 }),
+    ).toEqual(["depin"]);
+    expect(
+      inferSecondaryLists({ mint: SOL_MINT, symbol: "wstETH", name: "Wrapped stETH", priceUsd: 3000 }),
+    ).toEqual(["lsts"]);
+    expect(
+      inferSecondaryLists({
+        mint: SOL_MINT,
+        symbol: "SPYon",
+        name: "SPDR S&P 500 ETF (Ondo Tokenized ETF)",
+        priceUsd: 590,
+      }),
+    ).toEqual(["rwas"]);
+
+    // Canonical 8-category primary resolution
+    expect(resolvePrimaryCategory({ symbol: "cbBTC", lists: ["majors"] })).toBe("majors");
+    expect(resolvePrimaryCategory({ symbol: "JUP", lists: ["majors", "defi", "perps"] })).toBe("defi");
+    expect(resolvePrimaryCategory({ symbol: "BONK", lists: ["majors", "memes", "perps"] })).toBe("meme");
+    expect(resolvePrimaryCategory({ symbol: "RENDER", lists: ["majors", "ai", "depin"] })).toBe("ai");
+    expect(resolvePrimaryCategory({ symbol: "JitoSOL", lists: ["lsts"] })).toBe("staking");
+    expect(resolvePrimaryCategory({ symbol: "SPYx", name: "SP500 xStock", lists: ["rwas"] })).toBe("rwa");
+    expect(resolvePrimaryCategory({ symbol: "NVDAx", name: "NVIDIA xStock", lists: ["rwas", "stocks"] })).toBe("stock");
+    expect(resolvePrimaryCategory({ symbol: "USDC", lists: ["stablecoins"] })).toBe("stable");
 
     // Uncorroborated $9.8B Jupiter-only pre-minted mcap on $405 vol -> fails closed to null
     const sanitized = sanitizeJupiterMarketMetrics({
