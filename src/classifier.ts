@@ -354,6 +354,7 @@ export function resolvePrimaryCategory(input: {
   const nm = (input.name ?? "").trim();
   const lists = new Set<CuratedListId>(input.lists ?? []);
 
+  if (upperSym === "SOL" || upperSym === "WSOL") return "majors";
   if (lists.has("stablecoins")) return "stable";
   if (lists.has("lsts") || KNOWN_ETH_LST_SYMBOLS.has(upperSym)) return "staking";
 

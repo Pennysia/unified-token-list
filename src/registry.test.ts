@@ -1174,6 +1174,7 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     ).toEqual(["rwas"]);
 
     // Canonical 8-category primary resolution
+    expect(resolvePrimaryCategory({ symbol: "SOL", lists: ["majors", "lsts", "perps"] })).toBe("majors");
     expect(resolvePrimaryCategory({ symbol: "cbBTC", lists: ["majors"] })).toBe("majors");
     expect(resolvePrimaryCategory({ symbol: "JUP", lists: ["majors", "defi", "perps"] })).toBe("defi");
     expect(resolvePrimaryCategory({ symbol: "BONK", lists: ["majors", "memes", "perps"] })).toBe("meme");
