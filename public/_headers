@@ -17,3 +17,8 @@
 /manifest.json
   Cache-Control: public, max-age=86400
   X-Content-Type-Options: nosniff
+
+/perps/*
+  Cache-Control: public, max-age=604800
+  X-Content-Type-Options: nosniff
+  Access-Control-Allow-Origin: *
