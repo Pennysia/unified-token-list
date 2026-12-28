@@ -68,7 +68,7 @@ export interface PennysiaPerpsAssetsPayload {
   readonly assets: Readonly<Record<string, PerpAssetEntry>>;
 }
 
-export const PERPS_ASSETS_VERSION = "2026-12-29.2";
+export const PERPS_ASSETS_VERSION = "2026-12-29.3";
 const SELF_PERP_ICON_BASE = "https://tokens.pennysia.com/perps";
 const perpSvg = (slug: string): string => `${SELF_PERP_ICON_BASE}/${slug}.svg`;
 
@@ -225,17 +225,18 @@ const CRYPTO_LOGOS: Readonly<Record<string, [string, string, string?]>> = {
   VAR: ["Variational", "https://coin-images.coingecko.com/coins/images/102174412/large/Logo_Black.png"],
   XTEN: ["Extended", "https://coin-images.coingecko.com/coins/images/102179927/large/extended.png"],
   PEARL: ["Pearl", "https://coin-images.coingecko.com/coins/images/102173580/large/pearl.png"],
+  MORPHO: ["Morpho", "https://coin-images.coingecko.com/coins/images/29837/large/Morpho-token-icon.png"],
+  XPL: ["Plasma", "https://coin-images.coingecko.com/coins/images/66489/large/Plasma-symbol-green-1.png"],
+  LIT: ["Lighter", "https://coin-images.coingecko.com/coins/images/71121/large/lighter.png"],
+  MON: ["Monad", "https://coin-images.coingecko.com/coins/images/38927/large/mon.png"],
+  VVV: ["Venice Token", "https://coin-images.coingecko.com/coins/images/54023/large/VVV_Token_Transparent.png"],
 };
 
 const CURATED_EXTRA_ASSETS: readonly PerpAssetEntry[] = [
   // Core Solana Spot-linked crypto perps with explicit mints
   { symbol: "SOL", name: "Solana", category: "crypto", logoUrl: null, emblem: null, spotMint: "So11111111111111111111111111111111111111112" },
   { symbol: "METADAO", name: "MetaDAO", category: "crypto", logoUrl: null, emblem: null, spotMint: "METAwkXcqyXKy1AtsSgJ8JiUHwGCafnZL38n3vYmeta" },
-  { symbol: "LIT", name: "Lighter", category: "crypto", logoUrl: null, emblem: null },
-  { symbol: "MON", name: "Monad", category: "crypto", logoUrl: null, emblem: null },
   { symbol: "MEGA", name: "MegaETH", category: "crypto", logoUrl: null, emblem: null },
-  { symbol: "XPL", name: "Plasma", category: "crypto", logoUrl: null, emblem: null },
-  { symbol: "VVV", name: "Venice Token", category: "crypto", logoUrl: null, emblem: null },
   { symbol: "2Z", name: "DoubleZero", category: "crypto", logoUrl: null, emblem: null },
   { symbol: "CHIP", name: "USD.AI", category: "crypto", logoUrl: null, emblem: null },
   { symbol: "BP", name: "Backpack", category: "crypto", logoUrl: null, emblem: null },
