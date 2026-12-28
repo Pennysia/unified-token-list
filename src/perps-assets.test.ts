@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { getPerpsAssetsPayload } from "./perps-assets.js";
+import { isValidSolanaMint, type WorkerEnv } from "./types.js";
+import { handleRequest } from "./worker.js";
+
+const VALID_CATEGORIES = new Set(["crypto", "stocks", "commodities", "fx", "indices"]);
+const VALID_FLAGS = new Set(["eu", "gb", "jp", "ch", "au", "ca", "mx", "nz", "kr", "us"]);
+
+describe("Perps Assets SSOT (/private/v1/perps/assets)", () => {
+  it("validates every alias target, category, logo host, flag code, and explicit spotMint", () => {
+    const payload = getPerpsAssetsPayload();
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.count).toBeGreaterThan(200);
+    expect(Object.keys(payload.aliases).length).toBeGreaterThan(25);
+
+    for (const [raw, alias] of Object.entries(payload.aliases)) {
+      expect(raw).toMatch(/^[A-Z0-9]{1,16}$/);
+      expect(alias.key).toMatch(/^[A-Z0-9]{1,16}$/);
+      expect([1, 1000]).toContain(alias.mult);
+    }
+
+    for (const [sym, entry] of Object.entries(payload.assets)) {
+      expect(entry.symbol).toBe(sym);
+      expect(entry.name.trim().length).toBeGreaterThan(0);
+      expect(VALID_CATEGORIES.has(entry.category)).toBe(true);
+      if (entry.logoUrl !== null) {
+        expect(entry.logoUrl.startsWith("https://coin-images.coingecko.com/")).toBe(true);
+      }
+      if (entry.emblem?.flag !== undefined) {
+        expect(VALID_FLAGS.has(entry.emblem.flag)).toBe(true);
+      }
+      if (entry.spotMint !== undefined) {
+        expect(isValidSolanaMint(entry.spotMint)).toBe(true);
+      }
+    }
+
+    // Key invariants: MetaDAO explicit mint, scale-distinct SPY/US500, FX flags
+    expect(payload.assets["METADAO"]?.spotMint).toBe(
+      "METAwkXcqyXKy1AtsSgJ8JiUHwGCafnZL38n3vYmeta",
+    );
+    expect(payload.aliases["SPY"]).toBeUndefined();
+    expect(payload.aliases["QQQ"]).toBeUndefined();
+    expect(payload.aliases["SKHY"]).toBeUndefined();
+    expect(payload.aliases["1000LUNC"]).toEqual({ key: "LUNC", mult: 1000 });
+    expect(payload.assets["EURUSD"]?.emblem?.flag).toBe("eu");
+    expect(payload.assets["GBPUSD"]?.emblem?.flag).toBe("gb");
+    expect(payload.assets["USDJPY"]?.emblem?.flag).toBe("jp");
+  });
+
+  it("gates GET /private/v1/perps/assets with Bearer auth and supports 304 ETag caching", async () => {
+    const env: WorkerEnv = { PENNYSIA_TOKENS_API_KEY: "test-secret-key-123" };
+
+    const unauth = await handleRequest(
+      new Request("https://tokens.pennysia.com/private/v1/perps/assets"),
+      env,
+    );
+    expect(unauth.status).toBe(404);
+
+    const okRes = await handleRequest(
+      new Request("https://tokens.pennysia.com/private/v1/perps/assets", {
+        headers: { authorization: "Bearer test-secret-key-123" },
+      }),
+      env,
+    );
+    expect(okRes.status).toBe(200);
+    const etag = okRes.headers.get("etag");
+    expect(etag).toBeTruthy();
+    const body = (await okRes.json()) as { count: number; assets: Record<string, unknown> };
+    expect(body.count).toBeGreaterThan(200);
+    expect(body.assets["XAU"]).toBeDefined();
+
+    const notMod = await handleRequest(
+      new Request("https://tokens.pennysia.com/private/v1/perps/assets", {
+        headers: {
+          authorization: "Bearer test-secret-key-123",
+          "if-none-match": etag ?? "",
+        },
+      }),
+      env,
+    );
+    expect(notMod.status).toBe(304);
+  });
+});

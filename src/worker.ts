@@ -17,6 +17,7 @@ import {
   runScheduledVerificationSweep,
 } from "./d1-store.js";
 import { classifyTokenOrigin, computeTokenRiskFlags } from "./filtration.js";
+import { getPerpsAssetsPayload } from "./perps-assets.js";
 import {
   deleteLiveOverride,
   type GetPrivateRegistryOptions,
@@ -954,6 +955,42 @@ export async function handleRequest(
 
     return jsonResponse(ssot, 200, {
       etag: ssot.etag,
+      "cache-control": "private, no-cache",
+    });
+  }
+
+  if (pathname === "/private/v1/perps/assets" && method === "GET") {
+    const authorized = await verifyBearerSecret(
+      request,
+      env.PENNYSIA_TOKENS_API_KEY,
+    );
+    if (!authorized) {
+      return opaqueNotFound();
+    }
+
+    const perpsAssets = getPerpsAssetsPayload();
+    const ifNoneMatch = request.headers.get("if-none-match")?.trim();
+    if (
+      ifNoneMatch &&
+      ifNoneMatch
+        .split(",")
+        .map((tag) => tag.trim())
+        .some((tag) => tag === perpsAssets.etag || tag === "*")
+    ) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          etag: perpsAssets.etag,
+          "cache-control": "private, no-cache",
+          "strict-transport-security": "max-age=31536000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-robots-tag": "noindex, nofollow",
+        },
+      });
+    }
+
+    return jsonResponse(perpsAssets, 200, {
+      etag: perpsAssets.etag,
       "cache-control": "private, no-cache",
     });
   }
