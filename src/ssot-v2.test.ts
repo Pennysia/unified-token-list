@@ -62,6 +62,18 @@ describe("Pennysia Tokens SSOT v2 (/private/v2/tokens)", () => {
               stats24h: { buyVolume: 120_000.4567, sellVolume: 80_000.1234, priceChange: 5.1234567 },
               tags: ["verified"],
             },
+            {
+              id: "LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L",
+              symbol: "LINK",
+              name: "Chainlink Token",
+              decimals: 9,
+              usdPrice: 7.5,
+              mcap: 5_000_000_000,
+              liquidity: 150_000,
+              holderCount: 6_700,
+              stats24h: { buyVolume: 150, sellVolume: 0, priceChange: -1.2 },
+              tags: ["verified"],
+            },
           ]),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -149,6 +161,18 @@ describe("Pennysia Tokens SSOT v2 (/private/v2/tokens)", () => {
     expect(useless?.market.marketCapUsd).toBe(123_456_789.12);
     expect(useless?.market.liquidityUsd).toBe(450_000.99);
     expect(useless?.market.change24hPct).toBe(5.1235);
+
+    // Dust Solana volume (< $5,000/24h) suppresses noisy 0%/100% buySharePct to null,
+    // and canonical bridged mints carry accurate bridged-asset origin metadata
+    const link = body.tokens.find(
+      (t) => t.mint === "LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L",
+    ) as
+      | (typeof body.tokens)[number] & { originLabel?: string }
+      | undefined;
+    expect(link?.origin).toBe("bridged-asset");
+    expect(link?.originLabel).toBe("Chainlink CCIP Bridge (Ethereum)");
+    expect(link?.market.buyVolume24hUsd).toBe(150);
+    expect(link?.market.buySharePct).toBeNull();
 
     // Compact sparkline rounding to 5 significant digits
     const rounded = toSsotApiSnapshot({

@@ -220,6 +220,57 @@ const BRIDGED_ASSET_MATCHERS: ReadonlyArray<{ re: RegExp; id: string; name: stri
   { re: /\b(wrapped|bridged|canonical|layerzero|oft|cctp)\b/i, id: "bridge", name: "Canonical Bridge", label: "Cross-Chain Canonical Bridge" },
 ];
 
+const CANONICAL_BRIDGED_MINTS: ReadonlyMap<
+  string,
+  { id: string; name: string; label: string; detail: string }
+> = new Map([
+  [
+    "LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L",
+    {
+      id: "ccip",
+      name: "Chainlink CCIP",
+      label: "Chainlink CCIP Bridge (Ethereum)",
+      detail: "Canonical Chainlink (LINK) bridged from Ethereum via Chainlink CCIP",
+    },
+  ],
+  [
+    "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
+    {
+      id: "omnibridge",
+      name: "OmniBridge",
+      label: "OmniBridge (Zcash)",
+      detail: "Canonical Zcash (ZEC) bridged to Solana via OmniBridge",
+    },
+  ],
+  [
+    "9fQdbtgJDvBXAX9QefbsSXBiEzMsv79ve4Lj7cbJeh2M",
+    {
+      id: "layerzero",
+      name: "LayerZero",
+      label: "LayerZero OFT (Canton)",
+      detail: "Canton Coin (CC) bridged to Solana via LayerZero OFT",
+    },
+  ],
+  [
+    "GThUuvC3NMqgJbu5PKCa1NnrPFSPwQehRjt656p4JTub",
+    {
+      id: "layerzero",
+      name: "LayerZero",
+      label: "LayerZero OFT (GateChain)",
+      detail: "GateToken (GT) bridged to Solana via LayerZero OFT",
+    },
+  ],
+  [
+    "PEPEqnuuCDbBC89p1u9vpnP1KQ2oj1xTcQBsjt9X55m",
+    {
+      id: "bridge",
+      name: "Canonical Bridge",
+      label: "Cross-Chain Bridge (Ethereum)",
+      detail: "Ethereum PEPE bridged to Solana",
+    },
+  ],
+]);
+
 const LST_POOL_MATCHERS: ReadonlyArray<{ re: RegExp; id: string; name: string }> = [
   { re: /\bjitosol\b|\bjito\b/i, id: "jito", name: "Jito" },
   { re: /\bmsol\b|\bmarinade\b/i, id: "marinade", name: "Marinade" },
@@ -438,6 +489,21 @@ export function classifyTokenOrigin(input: {
       issuer: lstIssuer,
       expectedIssuerAuthority: true,
       authorityContext: "Stake Pool Program",
+      isMintRedeemRwa: false,
+    };
+  }
+
+  const canonicalBridge = CANONICAL_BRIDGED_MINTS.get(input.mint);
+  if (canonicalBridge) {
+    return {
+      origin: {
+        category: "bridged-asset",
+        label: canonicalBridge.label,
+        detail: canonicalBridge.detail,
+      },
+      issuer: { id: canonicalBridge.id, name: canonicalBridge.name, kind: "bridge" },
+      expectedIssuerAuthority: true,
+      authorityContext: "Bridge Custodian",
       isMintRedeemRwa: false,
     };
   }

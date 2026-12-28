@@ -4,6 +4,7 @@ import { createLiveTickToken } from "./auth.js";
 import {
   classifyJupiterTags,
   inferSecondaryLists,
+  PRIMARY_MARKET_CATEGORIES,
   resolvePrimaryCategory,
   sanitizeJupiterMarketMetrics,
 } from "./classifier.js";
@@ -1173,7 +1174,17 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
       }),
     ).toEqual(["rwas"]);
 
-    // Canonical 8-category primary resolution
+    // Canonical 8-category primary resolution & core-first taxonomy order
+    expect(PRIMARY_MARKET_CATEGORIES).toEqual([
+      "majors",
+      "stable",
+      "stock",
+      "rwa",
+      "staking",
+      "defi",
+      "ai",
+      "meme",
+    ]);
     expect(resolvePrimaryCategory({ symbol: "SOL", lists: ["majors", "lsts", "perps"] })).toBe("majors");
     expect(resolvePrimaryCategory({ symbol: "cbBTC", lists: ["majors"] })).toBe("majors");
     expect(resolvePrimaryCategory({ symbol: "JUP", lists: ["majors", "defi", "perps"] })).toBe("defi");
@@ -1183,6 +1194,76 @@ describe("multi-source merge, exact /private/v1/tokens contract & RPC", () => {
     expect(resolvePrimaryCategory({ symbol: "SPYx", name: "SP500 xStock", lists: ["rwas"] })).toBe("rwa");
     expect(resolvePrimaryCategory({ symbol: "NVDAx", name: "NVIDIA xStock", lists: ["rwas", "stocks"] })).toBe("stock");
     expect(resolvePrimaryCategory({ symbol: "USDC", lists: ["stablecoins"] })).toBe("stable");
+
+    // Meme-name guard prevents meme tokens with gold/treasury/USD/SOL names from leaking into RWA/stable/staking
+    expect(resolvePrimaryCategory({ symbol: "PEPEGOLD", name: "Pepe Gold", lists: [] })).toBe("meme");
+    expect(resolvePrimaryCategory({ symbol: "DOGETBILL", name: "Doge Treasury", lists: ["memes"] })).toBe("meme");
+    expect(
+      inferSecondaryLists({ mint: SOL_MINT, symbol: "PEPEGOLD", name: "Pepe Gold", priceUsd: 0.02 }),
+    ).toEqual(["memes"]);
+    expect(
+      inferSecondaryLists({ mint: SOL_MINT, symbol: "DOGEUSD", name: "Doge Dollar", priceUsd: 1.0 }),
+    ).toEqual(["memes"]);
+    expect(
+      inferSecondaryLists({ mint: SOL_MINT, symbol: "INUSOL", name: "Inu Staked SOL", priceUsd: 80 }),
+    ).toEqual(["memes"]);
+
+    // Canonical bridged cross-chain mints resolve to bridged-asset origin labels
+    const linkOrigin = classifyTokenOrigin({
+      mint: "LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L",
+      symbol: "LINK",
+      name: "Chainlink Token",
+      lists: ["majors", "defi"],
+      sources: ["pennysia", "jupiter"],
+      launchpad: null,
+    });
+    expect(linkOrigin.origin.category).toBe("bridged-asset");
+    expect(linkOrigin.origin.label).toBe("Chainlink CCIP Bridge (Ethereum)");
+    expect(linkOrigin.expectedIssuerAuthority).toBe(true);
+
+    const zecOrigin = classifyTokenOrigin({
+      mint: "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
+      symbol: "ZEC",
+      name: "Zcash",
+      lists: ["majors"],
+      sources: ["pennysia", "jupiter"],
+      launchpad: null,
+    });
+    expect(zecOrigin.origin.category).toBe("bridged-asset");
+    expect(zecOrigin.origin.label).toBe("OmniBridge (Zcash)");
+
+    const ccOrigin = classifyTokenOrigin({
+      mint: "9fQdbtgJDvBXAX9QefbsSXBiEzMsv79ve4Lj7cbJeh2M",
+      symbol: "CC",
+      name: "Canton Coin",
+      lists: ["majors"],
+      sources: ["jupiter"],
+      launchpad: null,
+    });
+    expect(ccOrigin.origin.category).toBe("bridged-asset");
+    expect(ccOrigin.origin.label).toBe("LayerZero OFT (Canton)");
+
+    const gtOrigin = classifyTokenOrigin({
+      mint: "GThUuvC3NMqgJbu5PKCa1NnrPFSPwQehRjt656p4JTub",
+      symbol: "GT",
+      name: "Gate",
+      lists: ["majors"],
+      sources: ["pennysia", "jupiter"],
+      launchpad: null,
+    });
+    expect(gtOrigin.origin.category).toBe("bridged-asset");
+    expect(gtOrigin.origin.label).toBe("LayerZero OFT (GateChain)");
+
+    const pepeOrigin = classifyTokenOrigin({
+      mint: "PEPEqnuuCDbBC89p1u9vpnP1KQ2oj1xTcQBsjt9X55m",
+      symbol: "PEPE",
+      name: "Pepe",
+      lists: ["memes"],
+      sources: ["jupiter"],
+      launchpad: null,
+    });
+    expect(pepeOrigin.origin.category).toBe("bridged-asset");
+    expect(pepeOrigin.origin.label).toBe("Cross-Chain Bridge (Ethereum)");
 
     // Uncorroborated $9.8B Jupiter-only pre-minted mcap on $405 vol -> fails closed to null
     const sanitized = sanitizeJupiterMarketMetrics({

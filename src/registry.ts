@@ -1329,10 +1329,11 @@ export function buildRegistrySnapshot(
       solanaVolume24hUsd: safeJup.volume24hUsd,
       buyVolume24hUsd,
       sellVolume24hUsd,
+      // Suppress noisy 0%/100% buy-flow ratios on dust Solana volume (< $5,000/24h)
       buySharePct:
         buyVolume24hUsd !== null &&
         sellVolume24hUsd !== null &&
-        buyVolume24hUsd + sellVolume24hUsd > 0
+        buyVolume24hUsd + sellVolume24hUsd >= 5_000
           ? Math.round(
               (buyVolume24hUsd / (buyVolume24hUsd + sellVolume24hUsd)) * 1000,
             ) / 10

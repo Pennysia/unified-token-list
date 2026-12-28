@@ -325,15 +325,21 @@ const KNOWN_MEME_SYMBOLS = new Set([
 
 const ONDO_STOCK_SYMBOL_RE = /^[A-Z0-9]{2,8}on$/;
 const XSTOCK_SYMBOL_RE = /^[A-Z0-9]{2,6}x$/;
+const MEME_NAME_RE = /\b(inu|doge|pepe|shiba|dogwif|meme|wojak)\b/i;
 
-/** Canonical 8-category primary market taxonomy shared across Pennysia products. */
+function isMemeNamedToken(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return MEME_NAME_RE.test(lower) || lower.includes("cat in a");
+}
+
+/** Canonical 8-category primary market taxonomy shared across Pennysia products (core-first order). */
 export const PRIMARY_MARKET_CATEGORIES = [
   "majors",
-  "defi",
   "stable",
   "stock",
   "rwa",
   "staking",
+  "defi",
   "ai",
   "meme",
 ] as const;
@@ -358,17 +364,20 @@ export function resolvePrimaryCategory(input: {
   if (lists.has("stablecoins")) return "stable";
   if (lists.has("lsts") || KNOWN_ETH_LST_SYMBOLS.has(upperSym)) return "staking";
 
+  const isMemeNamed = isMemeNamedToken(nm);
   const isRwaFundOrMetal =
     KNOWN_RWA_FUND_OR_METAL_SYMBOLS.has(upperSym) ||
-    /\b(etf|index fund|treasury|t-bill|money market|reinsurance|bond|credit|gold|silver)\b/i.test(
-      nm,
-    );
+    (!isMemeNamed &&
+      !lists.has("memes") &&
+      /\b(etf|index fund|treasury|t-bill|money market|reinsurance|bond|credit|gold|silver)\b/i.test(
+        nm,
+      ));
 
   if (lists.has("stocks")) {
     return isRwaFundOrMetal ? "rwa" : "stock";
   }
   if (lists.has("rwas") || isRwaFundOrMetal) return "rwa";
-  if (lists.has("memes") || KNOWN_MEME_SYMBOLS.has(upperSym)) return "meme";
+  if (lists.has("memes") || KNOWN_MEME_SYMBOLS.has(upperSym) || isMemeNamed) return "meme";
   if (
     lists.has("ai") ||
     lists.has("depin") ||
@@ -435,8 +444,11 @@ export function inferSecondaryLists(input: {
     return ["depin"];
   }
 
+  const isMemeNamed = isMemeNamedToken(nm);
+
   // 4. Yield-bearing / fiat-referenced stablecoins trading near fiat par
   if (
+    !isMemeNamed &&
     priceUsd !== null &&
     priceUsd >= 0.7 &&
     priceUsd <= 1.4 &&
@@ -447,6 +459,7 @@ export function inferSecondaryLists(input: {
 
   // 5. Liquid staked SOL tokens (verified *SOL symbols with realistic SOL price)
   if (
+    !isMemeNamed &&
     sym.length >= 4 &&
     /sol$/i.test(sym) &&
     priceUsd !== null &&
@@ -459,9 +472,10 @@ export function inferSecondaryLists(input: {
   // 6. Tokenized ETFs, treasury funds, commodities (RWAs) vs individual equities (Stocks)
   const isFundOrCommodity =
     KNOWN_RWA_FUND_OR_METAL_SYMBOLS.has(upperSym) ||
-    /\b(etf|index fund|reinsurance|treasury|t-bill|bond|gold|silver|credit|money market|liquidstone|blackrock|apollo|vaneck|superstate|centrifuge|spiko|matrixdock|pax gold|tether gold|hastra|vnxau|digital gold)\b/i.test(
-      nm,
-    );
+    (!isMemeNamed &&
+      /\b(etf|index fund|reinsurance|treasury|t-bill|bond|gold|silver|credit|money market|liquidstone|blackrock|apollo|vaneck|superstate|centrifuge|spiko|matrixdock|pax gold|tether gold|hastra|vnxau|digital gold)\b/i.test(
+        nm,
+      ));
 
   if (isFundOrCommodity) {
     return ["rwas"];
