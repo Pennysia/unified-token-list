@@ -50,10 +50,27 @@ describe("Perps Assets SSOT (/private/v1/perps/assets)", () => {
       }
     }
 
-    // Key invariants: MetaDAO explicit mint, scale-distinct SPY/US500, stacked FX flags
+    // Key invariants: MetaDAO & canonical Spot mint links, scale-distinct SPY/US500, stacked FX flags
     expect(payload.assets["METADAO"]?.spotMint).toBe(
       "METAwkXcqyXKy1AtsSgJ8JiUHwGCafnZL38n3vYmeta",
     );
+    expect(payload.assets["BTC"]?.spotMint).toBe(
+      "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
+    );
+    expect(payload.assets["ETH"]?.spotMint).toBe(
+      "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
+    );
+    expect(payload.assets["NVDA"]?.spotMint).toBe(
+      "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+    );
+    expect(payload.assets["XAU"]?.spotMint).toBe(
+      "AymATz4TCL9sWNEEV9Kvyz45CHVhDZ6kUgjTJPzLpU9P",
+    );
+    expect(payload.assets["JUP"]?.spotMint).toBe(
+      "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    );
+    const linkedSpotCount = Object.values(payload.assets).filter((a) => a.spotMint !== undefined).length;
+    expect(linkedSpotCount).toBeGreaterThanOrEqual(120);
     expect(payload.aliases["SPY"]).toBeUndefined();
     expect(payload.aliases["QQQ"]).toBeUndefined();
     expect(payload.aliases["SKHY"]).toBeUndefined();

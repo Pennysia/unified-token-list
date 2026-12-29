@@ -68,7 +68,7 @@ export interface PennysiaPerpsAssetsPayload {
   readonly assets: Readonly<Record<string, PerpAssetEntry>>;
 }
 
-export const PERPS_ASSETS_VERSION = "2026-12-30.1";
+export const PERPS_ASSETS_VERSION = "2026-12-30.2";
 const SELF_PERP_ICON_BASE = "https://tokens.pennysia.com/perps";
 const perpSvg = (slug: string): string => `${SELF_PERP_ICON_BASE}/${slug}.svg`;
 
@@ -389,6 +389,141 @@ const CURATED_EXTRA_ASSETS: readonly PerpAssetEntry[] = [
   { symbol: "PURRDAT", name: "Hyperliquid Strategies", category: "stocks", logoUrl: `${SELF_PERP_ICON_BASE}/purrdat.webp`, emblem: { glyph: "PR", kind: "equity" } },
 ];
 
+/**
+ * Price-verified canonical Solana Spot mints for Spot-backed perpetual markets.
+ * Used to unify `/markets/<SPOT_SYMBOL>` and `/markets/<SPOT_SYMBOL>?mode=perps` into one page.
+ */
+const PERP_SPOT_MINTS: Readonly<Record<string, readonly [string, string, PerpAssetCategory]>> = {
+  "2Z": ["J6pQQ3FAcJQeWPPGppWRb4nM8jU3wLyYbRrLh7feMfvd", "DoubleZero", "crypto"],
+  AAPL: ["XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp", "Apple", "stocks"],
+  AAVE: ["AavE1kKKnesPw4MuRJmJ9jZs9QzEE8CPxQ3ViczUDfc1", "Aave", "crypto"],
+  AMD: ["AMD8XwJXgQ9WV45Wyj9yFLejxzf2J6VM1PJY8bJEjeES", "AMD", "stocks"],
+  AMZN: ["Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg", "Amazon", "stocks"],
+  ANSEM: ["9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump", "The Black Bull", "crypto"],
+  ANT: ["XsYzw7XHj8K2WHeoeNQVyevMmzjzXfcJ8tQ4FmdN1DL", "Anthropic", "stocks"],
+  APE: ["C1MHyoTJpRTeS9AQCyspNVu2EWAYCZwmJ1jNkEArFP1f", "ApeCoin", "crypto"],
+  ARB: ["ARBzQTYDCW2KnVEjs1Mc81LekB1ibVFZKbSVmorkoT9d", "Arbitrum", "crypto"],
+  ARC: ["61V8vBaqAGMpgDQi4JcAwo1dmBGHsyhzodcPqnEVpump", "AI Rig Complex", "crypto"],
+  ARM: ["ARMbSB1MBRQrY6PNMao1HdQ431VafC6JRJCsGZ2Yv3iJ", "Arm Holdings", "stocks"],
+  ASTER: ["ASTERYpc2EhivYWSbtuWPuCMdXtZGmHwtH93NqYVw45Z", "Aster", "crypto"],
+  AVAX: ["avaxGHCq3T7hoxd73oY2KY9hJSTaeMibXvHy5KNzh5D", "Avalanche", "crypto"],
+  AVGO: ["XsgSaSvNSqLTtFuyWPBhK9196Xb9Bbdyjj4fH3cPJGo", "Broadcom", "stocks"],
+  BABA: ["BABANGA4JE7Kkam4nTrALAwAVgsNJUuFJnnkF7S16BZp", "Alibaba", "stocks"],
+  BB: ["BBosJLw8ZzoATiEyywiifx7AgmrD2Cm3XjFWbhbRhChy", "BlackBerry", "stocks"],
+  BE: ["BEBVfXZ8uCxRBuunEbW9wcq9r7W9ySNo14oJBJkDgpZx", "Bloom Energy", "stocks"],
+  BIO: ["bioJ9JTqW62MLz7UKHU69gtKhPpGi1BQhccj2kmSvUJ", "BIO", "crypto"],
+  BMNR: ["MYXqkDYbzr7vjXAz2BapR4AiYRXzoikGirrLoRzondo", "BitMine Immersion", "stocks"],
+  BOME: ["ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82", "BOOK OF MEME", "crypto"],
+  BONK: ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "Bonk", "crypto"],
+  BOT: ["BoTx8y9ynfdxf5ZjWtCoBVkff52qKA82ysaLU8ZM6d8T", "RoboStrategy", "stocks"],
+  BP: ["BPxxfRCXkUVhig4HS1Lh7kZqV6SPJhzfEk4x6fVBjPCy", "Backpack", "crypto"],
+  BTC: ["cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", "Bitcoin", "crypto"],
+  CAKE: ["4qQeZ5LwSz6HuupUu8jCtgXyW1mYQcNbFAW1sWZp89HL", "PancakeSwap", "crypto"],
+  CBRS: ["CBRSFBbQPpp77NpMcwbTN6fhBHmZM94oFLJvruytw4Fi", "Cerebras Systems", "stocks"],
+  CC: ["9fQdbtgJDvBXAX9QefbsSXBiEzMsv79ve4Lj7cbJeh2M", "Canton Coin", "crypto"],
+  CHIP: ["chipCAT7vi5CZtbZsn9z7iMPXvFwyAnKz3QFu8XVuHm", "USD.AI", "crypto"],
+  COIN: ["Xs7ZdzSHLU9ftNJsii5fCeJhoRWSC32SQGzGQtePxNu", "Coinbase", "stocks"],
+  COST: ["CZEB3WNZuF2Yz1z2H81RcCk8T7fsw82KB33zqamASVsg", "Costco", "stocks"],
+  CRCL: ["XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1", "Circle", "stocks"],
+  CRWV: ["CRWVJeR2yEZuDUKYfGuKCHvLz8ywn4LGvovHfy5WiFmi", "CoreWeave", "stocks"],
+  DELL: ["DELL2aRKQz7DMq5DrKLtkn47ZCnbxXPZXrSGbkmd13wy", "Dell Technologies", "stocks"],
+  DKNG: ["DKNGQFNGQmoBdXSRGKJ8tTu7uPDasw5JDcfMmWniNfow", "DraftKings", "stocks"],
+  DOGE: ["DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R", "Dogecoin", "crypto"],
+  DRAM: ["DRAMjSWR7HRfJKjRkvQWYL2bcaejaVhuxEcjf4pAY4Cw", "Roundhill Memory ETF", "indices"],
+  ENA: ["72QvBVwpxqmheEPfaCwWSWqEFsUy3rhWt6JhQBMNTwD1", "Ethena", "crypto"],
+  ETH: ["7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", "Ethereum", "crypto"],
+  EWY: ["EWY4owSJYMpwN33qGDu5gGxpkQkpMJu8ZUsQJaNZG5dv", "iShares MSCI South Korea ETF", "indices"],
+  FARTCOIN: ["9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump", "Fartcoin", "crypto"],
+  GME: ["Xsf9mBktVB9BSU5kf4nHxPq5hCBJ2j2ui3ecFGxPRGc", "GameStop", "stocks"],
+  GOOGL: ["XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN", "Alphabet", "stocks"],
+  GRASS: ["Grass7B4RdKfBCjTKgSqnXkqjwiGvQyFbuSCUJr3XXjs", "Grass", "crypto"],
+  GRIFFAIN: ["KENJSUYLASHUMfHyy5o4Hp2FdNqZg1AsUPhfH2kYvEP", "Griffain", "crypto"],
+  HIMS: ["HiMSSzzwkZkrXJ4PGVJRdtfLaANeAztjjcgk5Dxe7Lwx", "Hims & Hers Health", "stocks"],
+  HOOD: ["XsvNBAYkrDRNhA7wPHQfX3ZUXZyZLdnCQDfHZ56bzpg", "Robinhood", "stocks"],
+  HYPE: ["98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g", "Hyperliquid", "crypto"],
+  IBM: ["BMKdM4yUxX12moFqVk195k7coMbaybd4RUKCUdm7D1Sk", "IBM", "stocks"],
+  INJ: ["1NJMqVM4PadjuzYmeB7zV7q7DV8oB3ExaQCd9x6KsLz", "Injective", "crypto"],
+  INTC: ["XshPgPdXFRWB8tP1j82rebb2Q9rPgGX37RuqzohmArM", "Intel", "stocks"],
+  IREN: ["RENzhrJQgmAnfcLhU1U5XwAMc6TC15UA6jCbPBaasnj", "IREN", "stocks"],
+  JTO: ["jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", "Jito", "crypto"],
+  JUP: ["JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", "Jupiter", "crypto"],
+  LINK: ["LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L", "Chainlink", "crypto"],
+  LIT: ["EicWvteVi2fWepEzS3FYWsnuPoP6caZfjnKqNvydLjCH", "Lighter", "crypto"],
+  LLY: ["LLYuwZ33keFihgwoxXsBawy31AiRFLFSva32TYq5TvD", "Eli Lilly", "stocks"],
+  ME: ["MEFNBXixkEbait3xn9bkm8WsJzXtVsaJEn4c8Sam21u", "Magic Eden", "crypto"],
+  MEGA: ["megaA5QDK1qLXtjpvg9oCFMvxT9d5BCMrVTBddnM5kV", "MegaETH", "crypto"],
+  MELANIA: ["FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P", "Melania Meme", "crypto"],
+  MET: ["METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL", "Meteora", "crypto"],
+  META: ["Xsa62P5mvPszXL1krVUnU5ar38bBSVcWAB6fmPCo5Zu", "Meta Platforms", "stocks"],
+  METADAO: ["METAwkXcqyXKy1AtsSgJ8JiUHwGCafnZL38n3vYmeta", "MetaDAO", "crypto"],
+  MNT: ["4SoQ8UkWfeDH47T56PA53CZCeW4KytYCiU65CwBWoJUt", "Mantle", "crypto"],
+  MON: ["CrAr4RRJMBVwRsZtT62pEhfA9H5utymC2mVx8e7FreP2", "Monad", "crypto"],
+  MOODENG: ["ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY", "Moo Deng", "crypto"],
+  MORPHO: ["Morpho2VPeTr2E1Jx6monxCzF7mqwUnjz74RdwLXYyP", "Morpho", "crypto"],
+  MRNA: ["MRNAzXzhNcaEXJPibHEn8cd4vyekCDiivTyEwswLUCT", "Moderna", "stocks"],
+  MRVL: ["MRVLSjkR2ceUBukujaD3xCyHP1H3B2SzpsNTZF546jo", "Marvell Technology", "stocks"],
+  MSFT: ["XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX", "Microsoft", "stocks"],
+  MSTR: ["XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ", "MicroStrategy", "stocks"],
+  MU: ["MUxEsUKSMACyw5fZf68wxf5FLnZVhtU9CwH8uNNGay1", "Micron", "stocks"],
+  NBIS: ["NBiSF3UaVUFtRzHwAfxyHsBCAZWGEKnMpewAE4oh7BG", "Nebius Group", "stocks"],
+  NEAR: ["3ZLekZYq2qkZiSpnSvabjit34tUkjSwD1JFuW9as9wBG", "NEAR Protocol", "crypto"],
+  NET: ["NETqruv6aqCknkyHpuMCBiBM3kxkhTEMPqhqNNUWFUe", "Cloudflare", "stocks"],
+  NVDA: ["Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh", "NVIDIA", "stocks"],
+  ONDO: ["ondohH8Vssxiqcy5u6Efi4AYN17KZrzQtv2a91dnrgW", "Ondo", "crypto"],
+  ORCA: ["orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE", "Orca", "crypto"],
+  ORCL: ["GmDADFpfwjfzZq9MfCafMDTS69MgVjtzD7Fd9a4ondo", "Oracle", "stocks"],
+  ORE: ["oreoU2P8bN6jkk3jbaiVxYnG1dCXcYxwhwyK9jSybcp", "ORE", "crypto"],
+  PENGU: ["2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "Pudgy Penguins", "crypto"],
+  PEPE: ["PEPEqnuuCDbBC89p1u9vpnP1KQ2oj1xTcQBsjt9X55m", "Pepe", "crypto"],
+  PIPPIN: ["Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump", "Pippin", "crypto"],
+  PLTR: ["XsoBhf2ufR8fTyNSjqfU71DYGaE6Z3SUGAidpzriAA4", "Palantir", "stocks"],
+  PONS: ["poNSfquKq512ApeYjVghwViSun4x1MhCqHVH2Paq4jN", "Pons", "crypto"],
+  POPCAT: ["7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr", "Popcat", "crypto"],
+  PUMP: ["pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn", "Pump.fun", "crypto"],
+  PYTH: ["HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3", "Pyth Network", "crypto"],
+  QNT: ["qntUzPUsJ51abNP7VYNxkmsQ4RnvEZAhavUxsCxpxH4", "Quant", "crypto"],
+  QQQ: ["Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ", "Invesco QQQ ETF", "indices"],
+  RAY: ["4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", "Raydium", "crypto"],
+  RDDT: ["RDDTGbhHwVXfyCvQMXzzowKjf5qrYBZAnehoXW83ooh", "Reddit", "stocks"],
+  RENDER: ["rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof", "Render", "crypto"],
+  RIVN: ["RcZmt84VMJv9bDhKqmw1uWDahYrUT468VwAChTnfD8p", "Rivian", "stocks"],
+  RKLB: ["RKLBnAXGqv31iZomqsuAWkQm1aqC7JwwvbCfzGdqAhz", "Rocket Lab", "stocks"],
+  S: ["3rQK45d1ojXR7vtvCmeNjKKVycnVWqaVcP3zk1G39RJR", "Sonic", "crypto"],
+  SHIB: ["shib5gSoVKPjwkXrxRk7SbQFzb2R9rQB3TgQWYX4RwW", "Shiba Inu", "crypto"],
+  SKHY: ["SKHYhSjuRWHgikq8eRKbtBbpABgJSkd7ytQV14i9EQ3", "SK Hynix (DR)", "stocks"],
+  SKR: ["SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3", "Seeker", "crypto"],
+  SNDK: ["SNDKbwMUQvZhnLnxLduradgLHG5KrPuKwpnrkkGRhfH", "SanDisk", "stocks"],
+  SOL: ["So11111111111111111111111111111111111111112", "Solana", "crypto"],
+  SPCX: ["Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8", "SpaceX", "stocks"],
+  SPX: ["J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr", "SPX6900", "crypto"],
+  SPY: ["XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W", "SPDR S&P 500 ETF", "indices"],
+  STONK: ["6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx", "STONK", "crypto"],
+  STRC: ["Xs78JED6PFZxWc2wCEPspZW9kL3Se5J7L5TChKgsidH", "Strategy Preferred (STRC)", "stocks"],
+  STRK: ["HsRpHQn6VbyMs5b5j5SV6xQ2VvpvvCCzu19GjytVSCoz", "Starknet", "crypto"],
+  SUI: ["suifhC9gU1VbJAPYPTBkHJyyyStKGLLYPVDTmPoqbvA", "Sui", "crypto"],
+  TAO: ["taoC6xyv2v8tDLcev4uaGUgV4vdQsWJrGft2kcBRrBY", "Bittensor", "crypto"],
+  TQQQ: ["XsjQP3iMAaQ3kQScQKthQpx9ALRbjKAjQtHg6TFomoc", "TQQQ", "indices"],
+  TRUMP: ["6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN", "Official Trump", "crypto"],
+  TRX: ["GbbesPbaYh5uiAZSYNXTc7w9jty1rpg3P9L4JeN4LkKc", "TRON", "crypto"],
+  TSLA: ["XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB", "Tesla", "stocks"],
+  TSM: ["XsafvsGtzFqqHgTnA3aPC83EAMkacU5mcGtcSayhpVV", "TSMC", "stocks"],
+  TTWO: ["TTWofwAge91oFhZs7kpQdyrVRkmevgM88xijGvQFbKo", "Take-Two Interactive", "stocks"],
+  UNI: ["uniHfuPhEQSrtpzXpJZDCSq53yaejKKpNhFUiKoHKHV", "Uniswap", "crypto"],
+  USELESS: ["Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk", "Useless Coin", "crypto"],
+  VIRTUAL: ["3iQL8BFS2vE7mww4ehAqQHAsbmRNCrPxizWAT2Zfyr9y", "Virtuals Protocol", "crypto"],
+  VVV: ["VVV4UdRywr7SLafPHzqXwRCw7myXkmgCtitXUvj8g8c", "Venice Token", "crypto"],
+  W: ["85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ", "Wormhole", "crypto"],
+  WEN: ["WENAZ2WyPbmgvUcKfQ8hyMDfBQP9bZ65hsZ5KTFrRGZ", "Wendy's", "stocks"],
+  WIF: ["EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "dogwifhat", "crypto"],
+  WLD: ["WLDTE73PPdfFFjhpBz8Yuhvx5N45gvgEgyMXqwa3rFn", "Worldcoin", "crypto"],
+  WLFI: ["WLFinEv6ypjkczcS83FZqFpgFZYwQXutRbxGe7oC16g", "World Liberty Financial", "crypto"],
+  XAU: ["AymATz4TCL9sWNEEV9Kvyz45CHVhDZ6kUgjTJPzLpU9P", "Gold (1 oz)", "commodities"],
+  XMR: ["WXMRyRZhsa19ety5erZhHg4N3xj3EVN92u94422teJp", "Monero", "crypto"],
+  XPL: ["XPLTrL1ZH3tZJBdFWbbtrNjK9qoqZWfuhQJnXibbdfT", "Plasma", "crypto"],
+  ZEC: ["A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS", "Zcash", "crypto"],
+  ZETA: ["BdpN5F9DQwm3rFbzT3xJiCLeUbjQHUphLCKEKfYPtnaK", "ZetaChain", "crypto"],
+};
+
 let cachedPayload: PennysiaPerpsAssetsPayload | null = null;
 
 /** Builds the deterministic, immutable SSOT payload for `GET /private/v1/perps/assets`. */
@@ -396,17 +531,24 @@ export function getPerpsAssetsPayload(): PennysiaPerpsAssetsPayload {
   if (cachedPayload !== null) return cachedPayload;
   const assets: Record<string, PerpAssetEntry> = {};
   for (const [symbol, [name, logoUrl, spotMint]] of Object.entries(CRYPTO_LOGOS)) {
+    const linkedMint = spotMint ?? PERP_SPOT_MINTS[symbol]?.[0];
     assets[symbol] = {
       symbol,
       name,
       category: "crypto",
       logoUrl,
       emblem: null,
-      ...(spotMint ? { spotMint } : {}),
+      ...(linkedMint ? { spotMint: linkedMint } : {}),
     };
   }
   for (const entry of CURATED_EXTRA_ASSETS) {
-    assets[entry.symbol] = entry;
+    const linkedMint = entry.spotMint ?? PERP_SPOT_MINTS[entry.symbol]?.[0];
+    assets[entry.symbol] = linkedMint ? { ...entry, spotMint: linkedMint } : entry;
+  }
+  for (const [symbol, [spotMint, name, category]] of Object.entries(PERP_SPOT_MINTS)) {
+    if (assets[symbol] === undefined) {
+      assets[symbol] = { symbol, name, category, logoUrl: null, emblem: null, spotMint };
+    }
   }
   const count = Object.keys(assets).length;
   const aliasCount = Object.keys(PERP_ALIASES).length;
