@@ -63,6 +63,19 @@ describe("Perps Assets SSOT (/private/v1/perps/assets)", () => {
     expect(payload.assets["USDJPY"]?.emblem).toMatchObject({ flag: "us", quoteFlag: "jp" });
     expect(payload.assets["XAU"]?.logoUrl).toBe("https://tokens.pennysia.com/perps/xau.svg");
     expect(payload.assets["US500"]?.logoUrl).toBe("https://tokens.pennysia.com/perps/us500.svg");
+    expect(payload.assets["HO"]).toMatchObject({
+      category: "commodities",
+      logoUrl: "https://tokens.pennysia.com/perps/ho.svg",
+    });
+    expect(payload.assets["NCLD"]).toMatchObject({
+      category: "indices",
+      logoUrl: "https://tokens.pennysia.com/perps/ncld.svg",
+    });
+    expect(payload.assets["MUU"]?.logoUrl).toBe("https://tokens.pennysia.com/perps/muu.svg");
+    expect(payload.assets["YGG"]?.logoUrl).toBe("https://tokens.pennysia.com/perps/ygg.svg");
+    expect(payload.assets["BRETT"]?.logoUrl).toBe("https://tokens.pennysia.com/perps/brett.svg");
+    expect(payload.assets["NEO"]?.logoUrl).toContain("coin-images.coingecko.com");
+    expect(payload.assets["NXPC"]?.logoUrl).toContain("coin-images.coingecko.com");
   });
 
   it("gates GET /private/v1/perps/assets with Bearer auth and supports 304 ETag caching", async () => {

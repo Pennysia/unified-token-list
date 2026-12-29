@@ -68,7 +68,7 @@ export interface PennysiaPerpsAssetsPayload {
   readonly assets: Readonly<Record<string, PerpAssetEntry>>;
 }
 
-export const PERPS_ASSETS_VERSION = "2026-12-29.4";
+export const PERPS_ASSETS_VERSION = "2026-12-30.1";
 const SELF_PERP_ICON_BASE = "https://tokens.pennysia.com/perps";
 const perpSvg = (slug: string): string => `${SELF_PERP_ICON_BASE}/${slug}.svg`;
 
@@ -231,6 +231,10 @@ const CRYPTO_LOGOS: Readonly<Record<string, [string, string, string?]>> = {
   MON: ["Monad", "https://coin-images.coingecko.com/coins/images/38927/large/mon.png"],
   VVV: ["Venice Token", "https://coin-images.coingecko.com/coins/images/54023/large/VVV_Token_Transparent.png"],
   CTR: ["Citrea", "https://coin-images.coingecko.com/coins/images/102173169/large/CTR.png"],
+  YGG: ["Yield Guild Games", perpSvg("ygg")],
+  NEO: ["Neo", "https://coin-images.coingecko.com/coins/images/480/large/NEO_512_512.png"],
+  NXPC: ["NEXPACE", "https://coin-images.coingecko.com/coins/images/55703/large/wk63iOZz_400x400.png"],
+  BRETT: ["Brett", perpSvg("brett")],
 };
 
 const CURATED_EXTRA_ASSETS: readonly PerpAssetEntry[] = [
@@ -261,6 +265,7 @@ const CURATED_EXTRA_ASSETS: readonly PerpAssetEntry[] = [
   { symbol: "XPD", name: "Palladium (1 oz)", category: "commodities", logoUrl: perpSvg("xpd"), emblem: { glyph: "Pd", kind: "platinum" } },
   { symbol: "WTI", name: "WTI Crude Oil", category: "commodities", logoUrl: perpSvg("wti"), emblem: { glyph: "OIL", kind: "oil" } },
   { symbol: "BRENT", name: "Brent Crude Oil", category: "commodities", logoUrl: perpSvg("brent"), emblem: { glyph: "OIL", kind: "oil" } },
+  { symbol: "HO", name: "Heating Oil", category: "commodities", logoUrl: perpSvg("ho"), emblem: { glyph: "HO", kind: "oil" } },
   { symbol: "NATGAS", name: "Natural Gas", category: "commodities", logoUrl: perpSvg("natgas"), emblem: { glyph: "GAS", kind: "gas" } },
   { symbol: "URNM", name: "Sprott Uranium Miners ETF", category: "commodities", logoUrl: null, emblem: { glyph: "U", kind: "index" } },
   // Global Indices & Macro ETFs
@@ -375,7 +380,8 @@ const CURATED_EXTRA_ASSETS: readonly PerpAssetEntry[] = [
   { symbol: "BE", name: "Bloom Energy", category: "stocks", logoUrl: null, emblem: null },
   { symbol: "BB", name: "BlackBerry", category: "stocks", logoUrl: null, emblem: null },
   { symbol: "WEN", name: "Wendy's", category: "stocks", logoUrl: null, emblem: null },
-  { symbol: "MUU", name: "Micron 2× Long ETF", category: "indices", logoUrl: null, emblem: null },
+  { symbol: "MUU", name: "Micron 2× Long ETF", category: "indices", logoUrl: perpSvg("muu"), emblem: { glyph: "2×MU", kind: "index" } },
+  { symbol: "NCLD", name: "Roundhill Neocloud ETF", category: "indices", logoUrl: perpSvg("ncld"), emblem: { glyph: "NCLD", kind: "index" } },
   { symbol: "SNXX", name: "SanDisk 2× Long ETF", category: "indices", logoUrl: null, emblem: null },
   { symbol: "SHAZ", name: "SharonAI", category: "stocks", logoUrl: "https://coin-images.coingecko.com/coins/images/102176345/large/SHAZx.png", emblem: { glyph: "SH", kind: "equity" } },
   { symbol: "STABLECOINX", name: "StablecoinX", category: "stocks", logoUrl: "https://coin-images.coingecko.com/coins/images/102179262/large/USDEc-icon-200.png", emblem: { glyph: "SX", kind: "equity" } },
