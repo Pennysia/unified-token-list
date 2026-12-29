@@ -22,3 +22,8 @@
   Cache-Control: public, max-age=604800
   X-Content-Type-Options: nosniff
   Access-Control-Allow-Origin: *
+
+/spot/*
+  Cache-Control: public, max-age=604800
+  X-Content-Type-Options: nosniff
+  Access-Control-Allow-Origin: *

@@ -28,6 +28,7 @@ import {
   fetchCoinGeckoSource,
 } from "./sources/coingecko.js";
 import { clearSolanaPoolsCache } from "./sources/geckoterminal.js";
+import { SPOT_HOSTED_LOGOS } from "./spot-hosted-logos.js";
 import {
   clearJupiterSparklineCache,
   clearJupiterVerifiedCache,
@@ -1054,7 +1055,8 @@ export function buildRegistrySnapshot(
     const logoUrl =
       override?.logoUrl !== undefined
         ? override.logoUrl
-        : pickBestLogoUrl([
+        : (SPOT_HOSTED_LOGOS.get(mint) ??
+          pickBestLogoUrl([
             seedItem?.logoUrl,
             txyz?.logoUrl,
             jup?.logoUrl,
@@ -1063,7 +1065,7 @@ export function buildRegistrySnapshot(
             ray?.logoUrl,
             orc?.logoUrl,
             lp?.logoUrl,
-          ]);
+          ]));
 
     const coingeckoId =
       override?.coingeckoId !== undefined
@@ -2433,6 +2435,12 @@ async function buildLiveRegistrySnapshot(
         !lpSparkSet.has(t.mint) &&
         (!t.market.sparkline7d || t.market.sparkline7d.length < 2) &&
         t.market.priceUsd !== null,
+    )
+    .sort(
+      (a, b) =>
+        (b.market.volume24hUsd ?? -1) - (a.market.volume24hUsd ?? -1) ||
+        (b.market.holders ?? -1) - (a.market.holders ?? -1) ||
+        (b.market.marketCapUsd ?? -1) - (a.market.marketCapUsd ?? -1),
     )
     .map((t) => t.mint);
   const missingSparkMints = [
